@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 import { StoreProduct, StoreCartItem, StoreSale } from '../../types';
@@ -16,6 +16,12 @@ export const StorePosView: React.FC = () => {
   const students = dataService.getStudents();
 
   const [products, setProducts] = useState<StoreProduct[]>(() => dataService.getStoreProducts());
+
+  useEffect(() => {
+    const syncStore = () => setProducts(dataService.getStoreProducts());
+    window.addEventListener('madrasa_db_ready', syncStore);
+    return () => window.removeEventListener('madrasa_db_ready', syncStore);
+  }, []);
   const [cart, setCart] = useState<StoreCartItem[]>([]);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');

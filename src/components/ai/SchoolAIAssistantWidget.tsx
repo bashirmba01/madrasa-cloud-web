@@ -321,26 +321,37 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
     const lower = text.toLowerCase();
     const romanUrduKeywords = [
       'kaise', 'kese', 'kesy', 'kase', 'kisy', 'karo', 'karna', 'karen', 'kya', 'kia', 'kaya', 'kiya',
-      'hai', 'hain', 'he', 'hin', 'mein', 'main', 'mai', 'me', 'ko', 'se', 'batao', 'bata', 'bataiye',
-      'samjhao', 'samjha', 'hazaari', 'hazri', 'fees', 'chalan', 'challan', 'dakhla', 'dakhl', 'bacho',
-      'bache', 'bachon', 'talib', 'madrasa', 'school', 'tanha', 'tankhwah', 'salary', 'sabak', 'sabaq',
-      'sabqi', 'manzil', 'hifz', 'quran', 'result', 'number', 'nambr', 'marks', 'shukriya', 'meharbani',
-      'kitni', 'kitna', 'kitnay', 'kab', 'kis', 'kisi', 'kisko', 'tarah', 'kholna', 'kholo', 'chahiye',
-      'kardo', 'kar do', 'kr do', 'kro', 'hata', 'nikal', 'daal', 'dalo', 'bhai', 'behan', 'aj', 'aaj', 'kal',
+      'hai', 'hain', 'he', 'hin', 'ho', 'horha', 'raha', 'rahi', 'mein', 'main', 'mai', 'me', 'ko', 'se',
+      'batao', 'bata', 'bataiye', 'samjhao', 'samjha', 'hazaari', 'hazri', 'fees', 'chalan', 'challan',
+      'dakhla', 'dakhl', 'bacho', 'bache', 'bachon', 'talib', 'madrasa', 'school', 'tanha', 'tankhwah',
+      'salary', 'sabak', 'sabaq', 'sabqi', 'manzil', 'hifz', 'quran', 'result', 'number', 'nambr', 'marks',
+      'shukriya', 'meharbani', 'kitni', 'kitna', 'kitnay', 'kab', 'kis', 'kisi', 'kisko', 'tarah',
+      'kholna', 'kholo', 'khol', 'chahiye', 'kardo', 'kar do', 'kr do', 'kro', 'kr', 'khud', 'skty',
+      'skte', 'sakte', 'saktay', 'hata', 'nikal', 'daal', 'dalo', 'bhai', 'behan', 'aj', 'aaj', 'kal',
       'wala', 'wali', 'parchi', 'student', 'admit', 'admission', 'adminsion', 'admisn', 'admeshan',
       'dakhil', 'store', 'kitab', 'uniform', 'badal', 'munafa', 'noties', 'notice', 'notis', 'notices',
       'sms', 'diary', 'dairy', 'homework', 'rabta', 'sanad', 'slc', 'timetable', 'baqaya', 'bakaya',
-      'dues', 'arrears', 'khata', 'lay', 'lo', 'le', 'lein', 'liye', 'leye', 'chez', 'cheez', 'chiz', 'khabar', 'khabrain'
+      'dues', 'arrears', 'khata', 'lay', 'lo', 'le', 'lein', 'liye', 'leye', 'chez', 'cheez', 'chiz',
+      'khabar', 'khabrain', 'ap', 'aap', 'koi', 'ye', 'yeh', 'wo', 'abi', 'abhi', 'tak', 'nai', 'nahi',
+      'han', 'haan', 'ji', 'deshbord', 'tarikh', 'waqt'
     ];
-    const words = lower.split(/[\s,.\-!?:;]+/);
+    const words = lower.split(/[\s,.\-!?:;]+/).filter(Boolean);
     const matches = words.filter((w) => romanUrduKeywords.includes(w)).length;
     if (
       matches >= 1 ||
-      /kardo|krdo|kese|kesy|kaise|batao|kitna|kitnay|hoga|khatam|daal|bhai|hata|nikal|leye|liye|chez|cheez|kya|kia|kaya|mai|mein/i.test(
+      /kardo|krdo|kese|kesy|kaise|batao|kitna|kitnay|hoga|khatam|daal|bhai|hata|nikal|leye|liye|chez|cheez|kya|kia|kaya|mai|mein|khud|skty|horha|kholo|abhi|nahi/i.test(
         lower
       )
     ) {
       return 'roman_urdu';
+    }
+    // Preserve ongoing conversation language for short/numeric follow-ups ("yes", "03345632232", "Ahmed khan")
+    if (words.length <= 4) {
+      const recentUser = [...messages].reverse().filter((m) => m.role === 'user').slice(0, 3);
+      for (const rm of recentUser) {
+        if (rm.detectedLang === 'roman') return 'roman_urdu';
+        if (rm.detectedLang === 'ur') return 'ur_script';
+      }
     }
     return isUrduBase ? 'ur_script' : 'en';
   };
@@ -643,6 +654,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
     }
 
     if (addedStudents.length === 0) return null;
+    window.dispatchEvent(new Event('madrasa_db_ready'));
 
     const rows = addedStudents.map((s, i) =>
       `${i + 1}. **${s.name}** (${lang === 'roman_urdu' ? 'Father' : lang === 'ur_script' ? 'ولد' : 'Father'}: ${s.father}) — Admission No: **${s.admissionNo}** | Class: **${s.className}** | Fee: **Rs. ${s.fee}**`
@@ -721,6 +733,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
     };
 
     dataService.saveStoreProduct(newProd);
+    window.dispatchEvent(new Event('madrasa_db_ready'));
 
     let text = '';
     if (lang === 'roman_urdu') {
@@ -775,6 +788,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
 
     const oldFee = matchedStudent.monthlyFee;
     dataService.updateStudent(matchedStudent.id, { monthlyFee: newFee });
+    window.dispatchEvent(new Event('madrasa_db_ready'));
 
     const lang = detectQueryLang(query);
     let text = '';
@@ -835,6 +849,78 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
         actions: updateStudentResult.actions,
         isAgentAction: true,
       };
+    }
+
+    // 0C-1. INSTANT LIVE CLOCK / DATE QUERY
+    if (
+      !q.includes('timetable') &&
+      !q.includes('time table') &&
+      /(?:what\s+time|current\s+time|time\s+kya|kya\s+time|kitna\s+baja|kitne\s+baje|aaj\s+kya\s+date|today'?s?\s+date|tarikh|تاریخ|وقت|کتنے بجے)/i.test(
+        q
+      )
+    ) {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+      const dateStr = now.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+      const clockText = isRoman
+        ? `🕒 Abhi waqt **${timeStr}** hai aur aaj **${dateStr}** hai.`
+        : respondInUrdu
+          ? `🕒 اس وقت **${timeStr}** بجے ہیں اور آج **${dateStr}** ہے۔`
+          : `🕒 Current time is **${timeStr}** on **${dateStr}**.`;
+      return {
+        detectedLang,
+        text: clockText,
+        speechText: isRoman
+          ? `Abhi ${timeStr} ho rahe hain.`
+          : respondInUrdu
+            ? `اس وقت ${timeStr} بجے ہیں۔`
+            : `The current time is ${timeStr}.`,
+      };
+    }
+
+    // 0C-2. INSTANT DIRECT UI NAVIGATION ("setting deshbord open kro", "students kholo", etc.)
+    const isHowToNav = /kaise|kese|how to|tariqa|tareeqa|طریقہ|کیسے|guide/i.test(q);
+    const wantsOpen =
+      /(?:\bopen\b|\bkholo\b|\bkhol\b|\bkholna\b|\bdikhao\b|\ble\s*jao\b|\bgo\s+to\b|\bnavigate\b|کھولو|کھولیں|دکھائیں)/i.test(
+        q
+      ) && !/(?:\badd\b|\bdelete\b|\bremove\b|\bedit\b|\bupdate\b|\bcreate\b|\bshamil\b|\bdakhil\b)/i.test(q);
+    if (!isHowToNav && wantsOpen) {
+      const navMap: { match: RegExp; tab: string; labelEn: string; labelRo: string; labelUr: string }[] = [
+        { match: /setting|تنظیمات|سیٹنگ/i, tab: 'settings', labelEn: 'Settings', labelRo: 'Settings', labelUr: 'سیٹنگز' },
+        { match: /student|admission|talib|طلباء|داخلہ/i, tab: 'students', labelEn: 'Students & Admissions', labelRo: 'Students List', labelUr: 'طلباء و داخلہ جات' },
+        { match: /teacher|ustad|faculty|اساتذہ/i, tab: 'teachers', labelEn: 'Teachers Directory', labelRo: 'Teachers', labelUr: 'اساتذہ' },
+        { match: /attendance|hazri|hazaari|حاضری/i, tab: 'attendance', labelEn: 'Daily Attendance', labelRo: 'Attendance', labelUr: 'روزانہ حاضری' },
+        { match: /fee|challan|chalan|فیس|چالان/i, tab: 'fees', labelEn: 'Fees & Challans', labelRo: 'Fees & Challans', labelUr: 'فیس و چالان' },
+        { match: /sabaq|hifz|quran|حفظ|سبق/i, tab: 'hifz', labelEn: 'Quran Sabaq Diary', labelRo: 'Sabaq Diary', labelUr: 'حفظ ڈائری' },
+        { match: /exam|result|dmc|امتحان|رزلٹ/i, tab: 'exams', labelEn: 'Exams & DMC', labelRo: 'Exams & DMC', labelUr: 'امتحانات و رزلٹ' },
+        { match: /store|pos|inventory|اسٹور/i, tab: 'store', labelEn: 'Campus Store POS', labelRo: 'Campus Store', labelUr: 'کیمپس اسٹور' },
+        { match: /salar|tankhwah|tanha|تنخواہ/i, tab: 'salaries', labelEn: 'Salaries', labelRo: 'Salaries', labelUr: 'تنخواہیں' },
+        { match: /account|khata|اکاؤنٹس/i, tab: 'accounts', labelEn: 'Accounts Ledger', labelRo: 'Accounts', labelUr: 'اکاؤنٹس' },
+        { match: /timetable|ٹائم ٹیبل/i, tab: 'timetable', labelEn: 'Timetable', labelRo: 'Timetable', labelUr: 'ٹائم ٹیبل' },
+        { match: /certificate|slc|sanad|سرٹیفکیٹ/i, tab: 'certificates', labelEn: 'Certificates & SLC', labelRo: 'Certificates', labelUr: 'سرٹیفکیٹس' },
+        { match: /family|فیملی/i, tab: 'family_accounts', labelEn: 'Family Accounts', labelRo: 'Family Accounts', labelUr: 'فیملی اکاؤنٹس' },
+        { match: /transport|bus|ٹرانسپورٹ/i, tab: 'transport', labelEn: 'Transport', labelRo: 'Transport', labelUr: 'ٹرانسپورٹ' },
+        { match: /communication|diary|notice|sms|کمیونیکیشن|نوٹس/i, tab: 'communications', labelEn: 'Communications Center', labelRo: 'Communications', labelUr: 'کمیونیکیشن سنٹر' },
+        { match: /report|رپورٹ/i, tab: 'reports', labelEn: 'Reports', labelRo: 'Reports', labelUr: 'رپورٹس' },
+        { match: /class|کلاس/i, tab: 'classes', labelEn: 'Classes', labelRo: 'Classes', labelUr: 'کلاسز' },
+        { match: /dashboard|deshbord|ڈیش بورڈ/i, tab: 'dashboard', labelEn: 'Main Dashboard', labelRo: 'Dashboard', labelUr: 'ڈیش بورڈ' },
+      ];
+      const hit = navMap.find((n) => n.match.test(q));
+      if (hit) {
+        if (onNavigateTab) onNavigateTab(hit.tab);
+        const navReply = isRoman
+          ? `🚀 **${hit.labelRo}** screen open kar di gayi hai!`
+          : respondInUrdu
+            ? `🚀 **${hit.labelUr}** اسکرین کھول دی گئی ہے!`
+            : `🚀 Opened **${hit.labelEn}** for you!`;
+        return {
+          detectedLang,
+          text: navReply,
+          speechText: isRoman ? `${hit.labelRo} khol di gayi hai.` : respondInUrdu ? `${hit.labelUr} کھول دی گئی ہے۔` : `Opened ${hit.labelEn}.`,
+          isAgentAction: true,
+          actions: [{ label: hit.labelEn, tab: hit.tab }],
+        };
+      }
     }
 
     // 0D. HOW-TO: Inventory / Items Add & Delete (انوینٹری و آئٹم ڈیلیٹ یا نیا شامل کرنا)
@@ -1458,15 +1544,98 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
       });
       if (cloudRes && cloudRes.reply) {
         if (cloudRes.mood) setAiMood(cloudRes.mood);
+        let replyText = cloudRes.reply;
+        let executedCloudAction = false;
+        let actionButtons: { label: string; tab: string }[] | undefined = localData.actions;
+        const act = cloudRes.action;
+
+        if (act && typeof act === 'object' && act.type) {
+          if (act.type === 'navigate' && act.tab && onNavigateTab) {
+            onNavigateTab(String(act.tab));
+            executedCloudAction = true;
+            actionButtons = [{ label: `🚀 Open ${String(act.tab)}`, tab: String(act.tab) }];
+          } else if (act.type === 'add_student' && act.fullName) {
+            const classes = dataService.getClasses();
+            const wantClass = String(act.className || 'Class 1').toLowerCase();
+            const matchedClass =
+              classes.find((c) => c.name.toLowerCase().includes(wantClass) || wantClass.includes(c.name.toLowerCase())) ||
+              classes[0];
+            const feeNum = Number(String(act.monthlyFee || '2000').replace(/[^0-9.]/g, '')) || 2000;
+            const created = dataService.addStudent({
+              admissionNo: act.admissionNo ? String(act.admissionNo) : `ADM-${Math.floor(1000 + Math.random() * 9000)}`,
+              fullName: String(act.fullName).trim(),
+              fatherName: String(act.fatherName || 'Guardian').trim(),
+              classId: matchedClass ? matchedClass.id : 1,
+              className: matchedClass ? matchedClass.name : String(act.className || 'Class 1'),
+              rollNumber: act.rollNo ? String(act.rollNo).trim() : undefined,
+              phone: act.phone ? String(act.phone).trim() : '0300-0000000',
+              monthlyFee: feeNum,
+              feeConcessionPct: 0,
+              admissionDate: new Date().toISOString().split('T')[0],
+              status: 'New',
+              gender: 'Male',
+              notes: act.email ? `Email: ${String(act.email).trim()}` : undefined,
+            });
+            window.dispatchEvent(new Event('madrasa_db_ready'));
+            setStatsTick((t) => t + 1);
+            executedCloudAction = true;
+            replyText = `${replyText}\n\n✅ **Database Verified Saved:** **${created.fullName}** (${created.admissionNo}) — ${created.className || 'Class 1'}`;
+            actionButtons = [
+              { label: '🎓 Students List Mein Dekhein', tab: 'students' },
+              { label: '💰 Fees Ledger', tab: 'fees' },
+            ];
+          } else if (act.type === 'update_student_fee' && act.fullName && act.monthlyFee) {
+            const students = dataService.getStudents();
+            const target = students.find((s) =>
+              s.fullName.toLowerCase().includes(String(act.fullName).toLowerCase().trim())
+            );
+            const feeNum = Number(String(act.monthlyFee).replace(/[^0-9.]/g, '')) || 0;
+            if (target && feeNum > 0) {
+              dataService.updateStudent(target.id, { monthlyFee: feeNum });
+              window.dispatchEvent(new Event('madrasa_db_ready'));
+              setStatsTick((t) => t + 1);
+              executedCloudAction = true;
+              replyText = `${replyText}\n\n✅ **Database Updated:** **${target.fullName}** fee set to Rs. ${feeNum}.`;
+              actionButtons = [{ label: '🎓 Students List Mein Dekhein', tab: 'students' }];
+            }
+          } else if (act.type === 'add_store_product' && act.name) {
+            dataService.saveStoreProduct({
+              id: `prod_${Date.now()}`,
+              name: String(act.name).trim(),
+              category: (act.category as StoreProduct['category']) || 'Books',
+              barcode: `SCH${Math.floor(100000 + Math.random() * 900000)}`,
+              salePrice: Number(act.price) || 100,
+              costPrice: Math.round((Number(act.price) || 100) * 0.8),
+              stockQty: Number(act.stock) || 20,
+            });
+            window.dispatchEvent(new Event('madrasa_db_ready'));
+            setStatsTick((t) => t + 1);
+            executedCloudAction = true;
+            actionButtons = [{ label: '🏬 Open Campus Store', tab: 'store' }];
+          }
+        }
+
+        // Strict honesty safeguard: if AI text claimed a write succeeded without any <action>, surface real UI link instead of letting a false confirmation stand
+        if (
+          !executedCloudAction &&
+          /(?:record has been added|has been added to|entry has been saved|dakhla.*save|add kar diya|shamil kar diya|record.*add ho gaya)/i.test(
+            replyText
+          )
+        ) {
+          replyText = `${replyText}\n\n⚠️ *Note: Database mein direct save confirm karne ke liye **"+ New Admission"** ya ek line mein details bhejein (e.g. \`Add student: Ahmed Khan, class 1, fee 2000\`).*`;
+          actionButtons = [{ label: '🎓 Open Students Admission', tab: 'students' }];
+        }
+
         const cloudDetected: 'ur' | 'en' | 'roman' =
-          /[\u0600-\u06FF]/.test(cloudRes.reply) ? 'ur' : cloudRes.languageMode === 'roman_urdu' || detectQueryLang(cloudRes.reply) === 'roman_urdu' ? 'roman' : 'en';
+          /[\u0600-\u06FF]/.test(replyText) ? 'ur' : cloudRes.languageMode === 'roman_urdu' || detectQueryLang(replyText) === 'roman_urdu' ? 'roman' : 'en';
         finalResponse = {
           detectedLang: cloudDetected,
-          text: cloudRes.reply,
+          text: replyText,
           speechText: cloudRes.speechText,
           emotionHint: cloudRes.emotionHint,
           mood: cloudRes.mood,
-          actions: localData.actions,
+          isAgentAction: executedCloudAction,
+          actions: actionButtons,
         };
       }
     }
