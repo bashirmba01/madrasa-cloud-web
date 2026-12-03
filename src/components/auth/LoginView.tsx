@@ -1,0 +1,764 @@
+import React, { useState } from 'react';
+import {
+  Lock,
+  User as UserIcon,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  ArrowRight,
+  GraduationCap,
+  Crown,
+  KeyRound,
+  Smartphone,
+  ArrowLeft,
+  Sun,
+  Moon,
+  BookOpen,
+  Languages,
+} from 'lucide-react';
+import { User, MadrasaSettings, Role } from '../../types';
+import { dataService } from '../../services/dataService';
+import { saasSubscriptionService } from '../../services/saasSubscriptionService';
+import { verifyTOTPCode } from '../../utils/totp';
+import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { resolveLoginTheme } from '../../utils/loginTheme';
+
+interface LoginViewProps {
+  settings: MadrasaSettings;
+  onLoginSuccess: (user: User) => void;
+}
+
+export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }) => {
+  const { isDark, toggleTheme } = useTheme();
+  const { language, setLanguage, t } = useLanguage();
+  const isEn = language === 'en';
+
+  const [selectedRole, setSelectedRole] = useState<Role>('admin');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [logoError, setLogoError] = useState(false);
+  const [bannerError, setBannerError] = useState(false);
+
+  // Reset image error flags when settings change after cloud sync
+  React.useEffect(() => {
+    setLogoError(false);
+    setBannerError(false);
+  }, [settings.logoUrl, settings.loginBannerUrl]);
+
+  // 2FA Flow State
+  const [step, setStep] = useState<'credentials' | '2fa'>('credentials');
+  const [pendingUser, setPendingUser] = useState<User | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [isVerifying2Fa, setIsVerifying2Fa] = useState(false);
+  const [useBackupCode, setUseBackupCode] = useState(false);
+
+  // Forgot Password / Recovery Modal State
+  const [showRecovery, setShowRecovery] = useState(false);
+  const [recoveryInput, setRecoveryInput] = useState('');
+  const [recoveryVerified, setRecoveryVerified] = useState(false);
+  const [recoveryNewPwd, setRecoveryNewPwd] = useState('');
+  const [recoveryMsg, setRecoveryMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+
+  const handleOpenRecovery = () => {
+    setShowRecovery(true);
+    setRecoveryInput('');
+    setRecoveryVerified(false);
+    setRecoveryNewPwd('');
+    setRecoveryMsg(null);
+  };
+
+  const handleVerifyRecovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = recoveryInput.trim();
+    if (!val) return;
+    setRecoveryBusy(true);
+    setRecoveryMsg(null);
+
+    if (/^MBA-SAAS-/i.test(val)) {
+      const res = await saasSubscriptionService.verifyRecoveryKey(val);
+      setRecoveryBusy(false);
+      if (res.verified) {
+        setRecoveryVerified(true);
+        setRecoveryMsg({ ok: true, text: res.message });
+      } else {
+        setRecoveryMsg({ ok: false, text: res.message });
+      }
+      return;
+    }
+
+    const saas = saasSubscriptionService.getSaasCache();
+    const hasPaidKeyOnDomain = Boolean(saas && saas.licenseKey && !saas.isTrial && !saas.isLocked);
+    if (hasPaidKeyOnDomain) {
+      setRecoveryBusy(false);
+      setRecoveryMsg({
+        ok: false,
+        text: isEn
+          ? 'Please enter your Portal Cloud License Key (MBA-SAAS-SCH-...) to reset Admin password.'
+          : 'ایڈمن پاس ورڈ ری سیٹ کرنے کے لیے اپنا کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) درج کریں۔',
+      });
+      return;
+    }
+
+    const normVal = val.replace(/[\s-]/g, '').toLowerCase();
+    const regPhone = (settings.phonePrimary || '').replace(/[\s-]/g, '').toLowerCase();
+    const regEmail = (settings.email || '').trim().toLowerCase();
+    const matched = (regPhone.length >= 6 && normVal === regPhone) || (regEmail.length >= 5 && val.toLowerCase() === regEmail);
+    setRecoveryBusy(false);
+    if (matched) {
+      setRecoveryVerified(true);
+      setRecoveryMsg({ ok: true, text: isEn ? 'Registered organization contact verified! Set a new Admin password below.' : 'رجسٹرڈ فون/ای میل تصدیق ہو گئی! اب نیا پاس ورڈ سیٹ کریں۔' });
+    } else {
+      setRecoveryMsg({
+        ok: false,
+        text: isEn
+          ? 'Invalid Cloud Key or registered Phone/Email. Contact MBA SoftHub support if needed.'
+          : 'غلط لائسنس کی یا رجسٹرڈ فون/ای میل۔ مدد کے لیے MBA SoftHub سپورٹ سے رابطہ کریں۔',
+      });
+    }
+  };
+
+  const handleResetAdminPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recoveryVerified) return;
+    const adminUser = dataService.getAdminUser();
+    const res = dataService.updateAdminCredentials(adminUser.username, recoveryNewPwd);
+    if (!res.success) {
+      setRecoveryMsg({ ok: false, text: res.message });
+      return;
+    }
+    setSelectedRole('admin');
+    setUsername(adminUser.username);
+    setPassword(recoveryNewPwd.trim());
+    setShowRecovery(false);
+    setErrorMessage('');
+  };
+
+  const handleRoleTabChange = (role: Role) => {
+    setSelectedRole(role);
+    setStep('credentials');
+    setPendingUser(null);
+    setErrorMessage('');
+    setUsername('');
+    setPassword('');
+  };
+
+  const handleQuickFill = (role: Role) => {
+    setSelectedRole(role);
+    setStep('credentials');
+    setErrorMessage('');
+    if (role === 'admin') {
+      setUsername('admin');
+      setPassword('madrasa@123');
+    } else if (role === 'teacher') {
+      setUsername('teacher');
+      setPassword('teacher@123');
+    } else if (role === 'student') {
+      setUsername('STD-0001');
+      setPassword('1234');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage('');
+
+    if (step === 'credentials') {
+      if (!username.trim() || !password.trim()) {
+        setErrorMessage(isEn ? 'Please enter User ID / Roll No and password.' : 'براہ کرم یوزر آئی ڈی اور پاس ورڈ درج کریں۔');
+        return;
+      }
+
+      let user: User | null = null;
+      if (selectedRole === 'student') {
+        user = dataService.loginStudent(username.trim(), password.trim());
+        if (!user) {
+          user = dataService.authenticate(username.trim(), password.trim());
+        }
+      } else {
+        user = dataService.authenticate(username.trim(), password.trim());
+      }
+
+      if (!user) {
+        setErrorMessage(
+          isEn
+            ? 'Invalid username, Roll No, or password! Please check credentials.'
+            : 'غلط یوزر نیم، رول نمبر یا پاس ورڈ! براہ کرم دوبارہ چیک کریں۔'
+        );
+        return;
+      }
+
+      // Check role permission
+      if (user.role !== selectedRole && !(selectedRole === 'student' && user.role === 'student')) {
+        setErrorMessage(
+          isEn
+            ? `This account belongs to '${user.role}' — but you selected the '${selectedRole}' tab.`
+            : `یہ اکاؤنٹ '${user.role}' کا ہے — آپ نے '${selectedRole}' ٹیب منتخب کیا ہے۔`
+        );
+        return;
+      }
+
+      // 2FA Security Gate
+      if (user.twoFactorEnabled) {
+        setPendingUser(user);
+        setStep('2fa');
+        setTotpCode('');
+        setErrorMessage('');
+      } else {
+        // Direct Login without 2FA
+        dataService.confirmLogin(user);
+        onLoginSuccess(user);
+      }
+    } else if (step === '2fa') {
+      if (!pendingUser) return;
+      if (!totpCode.trim()) {
+        setErrorMessage(
+          useBackupCode
+            ? (isEn ? 'Please enter your 8-digit emergency backup code.' : 'براہ کرم 8 ہندسوں کا بیک اپ کوڈ درج کریں۔')
+            : (isEn ? 'Please enter 6-digit Google Authenticator code.' : 'براہ کرم 6 ہندسوں کا گوگل کوڈ درج کریں۔')
+        );
+        return;
+      }
+
+      setIsVerifying2Fa(true);
+
+      const secret = pendingUser.twoFactorSecret || 'JBSWY3DPEHPK3PXP';
+      const backup = pendingUser.twoFactorBackupCode || '87654321';
+      const result = await verifyTOTPCode(totpCode, secret, backup);
+      setIsVerifying2Fa(false);
+
+      if (result.valid) {
+        dataService.confirmLogin(pendingUser);
+        onLoginSuccess(pendingUser);
+      } else {
+        setErrorMessage(
+          isEn
+            ? 'Invalid security code! Please enter the fresh 6-digit code or valid emergency backup code.'
+            : 'غلط سیکیورٹی کوڈ! براہ کرم گوگل اتھینٹیکیٹر میں موجود تازہ ترین 6 ہندسوں کا کوڈ یا درست ہنگامی بیک اپ کوڈ درج کریں۔'
+        );
+      }
+    }
+  };
+
+  const instituteNameEn = settings.schoolNameEn || settings.madrasaNameEn || 'School & Madrasa Cloud ERP';
+  const instituteNameUr = settings.schoolNameUr || settings.madrasaNameUr || 'اسکول و مدرسہ کلاؤڈ پورٹل';
+  const instituteAddress = isEn
+    ? (settings.address || 'Main Campus')
+    : (settings.addressUr || settings.address || 'مرکزی کیمپس');
+  const theme = resolveLoginTheme(settings, isEn);
+  const isLocalDev = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-3 sm:p-6 bg-gradient-to-br from-slate-950 via-slate-900 to-stone-950 text-stone-900 dark:text-stone-100 font-sans">
+      {/* Grand Split-Screen Card */}
+      <div className="w-full max-w-5xl bg-[#FAF8F2] dark:bg-stone-900 rounded-3xl shadow-2xl border border-stone-300 dark:border-stone-800 overflow-hidden flex flex-col md:flex-row min-h-[600px]">
+        {/* Left Hero Banner (Customizable Title, Subtitle, Image & Color Theme) */}
+        <div
+          className="preserve-dark md:w-7/12 p-6 sm:p-8 flex flex-col justify-between text-white relative overflow-hidden"
+          style={theme.heroGradientStyle}
+        >
+          {/* Subtle Grid Pattern Background */}
+          <div
+            className="absolute inset-0 opacity-10 pointer-events-none"
+            style={{
+              backgroundImage: `radial-gradient(${theme.glowHex} 1px, transparent 1px)`,
+              backgroundSize: '16px 16px',
+            }}
+          />
+
+          {/* Top Brand Card */}
+          <div className="relative z-10 p-4 rounded-2xl bg-black/40 border border-white/20 backdrop-blur-md flex items-center gap-4 shadow-lg">
+            <div
+              className="h-16 w-16 rounded-2xl border-2 border-[#E0B243]/80 flex items-center justify-center overflow-hidden shrink-0 shadow-lg"
+              style={{ backgroundColor: theme.darkBaseHex }}
+            >
+              {settings.logoUrl && !logoError ? (
+                <img
+                  src={settings.logoUrl}
+                  alt="Institute Logo"
+                  onError={() => setLogoError(true)}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <GraduationCap className="h-9 w-9 text-amber-300" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-black text-[#F2C75C] tracking-wide leading-tight drop-shadow-md">
+                {isEn ? instituteNameEn : instituteNameUr}
+              </h2>
+              <p className="text-[12px] font-bold text-white/95 tracking-wide mt-0.5 font-sans">
+                {isEn ? instituteNameUr : instituteNameEn}
+              </p>
+            </div>
+          </div>
+
+          {/* Center Hero Heading & Custom Artwork */}
+          <div className="relative z-10 py-4 text-center space-y-3 my-auto">
+            <h1
+              className="text-2xl sm:text-3xl font-black tracking-wide font-serif"
+              style={{ color: theme.titleHex, textShadow: `0 0 20px ${theme.glowHex}55` }}
+            >
+              {theme.heroTitle}
+              <span className="block text-xs sm:text-sm font-semibold text-white/85 mt-1 font-sans">
+                {theme.heroSubtitle}
+              </span>
+            </h1>
+
+            {/* Custom Campus Banner Frame (if uploaded in Settings) */}
+            {settings.loginBannerUrl && !bannerError ? (
+              <div className="max-w-[360px] mx-auto rounded-2xl overflow-hidden border-2 border-white/25 shadow-2xl bg-black/40 p-2">
+                <img
+                  src={settings.loginBannerUrl}
+                  alt="Campus Banner"
+                  onError={() => setBannerError(true)}
+                  className="w-full h-44 object-cover rounded-xl"
+                />
+                <div className="text-center py-2 text-xs font-bold text-white/90">{isEn ? instituteNameEn : instituteNameUr}</div>
+              </div>
+            ) : (
+              /* Default Modern Campus Graphic Frame */
+              <div className="max-w-[340px] mx-auto rounded-2xl overflow-hidden border-2 border-white/20 shadow-2xl bg-black/30 p-5 flex flex-col items-center justify-center">
+                <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/25 flex items-center justify-center mb-2 text-white">
+                  <GraduationCap className="w-10 h-10 text-amber-300" />
+                </div>
+                <div className="text-sm font-bold text-white tracking-wide">{isEn ? instituteNameEn : instituteNameUr}</div>
+                <div className="text-xs text-white/80 mt-1">{instituteAddress}</div>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/40 border border-white/25 text-white/90">
+                    {isEn ? `Academic Session ${settings.academicYear || '2025/2026'}` : `تعلیمی سال ${settings.academicYear || '2025/2026'}`}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Hero Footer */}
+          <div className="relative z-10 flex items-center justify-between text-xs pt-3 border-t border-white/15 text-white/80 font-sans">
+            <span className="font-bold flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4" style={{ color: theme.glowHex }} />
+              {instituteAddress.split(',')[0] || 'Main Campus'}
+            </span>
+            <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-black/35 border border-white/20">
+              v3.0 Cloud SaaS • Multi-Tenant Secured
+            </span>
+          </div>
+        </div>
+
+        {/* Right Form Panel */}
+        <div className="md:w-5/12 p-6 sm:p-8 flex flex-col justify-between bg-white dark:bg-stone-900">
+          <div>
+            {/* Header with Dark Mode & Language Switcher */}
+            <div className="flex items-start justify-between gap-2 pb-2">
+              <div className="space-y-1">
+                <h2 className="text-2xl font-black text-stone-900 dark:text-stone-100">
+                  {isEn ? 'System Login' : 'سسٹم لاگ ان'}
+                </h2>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  {step === 'credentials'
+                    ? (isEn ? 'Select your role and enter credentials' : 'اپنا رول منتخب کریں اور یوزر آئی ڈی و پاس ورڈ درج کریں۔')
+                    : (isEn ? 'Step 2: Enter 2-Factor Authentication Code' : 'مرحلہ 2: دو رخی تصدیقی کوڈ (2FA Code) داخل کریں۔')}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {/* 1-Click Language Switcher */}
+                <button
+                  type="button"
+                  onClick={() => setLanguage(isEn ? 'ur' : 'en')}
+                  title={isEn ? 'Switch to Urdu' : 'انگریزی میں تبدیل کریں'}
+                  className="px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 text-xs font-bold font-mono border border-stone-200 dark:border-stone-700 transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
+                >
+                  <Languages className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>{isEn ? 'اردو' : 'English'}</span>
+                </button>
+
+                {/* Theme Switcher */}
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  title={isDark ? 'Switch to Light Mode' : 'ڈارک موڈ آن کریں'}
+                  className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 transition-colors cursor-pointer shrink-0 shadow-xs"
+                >
+                  {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-indigo-500" />}
+                </button>
+              </div>
+            </div>
+
+            {/* 3 Role Tabs Switcher: Admin, Teacher, Student */}
+            {step === 'credentials' && (
+              <div className="mt-4 p-1 bg-stone-100 dark:bg-stone-800 rounded-2xl flex gap-1 border border-stone-200 dark:border-stone-700">
+                <button
+                  type="button"
+                  onClick={() => handleRoleTabChange('admin')}
+                  style={selectedRole === 'admin' ? theme.buttonStyle : undefined}
+                  className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    selectedRole === 'admin'
+                      ? 'text-white shadow-md'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
+                  }`}
+                >
+                  <Crown className="h-3.5 w-3.5" />
+                  <span>{isEn ? 'Admin' : 'ایڈمن'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleRoleTabChange('teacher')}
+                  style={selectedRole === 'teacher' ? theme.buttonStyle : undefined}
+                  className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    selectedRole === 'teacher'
+                      ? 'text-white shadow-md'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
+                  }`}
+                >
+                  <GraduationCap className="h-3.5 w-3.5" />
+                  <span>{isEn ? 'Teacher' : 'استاد'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleRoleTabChange('student')}
+                  style={selectedRole === 'student' ? theme.buttonStyle : undefined}
+                  className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    selectedRole === 'student'
+                      ? 'text-white shadow-md'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
+                  }`}
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>{isEn ? 'Student' : 'طالب علم'}</span>
+                </button>
+              </div>
+            )}
+
+            {/* Demo Fill Helper Pill (Only on localhost dev, never expose admin passwords on public client portals) */}
+            {step === 'credentials' && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
+              <div className="mt-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => handleQuickFill(selectedRole)}
+                  className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer inline-flex items-center gap-1"
+                >
+                  ⚡ {isEn ? 'Quick Fill Demo Credentials' : 'ڈیمو پاس ورڈ خودکار پر کریں'}:{' '}
+                  <strong className="underline">
+                    {selectedRole === 'admin'
+                      ? 'admin / madrasa@123'
+                      : selectedRole === 'teacher'
+                      ? 'teacher / teacher@123'
+                      : 'STD-0001 / 1234'}
+                  </strong>
+                </button>
+              </div>
+            )}
+
+            {/* Error Message */}
+            {errorMessage && (
+              <div className="mt-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-bold animate-in fade-in text-center">
+                {errorMessage}
+              </div>
+            )}
+
+            {/* STEP 1: CREDENTIALS FORM */}
+            {step === 'credentials' ? (
+              <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                    {selectedRole === 'student'
+                      ? (isEn ? 'Admission No / Roll No *' : 'داخلہ نمبر / رول نمبر *')
+                      : (isEn ? 'Username / User ID *' : 'یوزر آئی ڈی (Username) *')}
+                  </label>
+                  <div className="relative">
+                    <UserIcon className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+                    <input
+                      type="text"
+                      required
+                      autoComplete="off"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder={
+                        isLocalDev
+                          ? (selectedRole === 'admin' ? 'admin' : selectedRole === 'teacher' ? 'teacher' : 'STD-0001')
+                          : (selectedRole === 'student' ? (isEn ? 'Enter Admission / Roll No' : 'داخلہ / رول نمبر درج کریں') : (isEn ? 'Enter Username / ID' : 'یوزر آئی ڈی درج کریں'))
+                      }
+                      className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-3 py-2.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#0A6B63]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-stone-700 dark:text-stone-300">
+                      {selectedRole === 'student'
+                        ? (isEn ? 'Student PIN / Password *' : 'طالب علم پن کوڈ / پاس ورڈ *')
+                        : (isEn ? 'Password *' : 'پاس ورڈ (Password) *')}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleOpenRecovery}
+                      className="text-[11px] font-bold text-[#0A6B63] dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      {isEn ? 'Forgot ID / Password?' : 'یوزر آئی ڈی یا پاس ورڈ بھول گئے؟'}
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="off"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••••••"
+                      className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-10 py-2.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#0A6B63]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute end-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Role Specific Security Info Box */}
+                {selectedRole === 'admin' ? (
+                  <div className="p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 text-xs flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-[#0A6B63] shrink-0" />
+                    <span>{isEn ? 'Secure Admin Portal — 2FA & encrypted data protection' : 'محفوظ ایڈمن پورٹل — براہ کرم اپنی تصدیق شدہ شناخت اور پاس ورڈ درج کریں۔'}</span>
+                  </div>
+                ) : selectedRole === 'teacher' ? (
+                  <div className="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 text-teal-900 dark:text-teal-200 text-xs space-y-1">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <ShieldCheck className="h-4 w-4 text-teal-600 shrink-0" />
+                      <span>{isEn ? 'Teacher Academic Workspace:' : 'اساتذہ و معلمات کا لاگ ان:'}</span>
+                    </div>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      {isEn ? 'Manage daily attendance, classroom syllabus, tuition collection, and timetable.' : 'اپنی کلاس کی حاضری، نصاب و اسباق، اور فیس وصولی کے لیے لاگ ان ہوں۔'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 text-xs space-y-1">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <BookOpen className="h-4 w-4 text-blue-600 shrink-0" />
+                      <span>{isEn ? 'Student & Parent Portal:' : 'طلباء و سرپرست لاگ ان:'}</span>
+                    </div>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      {isEn ? 'Access personal attendance records, exam datesheet, printable DMC, and fee challan.' : 'اپنی حاضری رپورٹ، امتحانی ڈیٹ شیٹ، رزلٹ کارڈ اور فیس چالان کے لیے لاگ ان ہوں۔'}
+                    </p>
+                  </div>
+                )}
+
+                {/* Sign In Button */}
+                <button
+                  type="submit"
+                  style={theme.buttonStyle}
+                  className="w-full py-3 rounded-xl hover:brightness-110 text-white font-bold text-xs shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer mt-2"
+                >
+                  <span>{isEn ? 'Sign In to Portal' : 'ڈیش بورڈ میں داخل ہوں (Sign In)'}</span>
+                  <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+                </button>
+              </form>
+            ) : (
+              /* STEP 2: 2FA AUTHENTICATOR VERIFICATION */
+              <div className="mt-4 space-y-3.5 animate-in fade-in">
+                <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-center space-y-1.5">
+                  <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-md">
+                    <Smartphone className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-emerald-900 dark:text-emerald-200">
+                      {isEn ? '2-Factor Authentication (2FA)' : 'ٹو فیکٹر تصدیقی کوڈ (2FA)'}
+                    </h3>
+                    <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-0.5">
+                      {isEn
+                        ? `Welcome ${pendingUser?.fullName}! Enter the 6-digit code from your Google Authenticator.`
+                        : `محترم ${pendingUser?.fullNameUrdu || pendingUser?.fullName}! اپنے گوگل اتھینٹیکیٹر سے 6 ہندسوں کا کوڈ درج کریں۔`}
+                    </p>
+                  </div>
+                </div>
+
+                <form onSubmit={handleSubmit} className="space-y-3.5">
+                  <div>
+                    <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1 text-center">
+                      {useBackupCode
+                        ? (isEn ? 'Enter 8-digit Emergency Backup Code:' : '8 ہندسوں کا ہنگامی بیک اپ کوڈ درج کریں:')
+                        : (isEn ? '6-Digit Authenticator Code:' : '6 ہندسوں کا سیکیورٹی کوڈ:')}
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="absolute start-3 top-1/2 -translate-y-1/2 h-5 w-5 text-emerald-600" />
+                      <input
+                        type="text"
+                        autoFocus
+                        required
+                        autoComplete="off"
+                        maxLength={useBackupCode ? 10 : 8}
+                        value={totpCode}
+                        onChange={(e) => setTotpCode(e.target.value)}
+                        placeholder={useBackupCode ? '87654321' : '• • •  • • •'}
+                        className="w-full text-center text-xl tracking-[0.3em] font-mono font-bold bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl py-3 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#0A6B63]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUseBackupCode(!useBackupCode);
+                        setTotpCode('');
+                        setErrorMessage('');
+                      }}
+                      className="text-emerald-700 dark:text-emerald-400 hover:underline font-semibold cursor-pointer"
+                    >
+                      {useBackupCode
+                        ? (isEn ? '← Use Authenticator App Code' : '← موبائل کوڈ استعمال کریں')
+                        : (isEn ? 'Use Emergency Backup Code' : 'ہنگامی بیک اپ کوڈ استعمال کریں')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStep('credentials');
+                        setPendingUser(null);
+                        setTotpCode('');
+                        setErrorMessage('');
+                      }}
+                      className="text-stone-500 hover:underline cursor-pointer flex items-center gap-1"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>{isEn ? 'Back' : 'واپس'}</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isVerifying2Fa}
+                    style={theme.buttonStyle}
+                    className="w-full py-3 rounded-xl hover:brightness-110 text-white font-bold text-xs shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>{isVerifying2Fa ? (isEn ? 'Verifying...' : 'تصدیق جاری ہے...') : (isEn ? 'Verify & Enter Dashboard' : 'کوڈ تصدیق کریں اور لاگ ان ہوں')}</span>
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
+
+          {/* Institutional + MBA SoftHub Promotional Support Footer */}
+          <div className="pt-3 mt-3 border-t border-stone-100 dark:border-stone-800 text-center space-y-1.5">
+            {settings.loginShowFooterContact !== false && (
+              <div className="text-center text-[10px] text-stone-400 font-sans">
+                {isEn ? instituteNameEn : instituteNameUr} • {instituteAddress}
+                {settings.phonePrimary ? ` • Tel: ${settings.phonePrimary}` : ''}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[10px] text-stone-500 dark:text-stone-400 font-sans" dir="ltr">
+              <span className="font-bold text-stone-700 dark:text-stone-300">⚡ MBA SoftHub</span>
+              <span>•</span>
+              <a href="https://mbasofthub.com" target="_blank" rel="noopener noreferrer" className="text-emerald-700 dark:text-emerald-400 font-bold hover:underline">
+                mbasofthub.com
+              </a>
+              <span>•</span>
+              <a href="mailto:support@mbasofthub.com" className="text-sky-700 dark:text-sky-400 hover:underline">
+                support@mbasofthub.com
+              </a>
+              <span>•</span>
+              <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-700 dark:text-emerald-400 font-mono font-semibold hover:underline">
+                +92 303 7700067
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Password & User ID Recovery Modal */}
+      {showRecovery && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 p-5 shadow-2xl space-y-3.5 text-xs">
+            <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-2.5">
+              <h3 className="font-black text-sm text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-emerald-600" />
+                <span>{isEn ? 'Recover User ID & Reset Password' : 'یوزر آئی ڈی اور پاس ورڈ بحالی'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowRecovery(false)}
+                className="px-2 py-1 rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800 font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+
+            <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
+              {isEn
+                ? 'Admin / Owner: Verify your Portal Cloud Key (MBA-SAAS-SCH-...) or registered Phone/Email to view your Admin User ID and set a new password. Teachers & Students should ask their school Admin to reset from Users Settings.'
+                : 'ایڈمن / اونر: اپنا یوزر آئی ڈی دیکھنے اور نیا پاس ورڈ لگانے کے لیے کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) یا رجسٹرڈ فون/ای میل درج کریں۔ اساتذہ و طلباء اپنے اسکول ایڈمن سے رابطہ کریں۔'}
+            </p>
+
+            {!recoveryVerified ? (
+              <form onSubmit={handleVerifyRecovery} className="space-y-2.5">
+                <input
+                  type="text"
+                  required
+                  value={recoveryInput}
+                  onChange={(e) => setRecoveryInput(e.target.value)}
+                  placeholder={isEn ? 'Enter MBA-SAAS-SCH-... key or registered Phone/Email' : 'MBA-SAAS-SCH-... یا رجسٹرڈ فون / ای میل'}
+                  className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono"
+                />
+                <button
+                  type="submit"
+                  disabled={recoveryBusy || !recoveryInput.trim()}
+                  style={theme.buttonStyle}
+                  className="w-full py-2.5 rounded-xl text-white font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {recoveryBusy ? (isEn ? 'Verifying...' : 'تصدیق جاری ہے...') : (isEn ? 'Verify & Continue' : 'تصدیق کریں')}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleResetAdminPassword} className="space-y-2.5">
+                <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between">
+                  <span className="text-stone-600 dark:text-stone-300">{isEn ? 'Your Admin User ID:' : 'آپ کا ایڈمن یوزر آئی ڈی:'}</span>
+                  <strong className="font-mono text-emerald-700 dark:text-emerald-300 text-sm">{dataService.getAdminUser().username}</strong>
+                </div>
+                <input
+                  type="text"
+                  required
+                  minLength={4}
+                  value={recoveryNewPwd}
+                  onChange={(e) => setRecoveryNewPwd(e.target.value)}
+                  placeholder={isEn ? 'Enter New Password (min 4 chars)' : 'نیا پاس ورڈ درج کریں (کم از کم 4 حروف)'}
+                  className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono"
+                />
+                <button
+                  type="submit"
+                  style={theme.buttonStyle}
+                  className="w-full py-2.5 rounded-xl text-white font-bold cursor-pointer"
+                >
+                  {isEn ? 'Save New Password & Fill Login' : 'نیا پاس ورڈ محفوظ کریں'}
+                </button>
+              </form>
+            )}
+
+            {recoveryMsg && (
+              <div className={`p-2.5 rounded-xl border text-[11px] font-semibold ${recoveryMsg.ok ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 text-rose-800 dark:text-rose-300'}`}>
+                {recoveryMsg.text}
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-stone-200 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2 text-[10px] text-stone-500">
+              <span>MBA SoftHub Helpdesk:</span>
+              <div className="flex items-center gap-2 font-bold">
+                <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-600 dark:text-emerald-400 hover:underline">WhatsApp +92 303 7700067</a>
+                <a href="mailto:support@mbasofthub.com" className="text-sky-600 dark:text-sky-400 hover:underline">support@mbasofthub.com</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

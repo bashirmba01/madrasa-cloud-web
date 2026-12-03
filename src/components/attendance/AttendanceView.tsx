@@ -1,0 +1,893 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  CheckSquare,
+  Calendar,
+  Users,
+  Check,
+  AlertCircle,
+  Clock,
+  UserCheck,
+  Search,
+  MessageSquare,
+  GraduationCap,
+  Sparkles,
+  ArrowRight,
+  ShieldCheck,
+  CheckCircle2,
+  XCircle,
+  ExternalLink,
+} from 'lucide-react';
+import { Student, ClassItem, AttendanceRecord, AttendanceStatus, Role, Teacher, User } from '../../types';
+import { dataService } from '../../services/dataService';
+import { toAssetUrl } from '../../utils/assets';
+import { createWhatsAppLink } from '../../utils/formatters';
+import { useLanguage } from '../../context/LanguageContext';
+
+export interface AttendanceViewProps {
+  students: Student[];
+  classes: ClassItem[];
+  attendanceRecords: AttendanceRecord[];
+  onSaveAttendance: (records: AttendanceRecord[]) => void;
+  role?: Role;
+  teachers?: Teacher[];
+  allStudents?: Student[];
+  allClasses?: ClassItem[];
+  currentUserName?: string;
+  currentUser?: User;
+}
+
+export const AttendanceView: React.FC<AttendanceViewProps> = ({
+  students,
+  classes,
+  attendanceRecords,
+  onSaveAttendance,
+  role = 'admin',
+  teachers = [],
+  allStudents = [],
+  allClasses = [],
+  currentUserName,
+  currentUser,
+}) => {
+  const { t, language } = useLanguage();
+  const isAdmin = role === 'admin';
+
+  // Admin View Mode: 'summary' (Per-Teacher Breakdown) vs 'sheet' (Class Register Sheet)
+  const [viewMode, setViewMode] = useState<'summary' | 'sheet'>(isAdmin ? 'summary' : 'sheet');
+  const [selectedClassId, setSelectedClassId] = useState<number>(classes[0]?.id || 1);
+  const [selectedDate, setSelectedDate] = useState<string>(
+    new Date().toISOString().split('T')[0]
+  );
+  const [teacherSearch, setTeacherSearch] = useState<string>('');
+  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [isAbsentModalOpen, setIsAbsentModalOpen] = useState(false);
+
+  // Keep selectedClassId valid if classes change
+  useEffect(() => {
+    if (classes.length > 0 && !classes.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId(classes[0].id);
+    }
+  }, [classes, selectedClassId]);
+
+  // Determine active classes & students for sheet view
+  const activeClassList = isAdmin ? (allClasses.length > 0 ? allClasses : classes) : classes;
+  const activeStudentsList = isAdmin ? (allStudents.length > 0 ? allStudents : students) : students;
+  const classStudents = activeStudentsList.filter((s) => s.classId === selectedClassId);
+
+  // State map: studentId -> { status, lateMinutes }
+  const [attendanceState, setAttendanceState] = useState<Record<number, { status: AttendanceStatus; lateMinutes?: number }>>({});
+
+  // Sync attendance state whenever class, date, or records change
+  useEffect(() => {
+    const updated: Record<number, { status: AttendanceStatus; lateMinutes?: number }> = {};
+    for (const s of classStudents) {
+      const existing = attendanceRecords.find(
+        (a) => a.studentId === s.id && a.date === selectedDate
+      );
+      updated[s.id] = {
+        status: existing ? existing.status : 'Present',
+        lateMinutes: existing?.lateMinutes || 0,
+      };
+    }
+    setAttendanceState(updated);
+  }, [selectedDate, selectedClassId, attendanceRecords.length]);
+
+  const handleStatusChange = (studentId: number, status: AttendanceStatus) => {
+    setAttendanceState((prev) => ({
+      ...prev,
+      [studentId]: { ...prev[studentId], status },
+    }));
+    setSavedSuccess(false);
+  };
+
+  const handleMarkAllPresent = () => {
+    const updated = { ...attendanceState };
+    for (const s of classStudents) {
+      updated[s.id] = { status: 'Present', lateMinutes: 0 };
+    }
+    setAttendanceState(updated);
+    setSavedSuccess(false);
+  };
+
+  const handleSave = () => {
+    const markerId = currentUser?.teacherId || (role === 'teacher' ? 1 : undefined);
+    const markerName =
+      currentUserName ||
+      currentUser?.fullNameUrdu ||
+      currentUser?.fullName ||
+      (isAdmin ? 'ایڈمن' : 'قاری صاحب');
+
+    const recordsToSave: AttendanceRecord[] = classStudents.map((s) => ({
+      id: 0,
+      studentId: s.id,
+      classId: selectedClassId,
+      date: selectedDate,
+      status: attendanceState[s.id]?.status || 'Present',
+      lateMinutes: attendanceState[s.id]?.lateMinutes || 0,
+      markedBy: markerId,
+      markedByName: markerName,
+    }));
+
+    onSaveAttendance(recordsToSave);
+    setSavedSuccess(true);
+    setTimeout(() => setSavedSuccess(false), 3500);
+  };
+
+  // Check if current class & date already has a marker tag
+  const existingRecordForClass = attendanceRecords.find(
+    (a) => a.classId === selectedClassId && a.date === selectedDate && a.markedByName
+  );
+
+  // Compute Qari / Teacher Summaries for the selected date
+  const teacherSummaries = useMemo(() => {
+    const allT = teachers.length > 0 ? teachers : dataService.getTeachers();
+    const allC = allClasses.length > 0 ? allClasses : dataService.getClasses();
+    const allS = allStudents.length > 0 ? allStudents : dataService.getStudents();
+    const dayAttendance = attendanceRecords.filter((a) => a.date === selectedDate);
+
+    return allT.map((t) => {
+      const tClasses = allC.filter(
+        (c) =>
+          c.teacherId === t.id ||
+          (t.assignedClassId && c.id === t.assignedClassId) ||
+          (c.teacherName && (c.teacherName === t.fullName || c.teacherName === t.fullNameUrdu))
+      );
+      const tClassIds = tClasses.map((c) => c.id);
+      const tStudents = allS.filter((s) => s.classId && tClassIds.includes(s.classId));
+      const tStudentIds = tStudents.map((s) => s.id);
+
+      const records = dayAttendance.filter((a) => tStudentIds.includes(a.studentId));
+      const isMarked = records.length > 0;
+
+      const presentCount = records.filter((r) => r.status === 'Present').length;
+      const absentCount = records.filter((r) => r.status === 'Absent').length;
+      const lateCount = records.filter((r) => r.status === 'Late').length;
+      const leaveCount = records.filter((r) => r.status === 'Leave').length;
+      const rate = isMarked && tStudents.length > 0 ? Math.round((presentCount / tStudents.length) * 100) : null;
+      const lastMarker = records.find((r) => r.markedByName)?.markedByName;
+
+      return {
+        teacher: t,
+        classes: tClasses,
+        students: tStudents,
+        totalStudents: tStudents.length,
+        presentCount,
+        absentCount,
+        lateCount,
+        leaveCount,
+        rate,
+        isMarked,
+        lastMarker,
+      };
+    });
+  }, [teachers, allClasses, allStudents, attendanceRecords, selectedDate]);
+
+  // Filter teachers by search query
+  const filteredTeacherSummaries = useMemo(() => {
+    if (!teacherSearch.trim()) return teacherSummaries;
+    const q = teacherSearch.toLowerCase().trim();
+    return teacherSummaries.filter(
+      (ts) =>
+        ts.teacher.fullName.toLowerCase().includes(q) ||
+        (ts.teacher.fullNameUrdu && ts.teacher.fullNameUrdu.toLowerCase().includes(q)) ||
+        (ts.teacher.phone && ts.teacher.phone.includes(q)) ||
+        ts.classes.some((c) => c.name.toLowerCase().includes(q) || (c.nameUrdu && c.nameUrdu.toLowerCase().includes(q)))
+    );
+  }, [teacherSummaries, teacherSearch]);
+
+  // High-level aggregate totals across all Qaris
+  const totalQarisCount = teacherSummaries.length;
+  const markedQarisCount = teacherSummaries.filter((t) => t.isMarked).length;
+  const pendingQarisCount = totalQarisCount - markedQarisCount;
+  const totalAllStudents = teacherSummaries.reduce((sum, t) => sum + t.totalStudents, 0);
+  const totalAllPresent = teacherSummaries.reduce((sum, t) => sum + t.presentCount, 0);
+  const totalAllAbsent = teacherSummaries.reduce((sum, t) => sum + t.absentCount, 0);
+
+  // Single-class sheet stats calculation
+  const totalInClass = classStudents.length;
+  const presentCount = classStudents.filter((s) => attendanceState[s.id]?.status === 'Present').length;
+  const absentCount = classStudents.filter((s) => attendanceState[s.id]?.status === 'Absent').length;
+  const lateCount = classStudents.filter((s) => attendanceState[s.id]?.status === 'Late').length;
+  const leaveCount = classStudents.filter((s) => attendanceState[s.id]?.status === 'Leave').length;
+  const rate = totalInClass > 0 ? Math.round((presentCount / totalInClass) * 100) : 0;
+
+  // Absent students list for currently viewed class sheet
+  const absentStudents = useMemo(() => {
+    return classStudents.filter((s) => attendanceState[s.id]?.status === 'Absent');
+  }, [classStudents, attendanceState]);
+
+  const settings = dataService.getSettings();
+  const instName = language === 'en' 
+    ? (settings.schoolNameEn || settings.madrasaNameEn || 'School & Madrasa')
+    : (settings.schoolNameUr || settings.madrasaNameUr || 'جامعہ / اسکول');
+
+  const getStudentPhone = (student: Student) => {
+    return student.whatsapp || student.guardianPhone || student.phone || '';
+  };
+
+  const getAbsentWhatsAppText = (student: Student) => {
+    const sName = language === 'en' ? student.fullName : (student.fullNameUrdu || student.fullName);
+    const fName = language === 'en' ? student.fatherName : (student.fatherNameUrdu || student.fatherName);
+    const cObj = activeClassList.find((c) => c.id === (student.classId || selectedClassId));
+    const classNameStr = language === 'en' ? (cObj?.name || 'Class') : (cObj?.nameUrdu || cObj?.name || 'کلاس');
+
+    return `السلام علیکم ورحمۃ اللہ محترم ${fName} صاحب!
+اطلاع دی جاتی ہے کہ آپ کا فرزند/طالب علم ${sName} (داخلہ نمبر: ${student.admissionNo})، کلاس: ${classNameStr}، آج بتاریخ (${selectedDate}) بغیر پیشگی اطلاع غیر حاضر ہے۔
+برائے مہربانی غیر حاضری کی وجہ سے ادارے کو مطلع فرمائیں۔
+جزاکم اللہ خیرا۔
+${instName}`;
+  };
+
+  // Jump from Teacher summary row to that teacher's classroom sheet
+  const handleOpenTeacherClassSheet = (classId?: number) => {
+    if (classId) {
+      setSelectedClassId(classId);
+    }
+    setViewMode('sheet');
+  };
+
+  return (
+    <div className="space-y-6 pb-20 lg:pb-8">
+      {/* Header Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-stone-900 p-5 rounded-2xl border border-stone-200/80 dark:border-stone-800 shadow-xs">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="p-2.5 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+              <CheckSquare className="h-6 w-6" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-stone-900 dark:text-stone-100">
+                {t('DailyAttendancePortal')}
+              </h2>
+              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                {isAdmin
+                  ? t('AttendanceAdminDesc')
+                  : `${t('AttendanceTeacherDesc')} (${currentUserName || currentUser?.fullNameUrdu || 'قاری صاحب'})`}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Admin Navigation View Toggle (Summary vs Sheet) */}
+        {isAdmin && (
+          <div className="flex items-center gap-1.5 bg-stone-100/90 dark:bg-emerald-950/40 p-1.5 rounded-2xl border border-stone-200/90 dark:border-emerald-800/50 backdrop-blur-md shadow-2xs">
+            <button
+              onClick={() => setViewMode('summary')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+                viewMode === 'summary'
+                  ? 'bg-gradient-to-r from-[#0A6B63] to-teal-600 text-white shadow-md dark:bg-gradient-to-r dark:from-emerald-950 dark:to-teal-900 dark:text-[#39FFC8] dark:border dark:border-[#39FFC8]/50 dark:shadow-[0_0_15px_rgba(57,255,200,0.3)]'
+                  : 'text-stone-700 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-[#9CFFE3] hover:bg-white/60 dark:hover:bg-emerald-900/30'
+              }`}
+            >
+              {t('ByQariSummary')}
+            </button>
+            <button
+              onClick={() => setViewMode('sheet')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+                viewMode === 'sheet'
+                  ? 'bg-gradient-to-r from-[#0A6B63] to-teal-600 text-white shadow-md dark:bg-gradient-to-r dark:from-emerald-950 dark:to-teal-900 dark:text-[#39FFC8] dark:border dark:border-[#39FFC8]/50 dark:shadow-[0_0_15px_rgba(57,255,200,0.3)]'
+                  : 'text-stone-700 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-[#9CFFE3] hover:bg-white/60 dark:hover:bg-emerald-900/30'
+              }`}
+            >
+              {t('ClassRegisterSheet')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* VIEW MODE 1: ADMIN TEACHER-BY-TEACHER ATTENDANCE SUMMARY */}
+      {isAdmin && viewMode === 'summary' && (
+        <div className="space-y-6">
+          {/* Top Date & Search Filter */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                {t('SearchTeacherClass')}
+              </label>
+              <div className="relative">
+                <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+                <input
+                  type="text"
+                  placeholder={t('SearchTeacherClass')}
+                  value={teacherSearch}
+                  onChange={(e) => setTeacherSearch(e.target.value)}
+                  className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                {t('AttendanceDate')} ({t('Date')}):
+              </label>
+              <div className="relative">
+                <Calendar className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Macro Aggregate KPI Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3.5">
+            <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 text-center shadow-xs">
+              <span className="text-xs font-semibold text-stone-500 block">{t('TotalStaffTeachers')}</span>
+              <p className="text-2xl font-black text-stone-900 dark:text-stone-100 mt-1">{totalQarisCount}</p>
+              <span className="text-[10px] text-stone-400 mt-0.5 block">{t('StaffTeachingBadge')}</span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-center shadow-xs">
+              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 block">{t('AttendanceMarked')}</span>
+              <p className="text-2xl font-black text-emerald-800 dark:text-emerald-200 mt-1">
+                {markedQarisCount} <span className="text-sm font-normal text-emerald-600">/ {totalQarisCount}</span>
+              </p>
+              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-0.5 block">{t('AttendanceMarked')}</span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-center shadow-xs">
+              <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 block">{t('AttendancePending')}</span>
+              <p className="text-2xl font-black text-amber-800 dark:text-amber-200 mt-1">{pendingQarisCount}</p>
+              <span className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5 block">{t('AttendancePending')}</span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-center shadow-xs">
+              <span className="text-xs font-semibold text-teal-700 dark:text-teal-300 block">{t('TotalPresentStudents')}</span>
+              <p className="text-2xl font-black text-teal-800 dark:text-teal-200 mt-1">{totalAllPresent}</p>
+              <span className="text-[10px] text-teal-600 dark:text-teal-400 mt-0.5 block">
+                {totalAllStudents > 0 ? `${Math.round((totalAllPresent / totalAllStudents) * 100)}% ${t('AttendanceRate')}` : '0%'}
+              </span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-center shadow-xs">
+              <span className="text-xs font-semibold text-rose-700 dark:text-rose-300 block">{t('TotalAbsentStudents')}</span>
+              <p className="text-2xl font-black text-rose-800 dark:text-rose-200 mt-1">{totalAllAbsent}</p>
+              <span className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5 block">{t('Absent')}</span>
+            </div>
+          </div>
+
+          {/* Teacher Breakdown List / Cards */}
+          <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200/80 dark:border-stone-800 shadow-sm overflow-hidden">
+            <div className="p-5 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                  <GraduationCap className="h-5 w-5 text-emerald-600" />
+                  {t('TeacherReportTitle')} ({t('Date')}: {selectedDate})
+                </h3>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                  {t('TeacherReportSubtitle')}
+                </p>
+              </div>
+            </div>
+
+            <div className="divide-y divide-stone-100 dark:divide-stone-800">
+              {filteredTeacherSummaries.length === 0 ? (
+                <div className="p-8 text-center text-xs text-stone-400">
+                  {t('NoTeacherFound')}
+                </div>
+              ) : (
+                filteredTeacherSummaries.map((item) => {
+                  const teacher = item.teacher;
+                  const primaryClass = item.classes[0];
+
+                  return (
+                    <div
+                      key={teacher.id}
+                      className="p-5 hover:bg-stone-50/70 dark:hover:bg-stone-800/40 transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                    >
+                      {/* Teacher Profile & Classes */}
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="h-12 w-12 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 flex items-center justify-center font-bold text-lg shrink-0 border border-emerald-300 dark:border-emerald-800">
+                          {teacher.fullNameUrdu ? teacher.fullNameUrdu.charAt(0) : teacher.fullName.charAt(0)}
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h4 className="font-bold text-base text-stone-900 dark:text-stone-100 truncate">
+                              {language === 'en' ? teacher.fullName : (teacher.fullNameUrdu || teacher.fullName)}
+                            </h4>
+                            <span className="text-[11px] px-2 py-0.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 font-semibold">
+                              {teacher.designation || 'استاد'}
+                            </span>
+                            {item.isMarked ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold border border-emerald-300 dark:border-emerald-800">
+                                <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                                {t('AttendanceMarked')}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold border border-amber-300 dark:border-amber-800 animate-pulse">
+                                <Clock className="h-3 w-3 text-amber-600" />
+                                {t('AttendancePending')}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 mt-1 text-xs text-stone-500 dark:text-stone-400 flex-wrap">
+                            <span>
+                              {t('ClassName')}:{' '}
+                              <strong className="text-stone-800 dark:text-stone-200">
+                                {item.classes.length > 0
+                                  ? item.classes.map((c) => (language === 'en' ? c.name : (c.nameUrdu || c.name))).join('، ')
+                                  : '—'}
+                              </strong>
+                            </span>
+                            <span>•</span>
+                            <span>{t('ContactPhone')}: {teacher.phone}</span>
+                            {item.lastMarker && (
+                              <>
+                                <span>•</span>
+                                <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                  {item.lastMarker}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Attendance Counters & Actions */}
+                      <div className="flex items-center gap-3 sm:gap-4 flex-wrap lg:flex-nowrap justify-between lg:justify-end">
+                        {/* KPI Badges */}
+                        <div className="flex items-center gap-2">
+                          <div className="px-3 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-center min-w-[64px]">
+                            <span className="text-[10px] font-semibold text-stone-500 block">{t('TotalStudents')}</span>
+                            <span className="text-sm font-black text-stone-800 dark:text-stone-100">
+                              {item.totalStudents}
+                            </span>
+                          </div>
+
+                          <div className="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-center min-w-[70px]">
+                            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 block">
+                              {t('Present')}
+                            </span>
+                            <span className="text-base font-black text-emerald-800 dark:text-emerald-200">
+                              {item.isMarked ? item.presentCount : '—'}
+                            </span>
+                          </div>
+
+                          <div className="px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-center min-w-[70px]">
+                            <span className="text-[10px] font-bold text-rose-700 dark:text-rose-300 block">
+                              {t('Absent')}
+                            </span>
+                            <span className="text-base font-black text-rose-800 dark:text-rose-200">
+                              {item.isMarked ? item.absentCount : '—'}
+                            </span>
+                          </div>
+
+                          {item.lateCount > 0 && (
+                            <div className="px-2.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-center min-w-[55px]">
+                              <span className="text-[10px] font-semibold text-amber-700 block">{t('Late')}</span>
+                              <span className="text-sm font-black text-amber-800 dark:text-amber-200">
+                                {item.lateCount}
+                              </span>
+                            </div>
+                          )}
+
+                          {item.rate !== null && (
+                            <div className="px-3 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-center min-w-[65px]">
+                              <span className="text-[10px] font-semibold text-teal-700 block">{t('AttendanceRate')}</span>
+                              <span className="text-sm font-black text-teal-800 dark:text-teal-200">
+                                {item.rate}%
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Action Buttons */}
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleOpenTeacherClassSheet(primaryClass?.id)}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                            title={t('ViewRegister')}
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            {t('ViewRegister')}
+                          </button>
+
+                          {teacher.phone && (
+                            <a
+                              href={createWhatsAppLink(
+                                teacher.phone,
+                                `السلام علیکم ورحمۃ اللہ محترم ${teacher.fullNameUrdu || teacher.fullName} صاحب! برائے مہربانی آج بتاریخ (${selectedDate}) کی کلاس حاضری ایپ میں درج فرما دیں۔ جزاکم اللہ خیرا۔`
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-600 dark:text-stone-300 transition-colors"
+                              title="استاد کو واٹس ایپ پر یاد دہانی میسج بھیجیں"
+                            >
+                              <MessageSquare className="h-4 w-4 text-emerald-600" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW MODE 2: CLASSROOM REGISTER SHEET (Used by Teacher or Admin inspecting a class) */}
+      {(!isAdmin || viewMode === 'sheet') && (
+        <div className="space-y-6">
+          {/* Action Bar & Quick Present Buttons */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              {isAdmin && (
+                <button
+                  onClick={() => setViewMode('summary')}
+                  className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 font-bold text-xs flex items-center gap-1 cursor-pointer"
+                >
+                  <ArrowRight className="h-4 w-4" />
+                  {t('BackToSummary')}
+                </button>
+              )}
+              <span className="text-xs font-bold text-stone-700 dark:text-stone-300">
+                {t('ClassName')}:{' '}
+                <span className="text-emerald-600 font-extrabold">
+                  {language === 'en'
+                    ? activeClassList.find((c) => c.id === selectedClassId)?.name
+                    : (activeClassList.find((c) => c.id === selectedClassId)?.nameUrdu ||
+                       activeClassList.find((c) => c.id === selectedClassId)?.name ||
+                       'Class')}
+                </span>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {absentCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsAbsentModalOpen(true)}
+                  className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition-all shadow-sm active:scale-95 cursor-pointer animate-pulse"
+                  title="غیر حاضر طلبہ کے والدین کو واٹس ایپ پر پیغام بھیجیں"
+                >
+                  <MessageSquare className="h-4 w-4" />
+                  <span>{language === 'en' ? `Notify Parents (${absentCount})` : `غیر حاضر طلبہ کو واٹس ایپ (${absentCount})`}</span>
+                </button>
+              )}
+              <button
+                onClick={handleMarkAllPresent}
+                className="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 font-bold text-xs transition-colors cursor-pointer"
+              >
+                {t('MarkAllPresent')}
+              </button>
+              <button
+                onClick={handleSave}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all shadow-md active:scale-95 cursor-pointer"
+              >
+                <UserCheck className="h-4 w-4" />
+                {t('SaveAttendance')}
+              </button>
+            </div>
+          </div>
+
+          {/* Success Banner */}
+          {savedSuccess && (
+            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-2.5 animate-in fade-in">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              <span>
+                {t('AttendanceSavedSuccess')} ({t('Date')}: <strong>{selectedDate}</strong>)
+              </span>
+            </div>
+          )}
+
+          {/* Marked By Info Tag */}
+          {existingRecordForClass && (
+            <div className="p-3 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-xs text-stone-600 dark:text-stone-300 flex items-center justify-between">
+              <span className="flex items-center gap-1.5 font-semibold">
+                <Check className="h-4 w-4 text-emerald-600" />
+                {t('AttendanceMarked')} — {t('Date')}: <strong>{selectedDate}</strong> ({existingRecordForClass.markedByName || 'Teacher'})
+              </span>
+              <span className="text-[11px] text-stone-400">{t('CloudSyncActive')}</span>
+            </div>
+          )}
+
+          {/* Filters & Selector Bar */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs">
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                {t('SelectClass')}:
+              </label>
+              <select
+                value={selectedClassId}
+                onChange={(e) => setSelectedClassId(Number(e.target.value))}
+                className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+              >
+                {activeClassList.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} — {c.nameUrdu} ({c.teacherName || '—'})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                {t('AttendanceDate')}:
+              </label>
+              <div className="relative">
+                <Calendar className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Summary KPI Strip for Current Class */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="p-3.5 rounded-xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 text-center">
+              <span className="text-[11px] font-semibold text-stone-500">{t('TotalStudents')}</span>
+              <p className="text-xl font-bold text-stone-900 dark:text-stone-100">{totalInClass}</p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-center">
+              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">{t('Present')}</span>
+              <p className="text-xl font-bold text-emerald-800 dark:text-emerald-200">{presentCount}</p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-center">
+              <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">{t('Absent')}</span>
+              <p className="text-xl font-bold text-rose-800 dark:text-rose-200">{absentCount}</p>
+              {absentCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsAbsentModalOpen(true)}
+                  className="mt-1 text-[10px] font-extrabold text-rose-700 dark:text-rose-300 hover:underline flex items-center justify-center gap-1 mx-auto cursor-pointer"
+                >
+                  <MessageSquare className="h-3 w-3" />
+                  {language === 'en' ? 'WhatsApp' : 'واٹس ایپ اطلاع'}
+                </button>
+              )}
+            </div>
+            <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-center">
+              <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">{t('Late')}</span>
+              <p className="text-xl font-bold text-amber-800 dark:text-amber-200">{lateCount}</p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-center col-span-2 sm:col-span-1">
+              <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">{t('AttendanceRate')}</span>
+              <p className="text-xl font-bold text-teal-800 dark:text-teal-200">{rate}%</p>
+            </div>
+          </div>
+
+          {/* Student Attendance List */}
+          <div className="space-y-3">
+            {classStudents.length === 0 ? (
+              <div className="p-8 text-center rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-xs text-stone-400">
+                {t('NoStudentsInClass')}
+              </div>
+            ) : (
+              classStudents.map((student) => {
+                const currentStatus = attendanceState[student.id]?.status || 'Present';
+
+                return (
+                  <div
+                    key={student.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs hover:border-emerald-500/40 transition-all"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="h-10 w-10 rounded-full overflow-hidden bg-stone-100 dark:bg-stone-800 shrink-0 border border-stone-300 dark:border-stone-700">
+                        <img
+                          src={toAssetUrl(student.photoPath)}
+                          alt={student.fullName}
+                          className="h-full w-full object-cover"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = './assets/app.ico';
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <p className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                          {language === 'en' ? student.fullName : (student.fullNameUrdu || student.fullName)}
+                        </p>
+                        <p className="text-xs text-stone-500 dark:text-stone-400">
+                          {t('AdmissionNo')}: {student.admissionNo} • {t('FatherName')}: {language === 'en' ? student.fatherName : (student.fatherNameUrdu || student.fatherName)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* 1-Tap Status Selector Buttons */}
+                    <div className="flex items-center gap-1.5 sm:gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(student.id, 'Present')}
+                        className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                          currentStatus === 'Present'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200'
+                        }`}
+                      >
+                        {t('Present')}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(student.id, 'Absent')}
+                        className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                          currentStatus === 'Absent'
+                            ? 'bg-rose-600 text-white shadow-xs'
+                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200'
+                        }`}
+                      >
+                        {t('Absent')}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(student.id, 'Late')}
+                        className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                          currentStatus === 'Late'
+                            ? 'bg-amber-600 text-white shadow-xs'
+                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200'
+                        }`}
+                      >
+                        {t('Late')}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(student.id, 'Leave')}
+                        className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                          currentStatus === 'Leave'
+                            ? 'bg-teal-600 text-white shadow-xs'
+                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200'
+                        }`}
+                      >
+                        {t('Leave')}
+                      </button>
+
+                      {currentStatus === 'Absent' && (
+                        (() => {
+                          const ph = getStudentPhone(student);
+                          if (!ph) return null;
+                          const waLink = createWhatsAppLink(ph, getAbsentWhatsAppText(student));
+                          return (
+                            <a
+                              href={waLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="والدین کو فوری غیر حاضری کا واٹس ایپ بھیجیں"
+                              className="px-2.5 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold text-xs flex items-center gap-1 shadow-xs transition-all active:scale-95 shrink-0"
+                            >
+                              <MessageSquare className="h-3.5 w-3.5" />
+                              <span className="hidden sm:inline">{language === 'en' ? 'WhatsApp' : 'واٹس ایپ'}</span>
+                            </a>
+                          );
+                        })()
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Absent Students Notification Modal */}
+      {isAbsentModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-stone-200 dark:border-stone-800 animate-in fade-in zoom-in-95 max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between pb-4 border-b border-stone-200 dark:border-stone-800 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2.5 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400">
+                  <AlertCircle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-stone-900 dark:text-stone-100">
+                    {language === 'en' ? 'Notify Absent Students\' Parents' : 'غیر حاضر طلبہ کے والدین کو واٹس ایپ اطلاع'}
+                  </h3>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    {language === 'en' ? `Date: ${selectedDate} • Total Absent: ${absentStudents.length}` : `تاریخ: ${selectedDate} • کل غیر حاضر: ${absentStudents.length}`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAbsentModalOpen(false)}
+                className="p-2 rounded-xl text-stone-400 hover:text-stone-600 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+              >
+                <XCircle className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="py-4 space-y-3 overflow-y-auto flex-1">
+              {absentStudents.length === 0 ? (
+                <div className="py-12 text-center text-stone-400 text-xs">
+                  {language === 'en' ? 'No absent students in this class.' : 'اس کلاس میں کوئی طالب علم غیر حاضر نہیں ہے۔'}
+                </div>
+              ) : (
+                absentStudents.map((student) => {
+                  const ph = getStudentPhone(student);
+                  const waMsg = getAbsentWhatsAppText(student);
+                  const waLink = ph ? createWhatsAppLink(ph, waMsg) : '';
+
+                  return (
+                    <div
+                      key={student.id}
+                      className="p-4 rounded-2xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                            {language === 'en' ? student.fullName : (student.fullNameUrdu || student.fullName)}
+                          </h4>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-400 font-bold">
+                            {language === 'en' ? 'Absent' : 'غیر حاضر'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                          {t('AdmissionNo')}: <strong className="text-stone-700 dark:text-stone-300">{student.admissionNo}</strong> • {t('FatherName')}: {language === 'en' ? student.fatherName : (student.fatherNameUrdu || student.fatherName)}
+                        </p>
+                        <p className="text-[11px] text-stone-600 dark:text-stone-300 font-mono mt-0.5">
+                          {ph ? `📞 ${ph}` : '⚠️ فون نمبر درج نہیں ہے'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {ph ? (
+                          <a
+                            href={waLink}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                          >
+                            <MessageSquare className="h-4 w-4" />
+                            <span>{language === 'en' ? 'Send WhatsApp' : 'واٹس ایپ بھیجیں'}</span>
+                          </a>
+                        ) : (
+                          <span className="text-xs text-stone-400 italic">
+                            {language === 'en' ? 'No Phone' : 'نمبر موجود نہیں'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="pt-4 border-t border-stone-200 dark:border-stone-800 flex items-center justify-between shrink-0">
+              <span className="text-[11px] text-stone-500">
+                {language === 'en' ? 'Direct 1-tap WhatsApp message to parent' : 'والدین کو ون ٹیپ ڈائریکٹ واٹس ایپ میسج'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsAbsentModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 font-bold text-xs cursor-pointer"
+              >
+                {language === 'en' ? 'Close' : 'بند کریں'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

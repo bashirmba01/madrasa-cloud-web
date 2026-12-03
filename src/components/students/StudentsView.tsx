@@ -1,0 +1,982 @@
+import React, { useState } from 'react';
+import {
+  Search,
+  Plus,
+  Printer,
+  MessageCircle,
+  Edit2,
+  Trash2,
+  X,
+  Camera,
+  Filter,
+  Users,
+  Sparkles,
+  GraduationCap,
+  History,
+  CheckCircle2,
+} from 'lucide-react';
+import { Badge } from '../common/Badge';
+import { Student, ClassItem, ConcessionReason, Role, AcademicPromotionHistory } from '../../types';
+import { dataService } from '../../services/dataService';
+import { formatCurrency, createWhatsAppLink } from '../../utils/formatters';
+import { toAssetUrl } from '../../utils/assets';
+import { useLanguage } from '../../context/LanguageContext';
+
+interface StudentsViewProps {
+  students: Student[];
+  classes: ClassItem[];
+  onAddStudent: (student: Omit<Student, 'id'>) => void;
+  onUpdateStudent: (id: number, student: Partial<Student>) => void;
+  onDeleteStudent: (id: number) => void;
+  onPrintAdmission: (student: Student) => void;
+  role?: Role;
+}
+
+export const StudentsView: React.FC<StudentsViewProps> = ({
+  students,
+  classes,
+  onAddStudent,
+  onUpdateStudent,
+  onDeleteStudent,
+  onPrintAdmission,
+  role = 'admin',
+}) => {
+  const { t, language } = useLanguage();
+  const [search, setSearch] = useState('');
+  const [classFilter, setClassFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingStudent, setEditingStudent] = useState<Student | null>(null);
+
+  // Form State
+  const [formData, setFormData] = useState({
+    admissionNo: `STD-${String(students.length + 1).padStart(4, '0')}`,
+    fullName: '',
+    fullNameUrdu: '',
+    fatherName: '',
+    fatherNameUrdu: '',
+    dob: '2014-01-01',
+    gender: 'Female' as 'Male' | 'Female',
+    cnicFormB: '',
+    classId: classes[0]?.id || 1,
+    admissionDate: new Date().toISOString().split('T')[0],
+    address: '',
+    phone: '',
+    guardianPhone: '',
+    whatsapp: '',
+    bloodGroup: 'B+',
+    monthlyFee: 3500,
+    feeConcessionPct: 0,
+    feeConcessionReason: '' as ConcessionReason | '',
+    status: 'Regular' as Student['status'],
+    notes: '',
+    photoPath: '',
+  });
+
+  const handleOpenAdd = () => {
+    setEditingStudent(null);
+    setFormData({
+      admissionNo: `STD-${String(students.length + 1).padStart(4, '0')}`,
+      fullName: '',
+      fullNameUrdu: '',
+      fatherName: '',
+      fatherNameUrdu: '',
+      dob: '2014-01-01',
+      gender: 'Female',
+      cnicFormB: '',
+      classId: classes[0]?.id || 1,
+      admissionDate: new Date().toISOString().split('T')[0],
+      address: '',
+      phone: '',
+      guardianPhone: '',
+      whatsapp: '',
+      bloodGroup: 'B+',
+      monthlyFee: 3500,
+      feeConcessionPct: 0,
+      feeConcessionReason: '',
+      status: 'Regular',
+      notes: '',
+      photoPath: '',
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEdit = (student: Student) => {
+    setEditingStudent(student);
+    setFormData({
+      admissionNo: student.admissionNo,
+      fullName: student.fullName,
+      fullNameUrdu: student.fullNameUrdu || '',
+      fatherName: student.fatherName,
+      fatherNameUrdu: student.fatherNameUrdu || '',
+      dob: student.dob || '2014-01-01',
+      gender: student.gender || 'Female',
+      cnicFormB: student.cnicFormB || '',
+      classId: student.classId || classes[0]?.id || 1,
+      admissionDate: student.admissionDate || new Date().toISOString().split('T')[0],
+      address: student.address || '',
+      phone: student.phone || '',
+      guardianPhone: student.guardianPhone || '',
+      whatsapp: student.whatsapp || '',
+      bloodGroup: student.bloodGroup || 'B+',
+      monthlyFee: student.monthlyFee,
+      feeConcessionPct: student.feeConcessionPct,
+      feeConcessionReason: (student.feeConcessionReason as ConcessionReason) || '',
+      status: student.status,
+      notes: student.notes || '',
+      photoPath: student.photoPath || '',
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.fullName || !formData.fatherName) {
+      alert('براہ کرم طالب علم اور والد کا نام درج کریں۔');
+      return;
+    }
+
+    if (editingStudent) {
+      onUpdateStudent(editingStudent.id, formData);
+    } else {
+      onAddStudent(formData);
+    }
+    setIsModalOpen(false);
+  };
+
+  // Promotion Wizard State
+  const [isPromotionModalOpen, setIsPromotionModalOpen] = useState(false);
+  const [promoSourceClassId, setPromoSourceClassId] = useState<number>(classes[0]?.id || 1);
+  const [promoTargetClassId, setPromoTargetClassId] = useState<number>(classes[1]?.id || classes[0]?.id || 1);
+  const [promoAcademicYear, setPromoAcademicYear] = useState<string>('2026-2027');
+  const [selectedPromoStudents, setSelectedPromoStudents] = useState<number[]>([]);
+  const [promotionHistory, setPromotionHistory] = useState<AcademicPromotionHistory[]>(() => dataService.getPromotionHistory());
+  const [activePromoTab, setActivePromoTab] = useState<'promote' | 'history'>('promote');
+
+  const handleOpenPromotion = () => {
+    const srcId = classes[0]?.id || 1;
+    const tgtId = classes[1]?.id || classes[0]?.id || 1;
+    setPromoSourceClassId(srcId);
+    setPromoTargetClassId(tgtId);
+    const srcStudents = students.filter(s => s.classId === srcId && s.status !== 'Graduated').map(s => s.id);
+    setSelectedPromoStudents(srcStudents);
+    setPromotionHistory(dataService.getPromotionHistory());
+    setIsPromotionModalOpen(true);
+  };
+
+  const handleSourceClassChange = (newSrcId: number) => {
+    setPromoSourceClassId(newSrcId);
+    const srcStudents = students.filter(s => s.classId === newSrcId && s.status !== 'Graduated').map(s => s.id);
+    setSelectedPromoStudents(srcStudents);
+  };
+
+  const handleTogglePromoStudent = (id: number) => {
+    setSelectedPromoStudents(prev =>
+      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleExecutePromotion = (mode: 'Promoted' | 'Graduated') => {
+    if (selectedPromoStudents.length === 0) {
+      alert(language === 'en' ? 'Please select at least one student.' : 'براہ کرم کم از کم ایک طالب علم منتخب کریں۔');
+      return;
+    }
+    const instructions = selectedPromoStudents.map(studentId => ({
+      studentId,
+      toClassId: mode === 'Graduated' ? promoSourceClassId : promoTargetClassId,
+      status: mode,
+      remarks: mode === 'Graduated'
+        ? `Graduated from session ${promoAcademicYear}`
+        : `Promoted to ${classes.find(c => c.id === promoTargetClassId)?.name || 'Next Class'} for session ${promoAcademicYear}`,
+    }));
+
+    dataService.promoteStudents(instructions);
+    selectedPromoStudents.forEach(id => {
+      onUpdateStudent(id, mode === 'Graduated' ? { status: 'Graduated' } : { classId: promoTargetClassId });
+    });
+    setPromotionHistory(dataService.getPromotionHistory());
+    alert(
+      language === 'en'
+        ? `Successfully updated ${selectedPromoStudents.length} students!`
+        : `${selectedPromoStudents.length} طلباء کی سالانہ پروموشن کامیابی سے مکمل ہو گئی!`
+    );
+    setIsPromotionModalOpen(false);
+  };
+
+  // Photo upload handler
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setFormData((prev) => ({ ...prev, photoPath: reader.result as string }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // Filter students
+  const filtered = students.filter((s) => {
+    const matchSearch =
+      s.fullName.toLowerCase().includes(search.toLowerCase()) ||
+      (s.fullNameUrdu && s.fullNameUrdu.includes(search)) ||
+      s.admissionNo.toLowerCase().includes(search.toLowerCase()) ||
+      s.fatherName.toLowerCase().includes(search.toLowerCase());
+    const matchClass = classFilter === 'all' || s.classId === Number(classFilter);
+    const matchStatus = statusFilter === 'all' || s.status === statusFilter;
+    return matchSearch && matchClass && matchStatus;
+  });
+
+  return (
+    <div className="space-y-6 pb-20 lg:pb-8">
+      {/* Header & Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+            <Users className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+            {role === 'teacher' ? t('MyStudents') : t('StudentsTitle')}
+          </h2>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            {role === 'teacher'
+              ? t('TeacherSubtitle')
+              : t('StudentsSubtitle')}
+          </p>
+        </div>
+
+        {role !== 'teacher' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleOpenPromotion}
+              className="flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold text-xs transition-all shadow-sm active:scale-95 cursor-pointer"
+            >
+              <Sparkles className="h-4 w-4" />
+              {language === 'en' ? 'Session Promotion Wizard' : 'سالانہ کلاس پروموشن وزرڈ'}
+            </button>
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition-all shadow-sm active:scale-95 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              {t('NewAdmissionBtn')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Filter Bar */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs">
+        {/* Search */}
+        <div className="relative">
+          <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+          <input
+            type="text"
+            placeholder={t('Search')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-3 py-2.5 text-stone-800 dark:text-stone-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+        </div>
+
+        {/* Class Filter */}
+        <select
+          value={classFilter}
+          onChange={(e) => setClassFilter(e.target.value)}
+          className="text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+        >
+          <option value="all">
+            {role === 'teacher' ? t('MyStudents') : t('Classes')}
+          </option>
+          {classes.map((c) => (
+            <option key={c.id} value={c.id}>
+              {language === 'en' ? c.name : `${c.name} — ${c.nameUrdu}`}
+            </option>
+          ))}
+        </select>
+
+        {/* Status Filter */}
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+        >
+          <option value="all">{t('All')} ({t('Status')})</option>
+          <option value="Regular">{t('StudentStatusRegular')}</option>
+          <option value="New">{t('StudentStatusNew')}</option>
+          <option value="FeeDue">{t('StudentStatusFeeDue')}</option>
+          <option value="Graduated">{t('StudentStatusGraduated')}</option>
+        </select>
+      </div>
+
+      {/* Students Table & Card List */}
+      <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-start text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50 text-stone-600 dark:text-stone-400 font-bold">
+                <th className="py-3.5 px-4 text-start">{t('PhotoAndStudent')}</th>
+                <th className="py-3.5 px-3 text-start">{t('AdmissionNo')}</th>
+                <th className="py-3.5 px-3 text-start">{t('FatherName')}</th>
+                <th className="py-3.5 px-3 text-start">{t('ClassName')}</th>
+                <th className="py-3.5 px-3 text-start">{t('OriginalFee')}</th>
+                <th className="py-3.5 px-3 text-start">{t('ConcessionScholarship')}</th>
+                <th className="py-3.5 px-3 text-start">{t('Status')}</th>
+                <th className="py-3.5 px-4 text-end">{t('Actions')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+              {filtered.map((student) => {
+                const cls = classes.find((c) => c.id === student.classId);
+                const waLink = student.whatsapp
+                  ? createWhatsAppLink(
+                      student.whatsapp,
+                      `السلام علیکم ورحمۃ اللہ، محترم سرپرست! طالب علم ${
+                        student.fullNameUrdu || student.fullName
+                      } (داخلہ نمبر: ${student.admissionNo}) جامعہ السلفیہ دعوۃ الحق کوئٹہ میں زیر تعلیم ہے۔`
+                    )
+                  : '#';
+
+                return (
+                  <tr
+                    key={student.id}
+                    className="hover:bg-stone-50/80 dark:hover:bg-stone-800/40 transition-colors"
+                  >
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-3">
+                        <div className="h-10 w-10 rounded-full overflow-hidden bg-stone-200 dark:bg-stone-700 shrink-0 border border-stone-300 dark:border-stone-600">
+                          <img
+                            src={toAssetUrl(student.photoPath)}
+                            alt={student.fullName}
+                            className="h-full w-full object-cover"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = './assets/app.ico';
+                            }}
+                          />
+                        </div>
+                        <div>
+                          <p className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                            {student.fullNameUrdu || student.fullName}
+                          </p>
+                          <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                            {student.fullName}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                      {student.admissionNo}
+                    </td>
+                    <td className="py-3 px-3 font-medium text-stone-700 dark:text-stone-300">
+                      {student.fatherNameUrdu || student.fatherName}
+                    </td>
+                    <td className="py-3 px-3">
+                      <span className="px-2 py-0.5 rounded-md bg-stone-100 dark:bg-stone-800 font-semibold text-stone-700 dark:text-stone-300">
+                        {cls?.name || '—'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 font-bold text-stone-900 dark:text-stone-100">
+                      {formatCurrency(student.monthlyFee)}
+                    </td>
+                    <td className="py-3 px-3">
+                      {student.feeConcessionPct > 0 ? (
+                        <span className="text-emerald-600 font-bold">
+                          {student.feeConcessionPct}% ({student.feeConcessionReason || 'رعایت'})
+                        </span>
+                      ) : (
+                        <span className="text-stone-400">—</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3">
+                      <Badge
+                        tone={
+                          student.status === 'Regular'
+                            ? 'green'
+                            : student.status === 'FeeDue'
+                            ? 'orange'
+                            : student.status === 'New'
+                            ? 'blue'
+                            : 'teal'
+                        }
+                      >
+                        {student.status}
+                      </Badge>
+                    </td>
+                    <td className="py-3 px-4 text-end">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => onPrintAdmission(student)}
+                          title={t('AdmissionCardTitle')}
+                          className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer"
+                        >
+                          <Printer className="h-4 w-4" />
+                        </button>
+
+                        {student.whatsapp && (
+                          <a
+                            href={waLink}
+                            target="_blank"
+                            rel="noreferrer"
+                            title={t('SendWhatsApp')}
+                            className="p-1.5 rounded-lg bg-green-50 hover:bg-green-100 dark:bg-green-950/60 dark:hover:bg-green-900 text-green-700 dark:text-green-300 transition-colors"
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                          </a>
+                        )}
+
+                        <button
+                          onClick={() => handleOpenEdit(student)}
+                          title={t('Edit')}
+                          className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-300 transition-colors cursor-pointer"
+                        >
+                          <Edit2 className="h-4 w-4" />
+                        </button>
+
+                        {role !== 'teacher' && (
+                          <button
+                            onClick={() => {
+                              if (confirm('کیا آپ واقعی اس طالب علم کا ریکارڈ حذف کرنا چاہتے ہیں؟')) {
+                                onDeleteStudent(student.id);
+                              }
+                            }}
+                            title={t('Delete')}
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Add / Edit Student Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 my-8">
+            <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
+              <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100">
+                {editingStudent ? 'طالب علم کے کوائف میں ترمیم' : 'نئے طالب علم / طالبہ کا داخلہ'}
+              </h3>
+              <button
+                onClick={() => setIsModalOpen(false)}
+                className="p-2 rounded-xl text-stone-400 hover:bg-stone-200 dark:hover:bg-stone-700 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+              {/* Photo & Admission No */}
+              <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/50 dark:border-emerald-800/40">
+                <div className="relative group">
+                  <div className="h-20 w-20 rounded-2xl overflow-hidden bg-stone-200 dark:bg-stone-700 border-2 border-emerald-500 shadow-sm flex items-center justify-center">
+                    {formData.photoPath ? (
+                      <img
+                        src={formData.photoPath}
+                        alt="Preview"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <Camera className="h-8 w-8 text-stone-400" />
+                    )}
+                  </div>
+                  <label className="absolute inset-0 flex items-center justify-center bg-black/40 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity rounded-2xl cursor-pointer">
+                    تصویر منتخب کریں
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                <div className="space-y-1 text-center sm:text-start flex-1">
+                  <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                    داخلہ نمبر (Admission Number): {formData.admissionNo}
+                  </p>
+                  <p className="text-[11px] text-stone-500">
+                    تصویر کیمرہ سے یا فائل سے اپلوڈ کریں۔ تصویر کارڈ اور ریکارڈ کا حصہ بنے گی۔
+                  </p>
+                </div>
+              </div>
+
+              {/* Names */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    نام (اردو) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.fullNameUrdu}
+                    onChange={(e) => setFormData({ ...formData, fullNameUrdu: e.target.value })}
+                    placeholder="مثلاً: فاطمہ بی بی"
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    نام (انگلش) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.fullName}
+                    onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                    placeholder="e.g. Fatima Bibi"
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    ولدیت (اردو) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.fatherNameUrdu}
+                    onChange={(e) => setFormData({ ...formData, fatherNameUrdu: e.target.value })}
+                    placeholder="مثلاً: محمد اسحاق"
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    ولدیت (انگلش) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.fatherName}
+                    onChange={(e) => setFormData({ ...formData, fatherName: e.target.value })}
+                    placeholder="e.g. Muhammad Ishaq"
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              {/* Class, Fee, Concessions */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    کلاس / شعبہ *
+                  </label>
+                  <select
+                    value={formData.classId}
+                    onChange={(e) => {
+                      const cid = Number(e.target.value);
+                      const selectedCls = classes.find((c) => c.id === cid);
+                      setFormData({
+                        ...formData,
+                        classId: cid,
+                        monthlyFee: selectedCls ? selectedCls.feeAmount : formData.monthlyFee,
+                      });
+                    }}
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  >
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} — {c.nameUrdu}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    ماہانہ فیس (PKR) *
+                  </label>
+                  <input
+                    type="number"
+                    value={formData.monthlyFee}
+                    onChange={(e) =>
+                      setFormData({ ...formData, monthlyFee: Number(e.target.value) })
+                    }
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    فیس رعایت (Concession %)
+                  </label>
+                  <select
+                    value={formData.feeConcessionReason}
+                    onChange={(e) => {
+                      const reason = e.target.value as ConcessionReason | '';
+                      let pct = 0;
+                      if (reason === 'Yateem') pct = 50;
+                      if (reason === 'Ghareeb') pct = 100;
+                      if (reason === 'Mazoor/Disabled') pct = 50;
+                      setFormData({
+                        ...formData,
+                        feeConcessionReason: reason,
+                        feeConcessionPct: pct,
+                      });
+                    }}
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="">کوئی رعایت نہیں (0%)</option>
+                    <option value="Yateem">یتیم کوٹہ (50% رعایت)</option>
+                    <option value="Ghareeb">مستحق و نادار (100% وظیفہ)</option>
+                    <option value="Mazoor/Disabled">معذور طالبہ (50% رعایت)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Contacts & WhatsApp */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    والدین کا WhatsApp نمبر *
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.whatsapp}
+                    onChange={(e) => setFormData({ ...formData, whatsapp: e.target.value })}
+                    placeholder="مثلاً: 03331234567"
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    ب فارم / CNIC نمبر
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.cnicFormB}
+                    onChange={(e) => setFormData({ ...formData, cnicFormB: e.target.value })}
+                    placeholder="مثلاً: 54400-1234567-2"
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  مکمل پتہ (Address)
+                </label>
+                <input
+                  type="text"
+                  value={formData.address}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  placeholder="گھر یا علاقے کا مکمل پتہ"
+                  className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 font-semibold text-xs hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+                >
+                  منسوخ کریں
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm cursor-pointer"
+                >
+                  محفوظ کریں (Save Student)
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Annual Academic Promotion Wizard Modal */}
+      {isPromotionModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between p-5 border-b border-stone-100 dark:border-stone-800 bg-amber-500/10 dark:bg-amber-500/5">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-amber-500 text-stone-950 font-black">
+                  <Sparkles className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-stone-900 dark:text-stone-100">
+                    {language === 'en' ? 'Annual Academic Session Promotion Wizard' : 'سالانہ کلاس پروموشن وزرڈ (Session Upgrade)'}
+                  </h3>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    {language === 'en'
+                      ? 'Promote entire batches or individual students to the next class or mark them graduated.'
+                      : 'پوری کلاس یا منتخب طلباء کو اگلے تعلیمی سال کے لیے نئی کلاس میں اپ گریڈ یا فارغ التحصیل کریں۔'}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsPromotionModalOpen(false)}
+                className="p-1 rounded-xl text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Modal Tabs */}
+            <div className="flex border-b border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/40 px-5 pt-3 gap-3">
+              <button
+                onClick={() => setActivePromoTab('promote')}
+                className={`pb-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+                  activePromoTab === 'promote'
+                    ? 'border-amber-500 text-amber-600 dark:text-amber-400'
+                    : 'border-transparent text-stone-500 hover:text-stone-700 dark:hover:text-stone-300'
+                }`}
+              >
+                {language === 'en' ? 'Batch Class Promotion' : 'کلاس پروموشن لاگو کریں'}
+              </button>
+              <button
+                onClick={() => setActivePromoTab('history')}
+                className={`pb-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+                  activePromoTab === 'history'
+                    ? 'border-amber-500 text-amber-600 dark:text-amber-400'
+                    : 'border-transparent text-stone-500 hover:text-stone-700 dark:hover:text-stone-300'
+                }`}
+              >
+                <History className="h-3.5 w-3.5" />
+                {language === 'en' ? 'Promotion Audit History' : 'پروموشن لاگ و ہسٹری'}
+                {promotionHistory.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500/20 text-amber-700 dark:text-amber-300 font-mono">
+                    {promotionHistory.length}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Modal Content */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {activePromoTab === 'promote' ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-xs">
+                    <div>
+                      <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
+                        {language === 'en' ? 'From Class (Source)' : 'موجودہ کلاس (جہاں سے طلباء لینے ہیں)'}
+                      </label>
+                      <select
+                        value={promoSourceClassId}
+                        onChange={(e) => handleSourceClassChange(Number(e.target.value))}
+                        className="w-full bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 font-bold cursor-pointer"
+                      >
+                        {classes.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {language === 'en' ? c.name : `${c.name} — ${c.nameUrdu}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
+                        {language === 'en' ? 'To Class (Target)' : 'اگلی نئی کلاس (جہاں پروموٹ کرنا ہے)'}
+                      </label>
+                      <select
+                        value={promoTargetClassId}
+                        onChange={(e) => setPromoTargetClassId(Number(e.target.value))}
+                        className="w-full bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 font-bold cursor-pointer"
+                      >
+                        {classes.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {language === 'en' ? c.name : `${c.name} — ${c.nameUrdu}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
+                        {language === 'en' ? 'Target Session' : 'نیا تعلیمی سال / سیشن'}
+                      </label>
+                      <input
+                        type="text"
+                        value={promoAcademicYear}
+                        onChange={(e) => setPromoAcademicYear(e.target.value)}
+                        placeholder="2026-2027"
+                        className="w-full bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Student list selection header */}
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs font-bold text-stone-700 dark:text-stone-300">
+                      {language === 'en' ? 'Eligible Class Students' : 'کلاس کے طلباء کی فہرست'} (
+                      <span className="text-amber-600 font-extrabold">{selectedPromoStudents.length}</span>{' '}
+                      {language === 'en' ? 'selected' : 'منتخب'})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const classStudents = students.filter(s => s.classId === promoSourceClassId && s.status !== 'Graduated').map(s => s.id);
+                        if (selectedPromoStudents.length === classStudents.length) {
+                          setSelectedPromoStudents([]);
+                        } else {
+                          setSelectedPromoStudents(classStudents);
+                        }
+                      }}
+                      className="text-xs text-amber-600 dark:text-amber-400 font-bold hover:underline cursor-pointer"
+                    >
+                      {selectedPromoStudents.length === students.filter(s => s.classId === promoSourceClassId && s.status !== 'Graduated').length
+                        ? (language === 'en' ? 'Deselect All' : 'تمام غیر منتخب کریں')
+                        : (language === 'en' ? 'Select All' : 'تمام منتخب کریں')}
+                    </button>
+                  </div>
+
+                  {/* Table of students */}
+                  <div className="border border-stone-200 dark:border-stone-700 rounded-2xl overflow-hidden max-h-64 overflow-y-auto">
+                    <table className="w-full text-xs text-start">
+                      <thead className="bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 font-bold sticky top-0">
+                        <tr>
+                          <th className="py-2.5 px-3 text-start w-10">#</th>
+                          <th className="py-2.5 px-3 text-start">{language === 'en' ? 'Student' : 'طالب علم'}</th>
+                          <th className="py-2.5 px-3 text-start">{language === 'en' ? 'Admission #' : 'داخلہ نمبر'}</th>
+                          <th className="py-2.5 px-3 text-start">{language === 'en' ? 'Father Name' : 'والد کا نام'}</th>
+                          <th className="py-2.5 px-3 text-end">{language === 'en' ? 'Fee' : 'ماہانہ فیس'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                        {students.filter(s => s.classId === promoSourceClassId && s.status !== 'Graduated').length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="py-8 text-center text-stone-400">
+                              {language === 'en' ? 'No active students found in this class.' : 'اس کلاس میں فی الوقت کوئی زیر تعلیم طالب علم موجود نہیں ہے۔'}
+                            </td>
+                          </tr>
+                        ) : (
+                          students.filter(s => s.classId === promoSourceClassId && s.status !== 'Graduated').map((s) => {
+                            const isChecked = selectedPromoStudents.includes(s.id);
+                            return (
+                              <tr
+                                key={s.id}
+                                onClick={() => handleTogglePromoStudent(s.id)}
+                                className={`cursor-pointer transition-colors ${
+                                  isChecked
+                                    ? 'bg-amber-500/10 dark:bg-amber-500/15'
+                                    : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
+                                }`}
+                              >
+                                <td className="py-2.5 px-3">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => handleTogglePromoStudent(s.id)}
+                                    className="rounded text-amber-600 focus:ring-amber-500 cursor-pointer"
+                                  />
+                                </td>
+                                <td className="py-2.5 px-3 font-bold text-stone-900 dark:text-stone-100">
+                                  {language === 'en' ? s.fullName : (s.fullNameUrdu || s.fullName)}
+                                </td>
+                                <td className="py-2.5 px-3 font-mono text-stone-500">{s.admissionNo}</td>
+                                <td className="py-2.5 px-3 text-stone-600 dark:text-stone-400">
+                                  {language === 'en' ? s.fatherName : (s.fatherNameUrdu || s.fatherName)}
+                                </td>
+                                <td className="py-2.5 px-3 text-end font-mono font-bold text-stone-800 dark:text-stone-200">
+                                  {formatCurrency(s.monthlyFee)}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                /* History Tab */
+                <div className="space-y-3">
+                  <div className="border border-stone-200 dark:border-stone-700 rounded-2xl overflow-hidden max-h-80 overflow-y-auto">
+                    <table className="w-full text-xs text-start">
+                      <thead className="bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 font-bold sticky top-0">
+                        <tr>
+                          <th className="py-2.5 px-3 text-start">{language === 'en' ? 'Student' : 'طالب علم'}</th>
+                          <th className="py-2.5 px-3 text-start">{language === 'en' ? 'From -> To Class' : 'کلاس منتقلی'}</th>
+                          <th className="py-2.5 px-3 text-start">{language === 'en' ? 'Session' : 'سیشن'}</th>
+                          <th className="py-2.5 px-3 text-start">{language === 'en' ? 'Status' : 'حیثیت'}</th>
+                          <th className="py-2.5 px-3 text-end">{language === 'en' ? 'Date' : 'تاریخ'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                        {promotionHistory.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="py-8 text-center text-stone-400">
+                              {language === 'en' ? 'No promotion history recorded yet.' : 'ابھی تک کوئی پروموشن ریکارڈ محفوظ نہیں ہے۔'}
+                            </td>
+                          </tr>
+                        ) : (
+                          promotionHistory.map((h) => {
+                            const fromC = classes.find(c => c.id === h.fromClassId);
+                            const toC = classes.find(c => c.id === h.toClassId);
+                            return (
+                              <tr key={h.id} className="hover:bg-stone-50 dark:hover:bg-stone-800/40">
+                                <td className="py-2.5 px-3 font-bold text-stone-900 dark:text-stone-100">
+                                  {h.studentName}
+                                </td>
+                                <td className="py-2.5 px-3 text-stone-700 dark:text-stone-300 font-medium">
+                                  {fromC?.name || 'Class'} → <span className="font-bold text-emerald-600 dark:text-emerald-400">{toC?.name || 'Class'}</span>
+                                </td>
+                                <td className="py-2.5 px-3 font-mono text-stone-600 dark:text-stone-400">
+                                  {h.academicYear}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      h.status === 'Graduated'
+                                        ? 'bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300'
+                                        : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                    }`}
+                                  >
+                                    {h.status}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 text-end font-mono text-stone-400 text-[11px]">
+                                  {new Date(h.promotedAt).toLocaleDateString()}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            {activePromoTab === 'promote' && (
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
+                <span className="text-xs text-stone-500">
+                  {language === 'en'
+                    ? 'Promoting updates their active class & creates an academic audit record.'
+                    : 'پروموشن سے طلباء کی کلاس تبدیل ہوگی اور مستقل آڈٹ لاگ محفوظ رہے گا۔'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleExecutePromotion('Graduated')}
+                    disabled={selectedPromoStudents.length === 0}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-xs disabled:opacity-50 cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {language === 'en' ? 'Mark Graduated' : 'فارغ التحصیل مارک کریں'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExecutePromotion('Promoted')}
+                    disabled={selectedPromoStudents.length === 0}
+                    className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-xs shadow-sm disabled:opacity-50 cursor-pointer"
+                  >
+                    <GraduationCap className="h-4 w-4" />
+                    {language === 'en' ? 'Promote Selected' : 'منتخب طلباء اگلی کلاس میں پروموٹ کریں'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

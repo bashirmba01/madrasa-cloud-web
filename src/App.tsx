@@ -1,0 +1,767 @@
+import React, { useState, useEffect } from 'react';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { dataService } from './services/dataService';
+import { Sidebar } from './components/layout/Sidebar';
+import { Topbar } from './components/layout/Topbar';
+import { MobileNav } from './components/layout/MobileNav';
+import { DashboardView } from './components/dashboard/DashboardView';
+import { StudentsView } from './components/students/StudentsView';
+import { AttendanceView } from './components/attendance/AttendanceView';
+import { HifzProgressView } from './components/hifz/HifzProgressView';
+import { FeesView } from './components/fees/FeesView';
+import { AccountsView } from './components/accounts/AccountsView';
+import { TeachersView } from './components/teachers/TeachersView';
+import { SalariesView } from './components/salaries/SalariesView';
+import { ClassesView } from './components/classes/ClassesView';
+import { ExamsView } from './components/exams/ExamsView';
+import { ReportsView } from './components/reports/ReportsView';
+import { SettingsView } from './components/settings/SettingsView';
+import { StorePosView } from './components/store/StorePosView';
+import { TimetableScheduleView } from './components/timetable/TimetableScheduleView';
+import { TeacherPortalView } from './components/portals/TeacherPortalView';
+import { StudentParentPortalView } from './components/portals/StudentParentPortalView';
+import { CertificatesAndDatesheetsView } from './components/certificates/CertificatesAndDatesheetsView';
+import { FamilyAccountsView } from './components/family/FamilyAccountsView';
+import { CommunicationsCenterView } from './components/communications/CommunicationsCenterView';
+import { EnterpriseServicesView } from './components/services/EnterpriseServicesView';
+import { TransportManagementView } from './components/transport/TransportManagementView';
+import { LoginView } from './components/auth/LoginView';
+import { SwitchAccountModal } from './components/auth/SwitchAccountModal';
+import { PrintModal, PrintDocumentType } from './components/print/PrintModal';
+import { SchoolAIAssistantWidget } from './components/ai/SchoolAIAssistantWidget';
+import { saasSubscriptionService, SchoolSubscriptionHealth } from './services/saasSubscriptionService';
+import { SaasSubscriptionLockScreen } from './components/auth/SaasSubscriptionLockScreen';
+import { isCloudSaasMode } from './utils/apiConfig';
+import { Student, Teacher, ClassItem, AttendanceRecord, StudentProgress, StudentFee, Transaction, Salary, MadrasaSettings, User, Role } from './types';
+import { X, Lock } from 'lucide-react';
+
+const AppContent: React.FC = () => {
+  const { t, language } = useLanguage();
+  const isEn = language === 'en';
+
+  // Master State
+  const [settings, setSettings] = useState<MadrasaSettings>(() => dataService.getSettings());
+  const [currentUser, setCurrentUser] = useState<User | null>(() => dataService.getCurrentUser());
+  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [saasHealth, setSaasHealth] = useState<SchoolSubscriptionHealth>(() => saasSubscriptionService.getHealth());
+
+  // Switch Role Security Modal State
+  const [switchModalOpen, setSwitchModalOpen] = useState<boolean>(false);
+  const [switchTargetRole, setSwitchTargetRole] = useState<Role>('admin');
+
+  // Entities
+  const [students, setStudents] = useState<Student[]>(() => dataService.getStudents());
+  const [teachers, setTeachers] = useState<Teacher[]>(() => dataService.getTeachers());
+  const [classes, setClasses] = useState<ClassItem[]>(() => dataService.getClasses());
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>(() => dataService.getAttendance());
+  const [progress, setProgress] = useState<StudentProgress[]>(() => dataService.getProgress());
+  const [fees, setFees] = useState<StudentFee[]>(() => dataService.getFees());
+  const [transactions, setTransactions] = useState<Transaction[]>(() => dataService.getTransactions());
+  const [salaries, setSalaries] = useState<Salary[]>(() => dataService.getSalaries());
+
+  // Print Modal State
+  const [printModalOpen, setPrintModalOpen] = useState<boolean>(false);
+  const [printType, setPrintType] = useState<PrintDocumentType>('fee');
+  const [printData, setPrintData] = useState<any>(null);
+
+  const refreshSaasHealth = () => setSaasHealth(saasSubscriptionService.getHealth());
+
+  useEffect(() => {
+    const schoolName = settings.schoolNameEn || settings.madrasaNameEn || 'School & Madrasa ERP';
+    document.title = `${schoolName} — School Management & ERP System`;
+  }, [settings.schoolNameEn, settings.madrasaNameEn]);
+
+  // Reload React state automatically when IndexedDB or Cloud Tenant Sync completes
+  useEffect(() => {
+    const syncUiFromDb = () => {
+      setSettings(dataService.getSettings());
+      setCurrentUser(dataService.getCurrentUser());
+      setStudents(dataService.getStudents());
+      setTeachers(dataService.getTeachers());
+      setClasses(dataService.getClasses());
+      setAttendance(dataService.getAttendance());
+      setProgress(dataService.getProgress());
+      setFees(dataService.getFees());
+      setTransactions(dataService.getTransactions());
+      setSalaries(dataService.getSalaries());
+    };
+    window.addEventListener('madrasa_db_ready', syncUiFromDb);
+    return () => window.removeEventListener('madrasa_db_ready', syncUiFromDb);
+  }, []);
+
+  // Multi-Tenant Cloud SaaS Subscription Sync & Revocation Watchdog
+  useEffect(() => {
+    if (!isCloudSaasMode()) return;
+    void saasSubscriptionService.syncSaasDomainStatus().then(() => refreshSaasHealth());
+    const onSubChanged = () => refreshSaasHealth();
+    window.addEventListener('school_subscription_changed', onSubChanged);
+    const timer = setInterval(() => {
+      void saasSubscriptionService.syncSaasDomainStatus();
+    }, 30000);
+    return () => {
+      window.removeEventListener('school_subscription_changed', onSubChanged);
+      clearInterval(timer);
+    };
+  }, []);
+
+  const handleRoleSwitch = (targetRole: Role) => {
+    setSwitchTargetRole(targetRole);
+    setSwitchModalOpen(true);
+  };
+
+  const handleRoleSwitchSuccess = (authenticatedUser: User) => {
+    setCurrentUser(authenticatedUser);
+    setCurrentTab('dashboard');
+    setSwitchModalOpen(false);
+  };
+
+  const handleLogout = () => {
+    dataService.logout();
+    setCurrentUser(null);
+    setCurrentTab('dashboard');
+  };
+
+  // Student Handlers
+  const handleAddStudent = (newS: Omit<Student, 'id'>) => {
+    const added = dataService.addStudent(newS);
+    setStudents(dataService.getStudents());
+    handlePrintAdmission(added);
+  };
+
+  const handleUpdateStudent = (id: number, updated: Partial<Student>) => {
+    dataService.updateStudent(id, updated);
+    setStudents(dataService.getStudents());
+  };
+
+  const handleDeleteStudent = (id: number) => {
+    dataService.deleteStudent(id);
+    setStudents(dataService.getStudents());
+  };
+
+  // Attendance Handlers
+  const handleSaveAttendance = (records: AttendanceRecord[]) => {
+    dataService.saveAttendance(records);
+    setAttendance(dataService.getAttendance());
+  };
+
+  // Hifz Progress Handlers
+  const handleAddProgress = (record: Omit<StudentProgress, 'id'>) => {
+    dataService.addProgress(record);
+    setProgress(dataService.getProgress());
+  };
+
+  // Fee Handlers
+  const handleAddFee = (fee: Omit<StudentFee, 'id'>) => {
+    const saved = dataService.addFee(fee);
+    setFees(dataService.getFees());
+    setTransactions(dataService.getTransactions());
+    handlePrintReceipt(saved);
+  };
+
+  // Transactions Handlers
+  const handleAddTransaction = (tx: Omit<Transaction, 'id'>) => {
+    dataService.addTransaction(tx);
+    setTransactions(dataService.getTransactions());
+  };
+
+  // Teacher Handlers
+  const handleAddTeacher = (tRecord: Omit<Teacher, 'id'>) => {
+    dataService.addTeacher(tRecord);
+    setTeachers(dataService.getTeachers());
+    setClasses(dataService.getClasses());
+  };
+
+  const handleUpdateTeacher = (id: number, tRecord: Partial<Teacher>) => {
+    dataService.updateTeacher(id, tRecord);
+    setTeachers(dataService.getTeachers());
+    setClasses(dataService.getClasses());
+  };
+
+  const handleDeleteTeacher = (id: number) => {
+    dataService.deleteTeacher(id);
+    setTeachers(dataService.getTeachers());
+    setClasses(dataService.getClasses());
+  };
+
+  // Salary Handlers
+  const handleAddSalary = (sal: Omit<Salary, 'id'>) => {
+    const saved = dataService.addSalary(sal);
+    setSalaries(dataService.getSalaries());
+    setTransactions(dataService.getTransactions());
+    handlePrintSalary(saved);
+  };
+
+  // Class Handlers
+  const handleAddClass = (cls: Omit<ClassItem, 'id'>) => {
+    dataService.addClass(cls);
+    setClasses(dataService.getClasses());
+    setTeachers(dataService.getTeachers());
+  };
+
+  const handleUpdateClass = (id: number, updates: Partial<ClassItem>) => {
+    dataService.updateClass(id, updates);
+    setClasses(dataService.getClasses());
+  };
+
+  const handleDeleteClass = (id: number) => {
+    dataService.deleteClass(id);
+    setClasses(dataService.getClasses());
+  };
+
+  // Settings Handlers
+  const handleUpdateSettings = (newSettings: Partial<MadrasaSettings>) => {
+    const updated = dataService.updateSettings(newSettings);
+    setSettings(updated);
+  };
+
+  // Print Handlers
+  const handlePrintAdmission = (student: Student) => {
+    setPrintType('admission');
+    setPrintData(student);
+    setPrintModalOpen(true);
+  };
+
+  const handlePrintReceipt = (fee: StudentFee) => {
+    setPrintType('fee');
+    setPrintData(fee);
+    setPrintModalOpen(true);
+  };
+
+  const handlePrintSalary = (salary: Salary) => {
+    setPrintType('salary');
+    setPrintData(salary);
+    setPrintModalOpen(true);
+  };
+
+  const handlePrintResult = (resultData: any) => {
+    setPrintType('result');
+    setPrintData(resultData);
+    setPrintModalOpen(true);
+  };
+
+  // Full Backup Export Handler
+  const handleExportBackup = () => {
+    const fullBackup = {
+      version: '2.0-cloud',
+      exportedAt: new Date().toISOString(),
+      settings,
+      students,
+      teachers,
+      classes,
+      attendance,
+      progress,
+      fees,
+      transactions,
+      salaries,
+    };
+    const blob = new Blob([JSON.stringify(fullBackup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `madrasa_backup_${new Date().toISOString().split('T')[0]}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Aggregate Metrics for Dashboard
+  const currentMonth = new Date().getMonth() + 1;
+  const currentYear = new Date().getFullYear();
+  const monthlyFeeCollected = fees
+    .filter((f) => f.periodMonth === currentMonth && f.periodYear === currentYear)
+    .reduce((sum, f) => sum + f.amountPaid, 0);
+
+  const totalIncome = transactions
+    .filter((t) => t.type === 'Income')
+    .reduce((sum, t) => sum + t.amount, 0);
+
+  const totalExpense = transactions
+    .filter((t) => t.type === 'Expense')
+    .reduce((sum, t) => sum + t.amount, 0);
+
+  const netBalance = totalIncome - totalExpense;
+
+  // SaaS Portal Lock Gate (Domain-Isolated Web Licensing)
+  if (isCloudSaasMode() && saasHealth.isLocked) {
+    return (
+      <SaasSubscriptionLockScreen
+        health={saasHealth}
+        instituteName={settings.schoolNameEn || settings.madrasaNameEn || saasHealth.clientName}
+        onRefresh={refreshSaasHealth}
+      />
+    );
+  }
+
+  // Auth Gate: Require login if not authenticated
+  if (!currentUser) {
+    return (
+      <LoginView
+        settings={settings}
+        onLoginSuccess={(user) => {
+          setCurrentUser(user);
+          if (user.role === 'student') {
+            setCurrentTab('student_portal');
+          } else if (user.role === 'teacher') {
+            setCurrentTab('teacher_portal');
+          } else {
+            setCurrentTab('dashboard');
+          }
+        }}
+      />
+    );
+  }
+
+  // Role Security: Strictly isolate permissions across Admin, Teacher, and Student
+  const isStudent = currentUser.role === 'student';
+  const isTeacher = currentUser.role === 'teacher';
+  const isAdmin = currentUser.role === 'admin';
+
+  // - Teachers: Cannot access admin financial/settings tabs, store POS, or student portal
+  const isTeacherForbiddenTab = ['store', 'student_portal', 'fees', 'accounts', 'salaries', 'reports', 'settings', 'teachers', 'classes'].includes(currentTab);
+  // - Admins: Manage the institution directly; portals are strictly for students and teachers who log in themselves
+  const isAdminForbiddenTab = ['teacher_portal', 'student_portal'].includes(currentTab);
+  // - Students: Strictly restricted to their portal desk and timetable
+  const isStudentAllowedTab = ['student_portal', 'timetable'].includes(currentTab);
+
+  const activeTab = isStudent
+    ? (isStudentAllowedTab ? currentTab : 'student_portal')
+    : isTeacher
+    ? (isTeacherForbiddenTab ? 'teacher_portal' : currentTab)
+    : isAdmin
+    ? (isAdminForbiddenTab ? 'dashboard' : currentTab)
+    : currentTab;
+
+  // Teacher-scoped data isolation (Supports multi-class workload across timetable periods)
+  const currentTeacherId = isTeacher ? currentUser.teacherId : undefined;
+  const currentTeacherPeriods = isTeacher && currentTeacherId
+    ? dataService.getTimetablePeriods(undefined, currentTeacherId)
+    : [];
+  const teacherPeriodClassIds = Array.from(new Set(currentTeacherPeriods.map(p => p.classId)));
+
+  // Scoped Classes: teachers see all classes assigned to them or where they teach periods
+  const scopedClasses = isTeacher && currentTeacherId
+    ? classes.filter((c) => 
+        c.teacherId === currentTeacherId || 
+        teacherPeriodClassIds.includes(c.id) || 
+        (teachers.find(t => t.id === currentTeacherId)?.assignedClassId === c.id)
+      )
+    : classes;
+  const scopedClassIds = scopedClasses.map((c) => c.id);
+
+  // Scoped Students: teachers only see students enrolled in their assigned classes
+  const scopedStudents = isTeacher
+    ? students.filter((s) => s.classId && scopedClassIds.includes(s.classId))
+    : students;
+  const scopedStudentIds = scopedStudents.map((s) => s.id);
+
+  // Scoped Attendance
+  const scopedAttendance = isTeacher
+    ? attendance.filter((a) => scopedStudentIds.includes(a.studentId) || scopedClassIds.includes(a.classId))
+    : attendance;
+
+  // Scoped Sabaq Progress
+  const scopedProgress = isTeacher
+    ? progress.filter((p) => scopedStudentIds.includes(p.studentId) || p.teacherId === currentTeacherId)
+    : progress;
+
+  // Attendance rate for current context (Institutional for admin, classroom for teacher)
+  const todayStr = new Date().toISOString().split('T')[0];
+  const contextAttendance = isTeacher ? scopedAttendance : attendance;
+  const todayContextAtt = contextAttendance.filter((a) => a.date === todayStr);
+  const presentCount = todayContextAtt.filter((a) => a.status === 'Present').length;
+  const attendanceRate = todayContextAtt.length > 0 ? Math.round((presentCount / todayContextAtt.length) * 100) : 95;
+
+  const getPageTitle = () => {
+    switch (activeTab) {
+      case 'dashboard':
+        return currentUser.role === 'admin' ? t('Dashboard') : t('MyDashboard');
+      case 'students':
+        return currentUser.role === 'admin' ? t('Students') : t('MyStudents');
+      case 'teachers':
+        return isEn ? 'Teachers & Academic Faculty' : t('Teachers');
+      case 'classes':
+        return t('Classes');
+      case 'attendance':
+        return t('Attendance');
+      case 'hifz':
+        return isEn ? 'Sabaq Diary' : 'سبق ڈائری';
+      case 'timetable':
+        return isEn ? 'Class Timetable & Schedule' : 'ٹائم ٹیبل و شیڈول';
+      case 'store':
+        return isEn ? 'Campus Store & Canteen POS' : 'کیمپس اسٹور و کینٹین';
+      case 'teacher_portal':
+        return isEn ? 'Teacher Academic Portal' : 'پورٹل برائے اساتذہ';
+      case 'student_portal':
+        return isEn ? 'Student & Parent Academic Portal' : 'پورٹل برائے طلباء و والدین';
+      case 'fees':
+        return t('Fees');
+      case 'accounts':
+        return t('Accounts');
+      case 'salaries':
+        return t('Salaries');
+      case 'exams':
+        return t('Exams');
+      case 'certificates':
+        return isEn ? 'Certificates & Exam Date Sheets' : 'سرٹیفکیٹس و امتحانی ڈیٹ شیٹ';
+      case 'family_accounts':
+        return isEn ? 'Family Accounts & Sibling Billing' : 'فیملی کھاتہ جات و برادرانہ رعایت';
+      case 'transport':
+        return isEn ? 'School Transport & Fleet Hub' : 'اسکول ٹرانسپورٹ و وین سروس';
+      case 'communications':
+        return isEn ? 'Notice Board, SMS Alerts & Student Diary' : 'ڈائری، ایس ایم ایس الرٹس و نوٹس بورڈ';
+      case 'enterprise_services':
+        return isEn ? 'Cloud Server Hosting & 24/7 Support' : 'کلاؤڈ سرور ہوسٹنگ و 24/7 سپورٹ';
+      case 'reports':
+        return t('Reports');
+      case 'settings':
+        return t('Settings');
+      default:
+        return isEn
+          ? (settings.schoolNameEn || settings.madrasaNameEn || 'School & Madrasa Cloud ERP')
+          : (settings.schoolNameUr || settings.madrasaNameUr || 'اسکول و مدرسہ کلاؤڈ پورٹل');
+    }
+  };
+
+  const showMadrasa = settings.enableMadrasaFeatures === true || settings.instituteMode === 'madrasa' || settings.instituteMode === 'hybrid';
+
+  const mobileNavItems = isStudent
+    ? [
+        { id: 'student_portal', label: isEn ? 'My Academic Portal' : 'میرا تعلیمی پورٹل' },
+        { id: 'timetable', label: isEn ? 'Class Timetable' : 'کلاس ٹائم ٹیبل' },
+      ]
+    : currentUser.role === 'admin'
+    ? [
+        { id: 'dashboard', label: t('Dashboard') },
+        { id: 'teachers', label: isEn ? 'Teachers Hub' : 'اساتذہ و فیکلٹی' },
+        { id: 'students', label: t('Students') },
+        { id: 'classes', label: t('Classes') },
+        { id: 'family_accounts', label: isEn ? 'Family Accounts' : 'فیملی کھاتہ جات' },
+        { id: 'transport', label: isEn ? 'Transport & Fleet' : 'ٹرانسپورٹ وین' },
+        { id: 'timetable', label: isEn ? 'Timetable' : 'ٹائم ٹیبل' },
+        { id: 'exams', label: t('Exams') },
+        { id: 'certificates', label: isEn ? 'Certificates & Datesheet' : 'سرٹیفکیٹس و ڈیٹ شیٹ' },
+        { id: 'communications', label: isEn ? 'Diary & SMS' : 'ڈائری و الرٹس' },
+        { id: 'store', label: isEn ? 'Campus Store' : 'کیمپس اسٹور' },
+        { id: 'fees', label: t('Fees') },
+        { id: 'accounts', label: t('Accounts') },
+        { id: 'salaries', label: t('Salaries') },
+        { id: 'reports', label: t('Reports') },
+        { id: 'enterprise_services', label: isEn ? 'Cloud & Support' : 'کلاؤڈ و سپورٹ' },
+        { id: 'settings', label: t('Settings') },
+      ]
+    : [
+        { id: 'dashboard', label: t('MyDashboard') },
+        { id: 'teacher_portal', label: isEn ? 'Teacher Portal' : 'ٹیچر پورٹل' },
+        { id: 'students', label: t('MyStudents') },
+        { id: 'attendance', label: t('MarkAttendance') },
+        ...(showMadrasa ? [{ id: 'hifz', label: isEn ? 'Sabaq Diary' : 'سبق ڈائری' }] : []),
+        { id: 'timetable', label: isEn ? 'Timetable' : 'ٹائم ٹیبل' },
+        { id: 'exams', label: t('MarksEntry') },
+      ];
+
+  return (
+    <div className="flex min-h-screen bg-stone-50 dark:bg-stone-950 text-stone-900 dark:text-stone-100 transition-colors">
+      {/* Desktop Sticky Sidebar */}
+      <Sidebar
+        currentTab={activeTab}
+        onTabChange={(tab) => {
+          setCurrentTab(tab);
+          setMobileMenuOpen(false);
+        }}
+        role={currentUser.role}
+        onRoleSwitch={handleRoleSwitch}
+        onLogout={handleLogout}
+        madrasaNameUr={settings.schoolNameUr || settings.madrasaNameUr}
+        madrasaNameEn={settings.schoolNameEn || settings.madrasaNameEn}
+        instituteMode={settings.instituteMode}
+      />
+
+      {/* Mobile Drawer Overlay */}
+      {mobileMenuOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-72 bg-white dark:bg-stone-900 h-full p-4 flex flex-col shadow-2xl border-e border-stone-200 dark:border-stone-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-4 border-b border-stone-100 dark:border-stone-800">
+              <span className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                {isEn ? 'Campus Navigation Menu' : 'مدرسہ و اسکول مینیو'}
+              </span>
+              <button
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-1 rounded-lg text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto py-3 space-y-1">
+              {mobileNavItems.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setCurrentTab(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full text-start px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                    activeTab === item.id
+                      ? 'bg-emerald-600 text-white shadow-md'
+                      : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Mobile Switch Role Button (Password Protected) */}
+            {currentUser.role !== 'student' && (
+              <div className="pt-3 border-t border-stone-100 dark:border-stone-800 mt-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    handleRoleSwitch(currentUser.role === 'admin' ? 'teacher' : 'admin');
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl bg-stone-100 dark:bg-stone-800 text-xs font-bold text-stone-700 dark:text-stone-300 hover:text-emerald-600 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Lock className="h-3.5 w-3.5 text-emerald-600" />
+                  {currentUser.role === 'admin' ? (isEn ? 'Switch to Teacher 🔒' : 'استاد پورٹل سوئچ کریں 🔒') : (isEn ? 'Switch to Admin 🔒' : 'ایڈمن پورٹل سوئچ کریں 🔒')}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <Topbar
+          title={getPageTitle()}
+          currentUser={currentUser}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onLogout={handleLogout}
+          currentTab={activeTab}
+          onNavigate={setCurrentTab}
+          logoUrl={settings.logoUrl}
+          schoolName={settings.schoolNameEn || settings.madrasaNameEn}
+          settings={settings}
+        />
+
+        <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-24 md:pb-6 w-full max-w-[1920px] mx-auto min-h-0">
+          {activeTab === 'dashboard' && (
+            <DashboardView
+              role={currentUser.role}
+              students={scopedStudents}
+              teachers={teachers}
+              transactions={transactions}
+              progress={scopedProgress}
+              attendanceRate={attendanceRate}
+              monthlyFeeCollected={monthlyFeeCollected}
+              netBalance={netBalance}
+              onNavigate={setCurrentTab}
+              onNewAdmission={() => setCurrentTab('students')}
+              onRecordFee={() => setCurrentTab('fees')}
+              classes={scopedClasses}
+              currentUser={currentUser}
+              attendanceRecords={attendance}
+            />
+          )}
+
+          {activeTab === 'students' && (
+            <StudentsView
+              students={scopedStudents}
+              classes={scopedClasses}
+              onAddStudent={handleAddStudent}
+              onUpdateStudent={handleUpdateStudent}
+              onDeleteStudent={handleDeleteStudent}
+              onPrintAdmission={handlePrintAdmission}
+              role={currentUser.role}
+            />
+          )}
+
+          {activeTab === 'teachers' && (
+            <TeachersView
+              teachers={teachers}
+              classes={classes}
+              onAddTeacher={handleAddTeacher}
+              onUpdateTeacher={handleUpdateTeacher}
+              onDeleteTeacher={handleDeleteTeacher}
+            />
+          )}
+
+          {activeTab === 'classes' && (
+            <ClassesView
+              classes={classes}
+              teachers={teachers}
+              onAddClass={handleAddClass}
+              onUpdateClass={handleUpdateClass}
+              onDeleteClass={handleDeleteClass}
+            />
+          )}
+
+          {activeTab === 'attendance' && (
+            <AttendanceView
+              students={scopedStudents}
+              classes={scopedClasses}
+              attendanceRecords={attendance}
+              onSaveAttendance={handleSaveAttendance}
+              role={currentUser.role}
+              teachers={teachers}
+              allStudents={students}
+              allClasses={classes}
+              currentUserName={currentUser.fullNameUrdu || currentUser.fullName}
+              currentUser={currentUser}
+            />
+          )}
+
+          {activeTab === 'hifz' && (
+            <HifzProgressView
+              students={scopedStudents}
+              progressRecords={scopedProgress}
+              onAddProgress={handleAddProgress}
+              currentUser={currentUser}
+            />
+          )}
+
+          {activeTab === 'fees' && (
+            <FeesView
+              students={students}
+              fees={fees}
+              onAddFee={handleAddFee}
+              onPrintReceipt={handlePrintReceipt}
+            />
+          )}
+
+          {activeTab === 'accounts' && (
+            <AccountsView
+              transactions={transactions}
+              onAddTransaction={handleAddTransaction}
+            />
+          )}
+
+          {activeTab === 'salaries' && (
+            <SalariesView
+              teachers={teachers}
+              salaries={salaries}
+              onAddSalary={handleAddSalary}
+              onPrintSlip={handlePrintSalary}
+            />
+          )}
+
+          {activeTab === 'exams' && (
+            <ExamsView
+              students={scopedStudents}
+              classes={scopedClasses}
+              onPrintResult={handlePrintResult}
+              role={currentUser.role}
+            />
+          )}
+
+          {activeTab === 'reports' && (
+            <ReportsView
+              students={students}
+              classes={classes}
+              fees={fees}
+              transactions={transactions}
+              onNavigate={setCurrentTab}
+            />
+          )}
+
+          {activeTab === 'settings' && currentUser.role === 'admin' && (
+            <SettingsView
+              settings={settings}
+              onUpdateSettings={handleUpdateSettings}
+              onExportBackup={handleExportBackup}
+              currentUser={currentUser}
+              onUpdateCurrentUser={(updatedUser) => setCurrentUser(updatedUser)}
+            />
+          )}
+
+          {activeTab === 'store' && (
+            <StorePosView />
+          )}
+
+          {activeTab === 'timetable' && (
+            <TimetableScheduleView />
+          )}
+
+          {activeTab === 'certificates' && (
+            <CertificatesAndDatesheetsView />
+          )}
+
+          {activeTab === 'family_accounts' && (
+            <FamilyAccountsView />
+          )}
+
+          {activeTab === 'transport' && (
+            <TransportManagementView />
+          )}
+
+          {activeTab === 'communications' && (
+            <CommunicationsCenterView />
+          )}
+
+          {activeTab === 'enterprise_services' && (
+            <EnterpriseServicesView />
+          )}
+
+          {activeTab === 'teacher_portal' && (
+            <TeacherPortalView />
+          )}
+
+          {activeTab === 'student_portal' && (
+            <StudentParentPortalView />
+          )}
+        </main>
+
+        {/* Mobile Floating Bottom Bar */}
+        <MobileNav
+          currentTab={activeTab}
+          onTabChange={setCurrentTab}
+          role={currentUser.role}
+        />
+      </div>
+
+      {/* Universal Print Modal */}
+      <PrintModal
+        isOpen={printModalOpen}
+        onClose={() => setPrintModalOpen(false)}
+        type={printType}
+        data={printData}
+        settings={settings}
+      />
+
+      {/* Security Switch Account Verification Modal */}
+      <SwitchAccountModal
+        isOpen={switchModalOpen}
+        onClose={() => setSwitchModalOpen(false)}
+        targetRole={switchTargetRole}
+        onSuccess={handleRoleSwitchSuccess}
+      />
+
+      {/* Universal Floating AI Assistant Widget with Corner Popup */}
+      <SchoolAIAssistantWidget
+        currentUser={currentUser}
+        settings={settings}
+        onNavigateTab={(tab) => setCurrentTab(tab)}
+      />
+    </div>
+  );
+};
+
+export const App: React.FC = () => {
+  return (
+    <ThemeProvider>
+      <LanguageProvider>
+        <AppContent />
+      </LanguageProvider>
+    </ThemeProvider>
+  );
+};
+
+export default App;

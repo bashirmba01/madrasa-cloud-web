@@ -1,0 +1,579 @@
+export type InstituteMode = 'school' | 'madrasa' | 'hybrid';
+
+export type Role = 'admin' | 'principal' | 'teacher' | 'student' | 'parent' | 'accountant';
+
+export interface User {
+  id: number;
+  username: string;
+  password?: string;
+  role: Role;
+  fullName: string;
+  fullNameUrdu?: string;
+  title?: string;
+  photoPath?: string;
+  phone?: string;
+  teacherId?: number;
+  studentId?: number;
+  twoFactorEnabled?: boolean;
+  twoFactorSecret?: string;
+  twoFactorBackupCode?: string;
+}
+
+export type StudentStatus = 'Regular' | 'New' | 'FeeDue' | 'Graduated' | 'LeftMadrasa';
+export type ConcessionReason = 'Yateem' | 'Mazoor/Disabled' | 'Ghareeb' | 'Other';
+
+export interface Student {
+  id: number;
+  admissionNo: string;
+  fullName: string;
+  fullNameUrdu?: string;
+  fatherName: string;
+  fatherNameUrdu?: string;
+  dob?: string;
+  gender?: 'Male' | 'Female';
+  cnicFormB?: string;
+  photoPath?: string;
+  classId?: number;
+  admissionDate: string;
+  address?: string;
+  phone?: string;
+  guardianPhone?: string;
+  whatsapp?: string;
+  guardianFingerprintPath?: string;
+  bloodGroup?: string;
+  prevMadrasa?: string;
+  monthlyFee: number;
+  feeConcessionPct: number;
+  feeConcessionReason?: string;
+  status: StudentStatus;
+  notes?: string;
+  portalPin?: string;
+  password?: string;
+  className?: string;
+  rollNumber?: string;
+}
+
+export interface Teacher {
+  id: number;
+  userId: number;
+  employeeNo: string;
+  fullName: string;
+  fullNameUrdu?: string;
+  cnic?: string;
+  designation?: string;
+  subjectSpecialty?: string;
+  qualification?: string;
+  joiningDate: string;
+  monthlySalary: number;
+  contractType?: 'Permanent' | 'Contract' | 'Visiting';
+  bankAccount?: string;
+  phone?: string;
+  address?: string;
+  emergencyContact?: string;
+  status: 'Active' | 'OnLeave' | 'Resigned';
+  username?: string;
+  password?: string;
+  assignedClassId?: number;
+  assignedClassIds?: number[];
+  subjectsTaught?: string[];
+  twoFactorEnabled?: boolean;
+  twoFactorSecret?: string;
+  twoFactorBackupCode?: string;
+}
+
+export interface ClassItem {
+  id: number;
+  name: string;
+  nameUrdu?: string;
+  department?: string;
+  teacherId?: number;
+  teacherName?: string;
+  feeAmount: number;
+  capacity: number;
+  schedule?: string;
+  isActive: boolean;
+  section?: string;
+}
+
+export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Leave';
+
+export interface AttendanceRecord {
+  id: number;
+  studentId: number;
+  classId: number;
+  date: string; // YYYY-MM-DD
+  status: AttendanceStatus;
+  lateMinutes?: number;
+  note?: string;
+  markedBy?: number;
+  markedByName?: string;
+}
+
+export interface StudentProgress {
+  id: number;
+  studentId: number;
+  teacherId?: number;
+  teacherName?: string;
+  reportDate: string;
+  rating: number; // 1..5
+  behaviour: 'Excellent' | 'Good' | 'Average' | 'Needs Work';
+  sabaq?: string;
+  sabqi?: string;
+  manzil?: string;
+  progressText: string;
+}
+
+export interface StudentFee {
+  id: number;
+  studentId: number;
+  studentName?: string;
+  admissionNo?: string;
+  periodYear: number;
+  periodMonth: number;
+  monthlyFee: number;
+  concessionPct: number;
+  concessionReason?: string;
+  amountPaid: number;
+  dueDate?: string;
+  paymentDate?: string;
+  paymentMethod?: 'Cash' | 'Bank Transfer' | 'Online';
+  receiptNo: string;
+  notes?: string;
+  collectedByTeacherId?: number;
+  collectedByTeacherName?: string;
+  handoverStatus?: 'pending_with_teacher' | 'deposited_to_admin';
+  handoverDate?: string;
+}
+
+export interface Transaction {
+  id: number;
+  type: 'Income' | 'Expense';
+  category: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  description?: string;
+  partyName?: string;
+  receiptNo?: string;
+  recordedBy?: number;
+}
+
+export interface Salary {
+  id: number;
+  teacherId: number;
+  teacherName?: string;
+  employeeNo?: string;
+  periodYear: number;
+  periodMonth: number;
+  basic: number;
+  allowances: number;
+  deductions: number;
+  netAmount: number;
+  isPaid: boolean;
+  paymentDate?: string;
+  paymentMethod?: string;
+  slipNo: string;
+  notes?: string;
+}
+
+export interface Exam {
+  id: number;
+  name: string;
+  nameUrdu?: string;
+  classId?: number;
+  className?: string;
+  examType: 'Monthly' | 'MidTerm' | 'Final' | 'Surprise';
+  oralMax: number;
+  writtenMax: number;
+  totalMax: number;
+  examDate?: string;
+  status: 'Scheduled' | 'Ongoing' | 'Completed' | 'Cancelled';
+}
+
+export interface Result {
+  id: number;
+  examId: number;
+  studentId: number;
+  studentName?: string;
+  admissionNo?: string;
+  oralMarks: number;
+  writtenMarks: number;
+  totalMarks: number;
+  grade: string;
+  remarks?: string;
+}
+
+export interface MadrasaSettings {
+  schoolNameEn?: string;
+  schoolNameUr?: string;
+  madrasaNameEn: string;
+  madrasaNameUr: string;
+  principalNameEn?: string;
+  principalNameUr?: string;
+  founderEn: string;
+  founderUr: string;
+  address: string;
+  addressUr: string;
+  uiLanguage: 'ur' | 'ps' | 'ar' | 'en';
+  phonePrimary: string;
+  phoneSecondary: string;
+  academicYear: string;
+  currency: string;
+  darkMode: boolean;
+  financialPin: string;
+  instituteMode: InstituteMode;
+  enableMadrasaFeatures?: boolean;
+  registrationNo?: string;
+  email?: string;
+  logoUrl?: string;
+  enablePosStore?: boolean;
+  enableTimetable?: boolean;
+  enableHifzDiary?: boolean;
+  enableBankChallan?: boolean;
+  enableThermalSlip?: boolean;
+  lanSyncEnabled?: boolean;
+  lanSyncPin?: string;
+  twoFactorAdminRequired?: boolean;
+  twoFactorAdminSecret?: string;
+  twoFactorAdminBackupCode?: string;
+  enableDonations?: boolean;
+  loginBannerUrl?: string;
+  loginTitleEn?: string;
+  loginTitleUr?: string;
+  loginSubtitleEn?: string;
+  loginSubtitleUr?: string;
+  loginThemeColor?: string;
+  loginHeroPreset?: 'emerald' | 'royal_blue' | 'indigo' | 'amber_gold' | 'crimson' | 'custom';
+  loginShowFooterContact?: boolean;
+  dmcTheme?: 'gold_luxury' | 'academic_navy' | 'classic_emerald' | 'modern_minimal';
+  dmcShowQrCode?: boolean;
+  dmcShowPosition?: boolean;
+  dmcShowAttendance?: boolean;
+  dmcShowGradingScale?: boolean;
+  dmcShowSignatures?: boolean;
+  dmcShowRemarks?: boolean;
+  dmcHeaderNote?: string;
+  dmcFooterNote?: string;
+  currencyCode?: string;
+  currencySymbol?: string;
+  currencyPosition?: 'prefix' | 'suffix';
+  currencyDecimalPlaces?: number;
+  countryPreset?: string;
+  taxEnabled?: boolean;
+  taxName?: string;
+  taxRate?: number;
+  taxRegistrationNo?: string;
+  dateFormat?: 'DD/MM/YYYY' | 'YYYY-MM-DD' | 'MM/DD/YYYY';
+  // Student ID Card Configuration & Designer
+  studentCardTheme?: 'navy_gold' | 'emerald_classic' | 'crimson_luxury' | 'royal_purple' | 'slate_modern';
+  studentCardOrientation?: 'vertical' | 'horizontal';
+  studentCardShowPhoto?: boolean;
+  studentCardShowBarcode?: boolean;
+  studentCardShowBloodGroup?: boolean;
+  studentCardShowEmergencyPhone?: boolean;
+  studentCardShowSignature?: boolean;
+  studentCardValiditySession?: string;
+  studentCardEmergencyText?: string;
+  studentCardReturnAddress?: string;
+  // Teacher / Faculty ID Card Configuration & Designer
+  teacherCardTheme?: 'navy_executive' | 'emerald_pro' | 'ruby_burgundy' | 'indigo_tech' | 'cyber_amber';
+  teacherCardOrientation?: 'vertical' | 'horizontal';
+  teacherCardShowPhoto?: boolean;
+  teacherCardShowChip?: boolean;
+  teacherCardShowQr?: boolean;
+  teacherCardShowBloodGroup?: boolean;
+  teacherCardShowJoiningDate?: boolean;
+  teacherCardShowSignature?: boolean;
+  teacherCardTitleUrdu?: string;
+  teacherCardTermsText?: string;
+  schoolAddress?: string;
+  phone?: string;
+  // AI Assistant & Speech Synthesis Configuration
+  enableAiAssistant?: boolean;
+  enableAiTopbarButton?: boolean;
+  aiVoiceLanguage?: 'auto' | 'ur' | 'en';
+  aiVoiceGender?: 'female' | 'male' | 'natural';
+  aiSpeechRate?: number;
+  aiAutoSpeak?: boolean;
+  aiRoleAccessAdmin?: boolean;
+  aiRoleAccessTeacher?: boolean;
+  aiRoleAccessStudent?: boolean;
+}
+
+export interface SchoolNotice {
+  id: string;
+  title: string;
+  titleEn?: string;
+  titleUrdu?: string;
+  content: string;
+  contentEn?: string;
+  contentUrdu?: string;
+  date: string;
+  priority: 'high' | 'normal' | 'low' | 'urgent' | 'medium';
+  category: 'exam' | 'holiday' | 'event' | 'general' | 'urgent';
+  targetAudience?: string;
+  author?: string;
+}
+
+export interface SyllabusTopic {
+  id: string;
+  classId: number;
+  className?: string;
+  subject: string;
+  teacherId?: number;
+  teacherName?: string;
+  title: string;
+  chapterNo?: string;
+  totalLectures?: number;
+  completedLectures?: number;
+  status: 'Pending' | 'In Progress' | 'Completed';
+  targetCompletionDate?: string;
+  notes?: string;
+}
+
+export interface TimetablePeriod {
+  id: string;
+  classId: number;
+  className?: string;
+  subjectName: string;
+  teacherId: number;
+  teacherName: string;
+  dayOfWeek: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday';
+  periodNumber: number; // 1 to 8
+  startTime: string; // e.g. "08:00 AM"
+  endTime: string;   // e.g. "08:45 AM"
+  roomNo: string;    // e.g. "Room 101", "Hifz Hall A"
+}
+
+export interface StoreProduct {
+  id: string;
+  name: string;
+  nameUrdu?: string;
+  category: 'Uniform' | 'Syllabus' | 'Stationery' | 'Canteen' | 'Books';
+  barcode: string;
+  salePrice: number;
+  costPrice: number;
+  stockQty: number;
+  variants?: { size?: string; color?: string; barcode?: string; price?: number; stock?: number }[];
+  bundleItems?: { name: string; qty: number }[];
+  image?: string;
+}
+
+export interface StoreCartItem {
+  product: StoreProduct;
+  qty: number;
+  selectedVariant?: { size?: string; color?: string; price?: number };
+}
+
+export interface StoreSale {
+  id: string;
+  receiptNo: string;
+  items: {
+    productId: string;
+    productName: string;
+    category: string;
+    qty: number;
+    unitPrice: number;
+    total: number;
+    variant?: string;
+  }[];
+  subtotal: number;
+  discount: number;
+  totalAmount: number;
+  paymentMethod: 'Cash' | 'StudentAccount' | 'BankTransfer' | 'EasyPaisa';
+  studentId?: number;
+  studentName?: string;
+  timestamp: string;
+  cashierName: string;
+}
+
+export interface CampusNotice {
+  id: string;
+  title: string;
+  content: string;
+  date: string;
+  targetAudience: 'All' | 'Teachers' | 'Students' | 'Parents';
+  priority: 'Normal' | 'Urgent';
+}
+
+export interface ChallanConfig {
+  bankName: string;
+  accountTitle: string;
+  accountNumber: string;
+  branchCode: string;
+  instructionsUrdu: string;
+  instructionsEnglish: string;
+  dueDayOfMonth: number;
+  lateFeeFinePerDay: number;
+  showSiblingDiscount: boolean;
+}
+
+export interface HomeworkDiaryEntry {
+  id: string;
+  classId: number;
+  className?: string;
+  subject?: string;
+  subjectName?: string;
+  teacherId?: number;
+  teacherName?: string;
+  date?: string;
+  dateAssigned?: string;
+  chapterTopic?: string;
+  homeworkText: string;
+  homeworkTextUrdu?: string;
+  submissionDate?: string;
+  status?: 'Assigned' | 'Submitted' | 'Checked';
+}
+
+export interface ExamDatesheetItem {
+  id: string;
+  examId: number;
+  classId: number;
+  className?: string;
+  subject?: string;
+  subjectName?: string;
+  syllabusCoverage?: string;
+  examDate: string;
+  dayOfWeek: string;
+  startTime: string;
+  endTime: string;
+  roomNo: string;
+  invigilatorName?: string;
+}
+
+export interface StudentCertificate {
+  id: string;
+  certificateNo: string;
+  type: string;
+  studentId?: number;
+  studentName: string;
+  studentNameUrdu?: string;
+  fatherName: string;
+  fatherNameUrdu?: string;
+  admissionNo: string;
+  className: string;
+  issueDate: string;
+  conduct?: string;
+  remarks: string;
+  remarksUrdu?: string;
+  qrCodeText?: string;
+  // Extended custom design & content attributes:
+  docLanguage?: 'auto' | 'ur' | 'en' | 'bilingual';
+  themeColor?: 'gold' | 'emerald' | 'navy' | 'burgundy' | 'slate';
+  borderStyle?: 'luxury' | 'royal' | 'academic' | 'modern';
+  fontFamily?: 'nastaliq' | 'ruqaa' | 'diwani' | 'naskh' | 'kufi' | 'imperial' | 'modern';
+  paperOrientation?: 'portrait' | 'landscape' | 'widescreen' | 'compact';
+  watermarkOpacity?: number;
+  instituteName?: string;
+  instituteNameUrdu?: string;
+  instituteAddress?: string;
+  institutePhone?: string;
+  logoUrl?: string;
+  showLogo?: boolean;
+  showWatermark?: boolean;
+  showSeal?: boolean;
+  signatory1?: string;
+  signatory2?: string;
+  signatory3?: string;
+  // Specific for Gate Pass:
+  departureTime?: string;
+  leaveReason?: string;
+  leaveReasonUrdu?: string;
+  authorizedPerson?: string;
+  guardianPhone?: string;
+  gateExitStatus?: string;
+  // Specific for Experience Certificate:
+  designation?: string;
+  department?: string;
+  periodFrom?: string;
+  periodTo?: string;
+  // Specific for DMC / Results:
+  examTitle?: string;
+  marksData?: { subject: string; subjectUrdu?: string; totalMarks: number; obtainedMarks: number; grade?: string; remarks?: string }[];
+  totalMarks?: number;
+  obtainedMarks?: number;
+  percentage?: number;
+  grade?: string;
+  position?: string;
+  // Specific for Student ID:
+  bloodGroup?: string;
+  emergencyContact?: string;
+  dob?: string;
+  validUntil?: string;
+  photoUrl?: string;
+}
+
+
+export interface SmsAlertRecord {
+  id: string;
+  recipientName: string;
+  recipientPhone?: string;
+  phone?: string;
+  recipientType?: string;
+  type: string;
+  message?: string;
+  messageEn?: string;
+  messageUrdu?: string;
+  sentAt: string;
+  status: 'Sent' | 'Delivered' | 'Failed';
+  costPkr?: number;
+}
+
+export interface FamilyGroup {
+  familyId: string;
+  guardianName: string;
+  guardianPhone: string;
+  guardianCnic?: string;
+  students: Student[];
+  totalMonthlyFee: number;
+  totalConcessionPct: number;
+  netPayableFee: number;
+}
+
+export interface ServerStatusInfo {
+  serverName: string;
+  status: 'Online' | 'Offline' | 'Syncing';
+  latencyMs: number;
+  lastBackupTime: string;
+  activeDatabaseSize: string;
+  cloudSyncUrl: string;
+  pwaOfflineReady: boolean;
+  sslSecure: boolean;
+}
+
+export interface TransportRoute {
+  id: string;
+  routeName: string;
+  routeNameUrdu?: string;
+  vehicleNo: string;
+  driverName: string;
+  driverPhone: string;
+  monthlyFee: number;
+  capacity: number;
+  stops: string[];
+  isActive: boolean;
+}
+
+export interface TransportEnrollment {
+  id: string;
+  studentId: number;
+  routeId: string;
+  stopName: string;
+  monthlyFee: number;
+  startDate: string;
+  isActive: boolean;
+}
+
+export interface AcademicPromotionHistory {
+  id: string;
+  academicYear: string;
+  studentId: number;
+  studentName?: string;
+  fromClassId: number;
+  toClassId: number;
+  status: 'Promoted' | 'Retained' | 'Graduated';
+  promotedAt: string;
+  promotedBy?: string;
+  remarks?: string;
+}
+
+

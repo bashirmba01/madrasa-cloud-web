@@ -1,0 +1,1825 @@
+import {
+  Student,
+  Teacher,
+  ClassItem,
+  AttendanceRecord,
+  StudentProgress,
+  StudentFee,
+  Transaction,
+  Salary,
+  Exam,
+  Result,
+  MadrasaSettings,
+  User,
+  Role,
+  InstituteMode,
+  TimetablePeriod,
+  StoreProduct,
+  StoreSale,
+  CampusNotice,
+  ChallanConfig,
+  SyllabusTopic,
+  SchoolNotice,
+  HomeworkDiaryEntry,
+  ExamDatesheetItem,
+  StudentCertificate,
+  SmsAlertRecord,
+  FamilyGroup,
+  ServerStatusInfo,
+  TransportRoute,
+  TransportEnrollment,
+  AcademicPromotionHistory,
+} from '../types';
+import { apiUrl, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
+import {
+  INITIAL_SETTINGS,
+  INITIAL_USERS,
+  INITIAL_CLASSES,
+  INITIAL_TEACHERS,
+  INITIAL_STUDENTS,
+  INITIAL_PROGRESS,
+  INITIAL_FEES,
+  INITIAL_TRANSACTIONS,
+  INITIAL_ATTENDANCE,
+  INITIAL_SALARIES,
+  INITIAL_EXAMS,
+  INITIAL_RESULTS,
+  INITIAL_TIMETABLE_PERIODS,
+  INITIAL_STORE_PRODUCTS,
+  INITIAL_CAMPUS_NOTICES,
+  INITIAL_SCHOOL_NOTICES,
+  INITIAL_CHALLAN_CONFIG,
+  INITIAL_SYLLABUS_TOPICS,
+  INITIAL_HOMEWORK_DIARY,
+  INITIAL_DATESHEET_ITEMS,
+  INITIAL_CERTIFICATES,
+  INITIAL_SMS_ALERTS,
+} from './mockData';
+import { idb } from './indexedDbService';
+
+// All data table keys stored in IndexedDB & synced to Cloud PostgreSQL per domain tenant
+const IDB_KEYS = new Set([
+  'settings', 'users', 'classes', 'teachers', 'students', 'progress',
+  'fees', 'transactions', 'attendance', 'salaries', 'exams', 'results',
+  'timetable', 'timetable_periods', 'store_products', 'campus_notices', 'school_notices',
+  'challan_config', 'syllabus_topics', 'homework_diary', 'datesheet_items',
+  'certificates', 'sms_alerts', 'store_sales', 'family_groups',
+  'transport_routes', 'transport_enrollments', 'academic_promotions', 'promotion_history',
+]);
+
+const tenantDomain = getTenantDomain();
+const isPrimaryTenant =
+  typeof window === 'undefined' ||
+  tenantDomain === 'school.mbasofthub.com' ||
+  window.location.hostname === 'localhost' ||
+  window.location.hostname === '127.0.0.1';
+const PREFIX = isPrimaryTenant ? 'madrasa_' : `madrasa_${getTenantSlug()}_`;
+
+function buildTenantDefaults(): Record<string, any> {
+  if (isPrimaryTenant) {
+    return {
+      settings: INITIAL_SETTINGS,
+      users: INITIAL_USERS,
+      classes: INITIAL_CLASSES,
+      teachers: INITIAL_TEACHERS,
+      students: INITIAL_STUDENTS,
+      progress: INITIAL_PROGRESS,
+      fees: INITIAL_FEES,
+      transactions: INITIAL_TRANSACTIONS,
+      attendance: INITIAL_ATTENDANCE,
+      salaries: INITIAL_SALARIES,
+      exams: INITIAL_EXAMS,
+      results: INITIAL_RESULTS,
+      timetable: INITIAL_TIMETABLE_PERIODS,
+      timetable_periods: INITIAL_TIMETABLE_PERIODS,
+      store_products: INITIAL_STORE_PRODUCTS,
+      campus_notices: INITIAL_CAMPUS_NOTICES,
+      school_notices: INITIAL_SCHOOL_NOTICES,
+      challan_config: INITIAL_CHALLAN_CONFIG,
+      syllabus_topics: INITIAL_SYLLABUS_TOPICS,
+      homework_diary: INITIAL_HOMEWORK_DIARY,
+      datesheet_items: INITIAL_DATESHEET_ITEMS,
+      certificates: INITIAL_CERTIFICATES,
+      sms_alerts: INITIAL_SMS_ALERTS,
+      store_sales: [],
+      family_groups: [],
+      transport_routes: [],
+      transport_enrollments: [],
+      academic_promotions: [],
+      promotion_history: [],
+    };
+  }
+
+  // Fresh client domain (e.g. instisedu.mbasofthub.com): clean institute profile + 0 mock students/fees/ledger clutter
+  const slugLabel = tenantDomain.split('.')[0].toUpperCase();
+  const isInstisedu = tenantDomain.startsWith('instisedu');
+  const instNameEn = isInstisedu ? 'Institute Of Islamic Education' : `${slugLabel} Educational Institute`;
+  const instNameUr = isInstisedu ? 'إدارة العلوم الإسلامية' : `${slugLabel} تعلیمی ادارہ`;
+
+  const clientSettings: MadrasaSettings = {
+    ...INITIAL_SETTINGS,
+    schoolNameEn: instNameEn,
+    schoolNameUr: instNameUr,
+    madrasaNameEn: instNameEn,
+    madrasaNameUr: instNameUr,
+    principalNameEn: 'Principal / Administrator',
+    principalNameUr: 'پرنسپل / مہتمم',
+    founderEn: instNameEn,
+    founderUr: instNameUr,
+    address: 'Main Campus',
+    addressUr: 'مرکزی کیمپس',
+    email: `info@${tenantDomain}`,
+    instituteMode: 'hybrid',
+    enableMadrasaFeatures: true,
+    enableHifzDiary: true,
+    twoFactorAdminRequired: false,
+    dmcHeaderNote: instNameEn,
+    dmcFooterNote: `Knowledge is Light • ${instNameEn}`,
+    studentCardReturnAddress: instNameEn,
+  };
+
+  const clientAdminUser = {
+    ...INITIAL_USERS[0],
+    twoFactorEnabled: false,
+  };
+
+  return {
+    settings: clientSettings,
+    users: [clientAdminUser],
+    classes: INITIAL_CLASSES,
+    teachers: [],
+    students: [],
+    progress: [],
+    fees: [],
+    transactions: [],
+    attendance: [],
+    salaries: [],
+    exams: [],
+    results: [],
+    timetable: [],
+    timetable_periods: [],
+    store_products: [],
+    campus_notices: [],
+    school_notices: [],
+    challan_config: { ...INITIAL_CHALLAN_CONFIG, bankName: `${instNameEn} Fee Account`, accountTitle: instNameEn },
+    syllabus_topics: [],
+    homework_diary: [],
+    datesheet_items: [],
+    certificates: [],
+    sms_alerts: [],
+    store_sales: [],
+    family_groups: [],
+    transport_routes: [],
+    transport_enrollments: [],
+    academic_promotions: [],
+    promotion_history: [],
+  };
+}
+
+class DataService {
+  // In-memory cache — instant synchronous reads for all UI calls
+  private dataCache: Map<string, any> = new Map();
+  private cacheReady = false;
+  private tenantDefaultsCache: Record<string, any> | null = null;
+  private cloudSyncTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
+  private isApplyingCloudPull = false;
+
+  private getTenantDefaults(): Record<string, any> {
+    if (!this.tenantDefaultsCache) {
+      this.tenantDefaultsCache = buildTenantDefaults();
+    }
+    return this.tenantDefaultsCache;
+  }
+
+  constructor() {
+    this.loadAllFromIDB();
+  }
+
+  /** Async startup: load all tables from IDB into memory cache, then sync isolated tenant data from Cloud */
+  private async loadAllFromIDB(): Promise<void> {
+    const defaults = buildTenantDefaults();
+
+    const promises = Array.from(IDB_KEYS).map(async (key) => {
+      try {
+        const idbVal = await idb.get<any>(key, undefined);
+        if (idbVal !== undefined) {
+          this.dataCache.set(key, idbVal);
+        } else {
+          // Migrate from localStorage one-time
+          const lsRaw = localStorage.getItem(`${PREFIX}${key}`);
+          if (lsRaw) {
+            try {
+              const parsed = JSON.parse(lsRaw);
+              this.dataCache.set(key, parsed);
+              idb.set(key, parsed).catch(() => {});
+              localStorage.removeItem(`${PREFIX}${key}`);
+            } catch {
+              this.dataCache.set(key, defaults[key] ?? []);
+            }
+          } else {
+            this.dataCache.set(key, defaults[key] ?? []);
+          }
+        }
+      } catch {
+        this.dataCache.set(key, defaults[key] ?? []);
+      }
+    });
+
+    await Promise.all(promises);
+    this.cacheReady = true;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('madrasa_db_ready'));
+    }
+
+    // Background Cloud SaaS Sync (isolated per hostname/tenant)
+    void this.initCloudSync();
+  }
+
+  private async initCloudSync(): Promise<void> {
+    if (!isCloudSaasMode() || typeof navigator === 'undefined' || !navigator.onLine) return;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      const res = await fetch(apiUrl('/api/school/sync'), {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      }).catch(() => null);
+      clearTimeout(timer);
+
+      if (!res || !res.ok) return;
+      const payload = await res.json();
+      if (!payload || !payload.ok) return;
+
+      const remoteTables = payload.data && typeof payload.data === 'object' ? payload.data : {};
+      const remoteKeys = Object.keys(remoteTables);
+
+      if (remoteKeys.length > 0) {
+        // Detect untouched accidental Oxford mock-student leakage on brand-new client domains that have no settings saved yet
+        const onlyUntouchedMockStudents =
+          !isPrimaryTenant &&
+          !remoteTables.settings &&
+          Array.isArray(remoteTables.students) &&
+          remoteTables.students.length === INITIAL_STUDENTS.length &&
+          remoteTables.students.every((s: any, i: number) => s?.id === INITIAL_STUDENTS[i]?.id && s?.admissionNo === INITIAL_STUDENTS[i]?.admissionNo);
+
+        if (onlyUntouchedMockStudents) {
+          const cleanDefaults = buildTenantDefaults();
+          for (const k of IDB_KEYS) {
+            this.dataCache.set(k, cleanDefaults[k] ?? []);
+            idb.set(k, cleanDefaults[k] ?? []).catch(() => {});
+          }
+          await fetch(apiUrl('/api/school/update'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tables: cleanDefaults }),
+          }).catch(() => null);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('madrasa_db_ready'));
+          }
+          return;
+        }
+
+        this.isApplyingCloudPull = true;
+        let updatedAny = false;
+        for (const k of remoteKeys) {
+          if (IDB_KEYS.has(k) && remoteTables[k] !== undefined) {
+            this.dataCache.set(k, remoteTables[k]);
+            idb.set(k, remoteTables[k]).catch(() => {});
+            updatedAny = true;
+          }
+        }
+        this.isApplyingCloudPull = false;
+
+        // Backfill any essential keys missing on cloud (e.g. settings, users, classes)
+        const missingOnCloud: Record<string, any> = {};
+        for (const k of IDB_KEYS) {
+          if (remoteTables[k] === undefined && this.dataCache.has(k)) {
+            missingOnCloud[k] = this.dataCache.get(k);
+          }
+        }
+        if (Object.keys(missingOnCloud).length > 0) {
+          await fetch(apiUrl('/api/school/update'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tables: missingOnCloud }),
+          }).catch(() => null);
+        }
+
+        if (updatedAny && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('madrasa_db_ready'));
+        }
+      } else {
+        // First cloud sync for this tenant domain: push initial local dataset to isolated tenant store
+        const snapshot: Record<string, any> = {};
+        for (const k of IDB_KEYS) {
+          if (this.dataCache.has(k)) snapshot[k] = this.dataCache.get(k);
+        }
+        await fetch(apiUrl('/api/school/update'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tables: snapshot }),
+        }).catch(() => null);
+      }
+    } catch {}
+  }
+
+  public async forceCloudSync(): Promise<{ ok: boolean; tenant: string }> {
+    const domain = getTenantDomain();
+    if (!isCloudSaasMode()) return { ok: true, tenant: domain };
+    try {
+      const snapshot: Record<string, any> = {};
+      for (const k of IDB_KEYS) {
+        if (this.dataCache.has(k)) snapshot[k] = this.dataCache.get(k);
+      }
+      const res = await fetch(apiUrl('/api/school/update'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tables: snapshot }),
+      });
+      return { ok: !!res.ok, tenant: domain };
+    } catch {
+      return { ok: false, tenant: domain };
+    }
+  }
+
+  private queueCloudPush(key: string, data: any): void {
+    if (this.isApplyingCloudPull || !isCloudSaasMode() || !IDB_KEYS.has(key)) return;
+    const prevTimer = this.cloudSyncTimers.get(key);
+    if (prevTimer) clearTimeout(prevTimer);
+    const t = setTimeout(() => {
+      this.cloudSyncTimers.delete(key);
+      fetch(apiUrl('/api/school/update'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table: key, data }),
+      }).catch(() => {});
+    }, 250);
+    this.cloudSyncTimers.set(key, t);
+  }
+
+  /** Synchronous read — from in-memory cache (IDB-backed) with tenant-safe fallback */
+  private getStorage<T>(key: string, fallback: T): T {
+    if (IDB_KEYS.has(key)) {
+      if (this.dataCache.has(key)) {
+        return this.dataCache.get(key) as T;
+      }
+      if (!isPrimaryTenant) {
+        const tenantDefaults = this.getTenantDefaults();
+        if (tenantDefaults[key] !== undefined) {
+          return tenantDefaults[key] as T;
+        }
+      }
+      return fallback;
+    }
+    // Fallback for any non-IDB key
+    const raw = localStorage.getItem(`${PREFIX}${key}`);
+    if (!raw) return fallback;
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return fallback;
+    }
+  }
+
+  /** Write: update in-memory cache immediately + persist to IDB & Tenant Cloud async */
+  private setStorage<T>(key: string, data: T): void {
+    if (IDB_KEYS.has(key)) {
+      this.dataCache.set(key, data);
+      idb.set(key, data).catch(() => {});
+      this.queueCloudPush(key, data);
+    } else {
+      localStorage.setItem(`${PREFIX}${key}`, JSON.stringify(data));
+    }
+  }
+
+  // Settings (Respect user's saved school/madrasa name & mode — never overwrite!)
+  getSettings(): MadrasaSettings {
+    const defaults = buildTenantDefaults().settings as MadrasaSettings;
+    const s = this.getStorage<MadrasaSettings>('settings', defaults);
+    let modified = false;
+    if (!s.schoolNameEn) {
+      s.schoolNameEn = defaults.schoolNameEn;
+      modified = true;
+    }
+    if (!s.schoolNameUr) {
+      s.schoolNameUr = defaults.schoolNameUr;
+      modified = true;
+    }
+    if (!s.principalNameEn) {
+      s.principalNameEn = defaults.principalNameEn;
+      modified = true;
+    }
+    if (!s.principalNameUr) {
+      s.principalNameUr = defaults.principalNameUr;
+      modified = true;
+    }
+    if (s.enableMadrasaFeatures === undefined) {
+      s.enableMadrasaFeatures = defaults.enableMadrasaFeatures;
+      modified = true;
+    }
+    if (!s.instituteMode) {
+      s.instituteMode = defaults.instituteMode || 'hybrid';
+      modified = true;
+    }
+    if (s.enableDonations === undefined) {
+      s.enableDonations = false;
+      modified = true;
+    }
+    if (!s.dmcTheme) {
+      s.dmcTheme = 'gold_luxury';
+      modified = true;
+    }
+    if (s.dmcShowQrCode === undefined) {
+      s.dmcShowQrCode = true;
+      modified = true;
+    }
+    if (s.dmcShowPosition === undefined) {
+      s.dmcShowPosition = true;
+      modified = true;
+    }
+    if (s.dmcShowAttendance === undefined) {
+      s.dmcShowAttendance = true;
+      modified = true;
+    }
+    if (s.dmcShowGradingScale === undefined) {
+      s.dmcShowGradingScale = true;
+      modified = true;
+    }
+    if (s.dmcShowSignatures === undefined) {
+      s.dmcShowSignatures = true;
+      modified = true;
+    }
+    if (s.dmcShowRemarks === undefined) {
+      s.dmcShowRemarks = true;
+      modified = true;
+    }
+    if (modified) {
+      this.setStorage('settings', s);
+    }
+    return s;
+  }
+
+  updateSettings(settings: Partial<MadrasaSettings>): MadrasaSettings {
+    const curr = this.getSettings();
+    const updated = { ...curr, ...settings };
+    this.setStorage('settings', updated);
+
+    // Sync admin 2FA with admin user
+    if (settings.twoFactorAdminRequired !== undefined || settings.twoFactorAdminSecret || settings.twoFactorAdminBackupCode) {
+      const users = this.getUsers();
+      const adminIdx = users.findIndex((u) => u.role === 'admin' || u.username === 'admin');
+      if (adminIdx >= 0) {
+        if (settings.twoFactorAdminRequired !== undefined) {
+          users[adminIdx].twoFactorEnabled = settings.twoFactorAdminRequired;
+        }
+        if (settings.twoFactorAdminSecret) {
+          users[adminIdx].twoFactorSecret = settings.twoFactorAdminSecret;
+        }
+        if (settings.twoFactorAdminBackupCode) {
+          users[adminIdx].twoFactorBackupCode = settings.twoFactorAdminBackupCode;
+        }
+        this.setStorage('users', users);
+      }
+    }
+
+    return updated;
+  }
+
+  // Auth / Users
+  getUsers(): User[] {
+    const list = this.getStorage<User[]>('users', INITIAL_USERS);
+    // Ensure all mock teachers are registered in users
+    const teachers = this.getTeachers();
+    let hasChanges = false;
+    for (const t of teachers) {
+      if (t.username && !list.some((u) => u.username.toLowerCase() === t.username!.toLowerCase())) {
+        list.push({
+          id: list.length > 0 ? Math.max(...list.map((u) => u.id)) + 1 : 1,
+          username: t.username,
+          password: t.password || 'teacher@123',
+          role: 'teacher',
+          fullName: t.fullName,
+          fullNameUrdu: t.fullNameUrdu,
+          title: t.designation || 'Teacher',
+          phone: t.phone,
+          teacherId: t.id,
+          twoFactorEnabled: t.twoFactorEnabled ?? false,
+          twoFactorSecret: t.twoFactorSecret,
+          twoFactorBackupCode: t.twoFactorBackupCode,
+        });
+        hasChanges = true;
+      }
+    }
+    if (hasChanges) {
+      this.setStorage('users', list);
+    }
+    return list;
+  }
+
+  getAdminUser(): User {
+    const users = this.getUsers();
+    let admin = users.find((u) => u.role === 'admin');
+    if (!admin) {
+      admin = INITIAL_USERS[0];
+    }
+    return admin;
+  }
+
+  updateAdminCredentials(
+    newUsername: string,
+    newPassword?: string,
+    fullNameUrdu?: string
+  ): { success: boolean; message: string; user?: User } {
+    const trimmedUsername = newUsername.trim().toLowerCase();
+    if (!trimmedUsername) {
+      return { success: false, message: 'یوزر نیم درج کرنا لازمی ہے۔' };
+    }
+
+    const users = this.getUsers();
+    const adminIndex = users.findIndex((u) => u.role === 'admin');
+    if (adminIndex === -1) {
+      return { success: false, message: 'ایڈمن اکاؤنٹ سسٹم میں نہیں ملا۔' };
+    }
+
+    // Check if new username is already taken by another non-admin user
+    const usernameConflict = users.find(
+      (u, idx) => idx !== adminIndex && u.username.toLowerCase() === trimmedUsername
+    );
+    if (usernameConflict) {
+      return { success: false, message: 'یہ یوزر نیم پہلے سے کسی دوسرے صارف کے پاس موجود ہے۔' };
+    }
+
+    if (newPassword !== undefined && newPassword.trim().length > 0) {
+      if (newPassword.trim().length < 4) {
+        return { success: false, message: 'پاس ورڈ کم از کم 4 حروف یا ہندسوں پر مشتمل ہونا چاہیے۔' };
+      }
+      users[adminIndex].password = newPassword.trim();
+    }
+
+    users[adminIndex].username = trimmedUsername;
+    if (fullNameUrdu) {
+      users[adminIndex].fullNameUrdu = fullNameUrdu;
+    }
+
+    this.setStorage('users', users);
+
+    // Also sync current_user session if admin is currently logged in
+    const currentUser = this.getCurrentUser();
+    if (currentUser && (currentUser.role === 'admin' || currentUser.id === users[adminIndex].id)) {
+      const updatedCurrent: User = {
+        ...currentUser,
+        username: trimmedUsername,
+        password: users[adminIndex].password,
+        ...(fullNameUrdu ? { fullNameUrdu } : {}),
+      };
+      this.setStorage('current_user', updatedCurrent);
+    }
+
+    return {
+      success: true,
+      message: 'ایڈمن کا یوزر نیم اور پاس ورڈ کامیابی سے تبدیل ہو گیا ہے۔',
+      user: users[adminIndex],
+    };
+  }
+
+  getCurrentUser(): User | null {
+    const raw = localStorage.getItem(`${PREFIX}current_user`) || (isPrimaryTenant ? localStorage.getItem('madrasa_current_user') : null);
+    if (!raw) return null;
+    try {
+      const u = JSON.parse(raw) as User;
+      // Auto-resolve teacherId if missing
+      if (u.role === 'teacher' && !u.teacherId) {
+        const teachers = this.getTeachers();
+        const found = teachers.find(
+          (t) =>
+            t.userId === u.id ||
+            t.username?.toLowerCase() === u.username.toLowerCase() ||
+            t.fullName.toLowerCase() === u.fullName.toLowerCase()
+        );
+        if (found) {
+          u.teacherId = found.id;
+          localStorage.setItem(`${PREFIX}current_user`, JSON.stringify(u));
+        }
+      }
+      return u;
+    } catch {
+      return null;
+    }
+  }
+
+  authenticate(username: string, password?: string): User | null {
+    const trimmedUser = username.trim().toLowerCase();
+    const users = this.getUsers();
+
+    // Check directly in users or match 'ishaq' to 'teacher'
+    let found = users.find(
+      (u) =>
+        u.username.toLowerCase() === trimmedUser ||
+        (trimmedUser === 'ishaq' && (u.username === 'teacher' || u.fullName.toLowerCase().includes('ishaq')))
+    );
+
+    // If not found in users, check teachers table
+    if (!found) {
+      const teachers = this.getTeachers();
+      const matchTeacher = teachers.find(
+        (t) =>
+          t.username?.toLowerCase() === trimmedUser ||
+          (trimmedUser === 'ishaq' && t.fullName.toLowerCase().includes('ishaq'))
+      );
+      if (matchTeacher) {
+        found = {
+          id: users.length > 0 ? Math.max(...users.map((u) => u.id)) + 1 : 10,
+          username: matchTeacher.username || trimmedUser,
+          password: matchTeacher.password || 'teacher@123',
+          role: 'teacher',
+          fullName: matchTeacher.fullName,
+          fullNameUrdu: matchTeacher.fullNameUrdu,
+          title: matchTeacher.designation,
+          phone: matchTeacher.phone,
+          teacherId: matchTeacher.id,
+          twoFactorEnabled: matchTeacher.twoFactorEnabled ?? false,
+          twoFactorSecret: matchTeacher.twoFactorSecret,
+          twoFactorBackupCode: matchTeacher.twoFactorBackupCode,
+        };
+        users.push(found);
+        this.setStorage('users', users);
+      }
+    }
+
+    // If not found in users or teachers, check students table (Admission No or Roll No)
+    if (!found) {
+      const students = this.getStudents();
+      const matchStudent = students.find(
+        (s) =>
+          s.admissionNo.toLowerCase() === trimmedUser ||
+          (s.portalPin && s.portalPin === trimmedUser)
+      );
+      if (matchStudent) {
+        const expected = matchStudent.password || matchStudent.portalPin || '1234';
+        if (password && password.trim() === expected) {
+          found = {
+            id: 1000 + matchStudent.id,
+            username: matchStudent.admissionNo,
+            password: expected,
+            role: 'student',
+            fullName: matchStudent.fullName,
+            fullNameUrdu: matchStudent.fullNameUrdu,
+            title: `Student (${matchStudent.admissionNo})`,
+            phone: matchStudent.phone || matchStudent.guardianPhone,
+            studentId: matchStudent.id,
+          };
+          users.push(found);
+          this.setStorage('users', users);
+        }
+      }
+    }
+
+    if (!found) return null;
+
+    // Check password
+    if (found.password && password && found.password !== password.trim()) {
+      return null;
+    }
+
+    // Ensure teacherId is attached for teacher accounts
+    if (found.role === 'teacher' && !found.teacherId) {
+      const teachers = this.getTeachers();
+      const matchTeacher = teachers.find(
+        (t) =>
+          t.userId === found!.id ||
+          t.username?.toLowerCase() === found!.username.toLowerCase() ||
+          t.fullName.toLowerCase() === found!.fullName.toLowerCase()
+      );
+      if (matchTeacher) {
+        found.teacherId = matchTeacher.id;
+      } else {
+        found.teacherId = 1;
+      }
+    }
+
+    return found;
+  }
+
+  loginStudent(admissionNoOrRoll: string, pin: string): User | null {
+    const trimmed = admissionNoOrRoll.trim().toLowerCase();
+    const students = this.getStudents();
+    const found = students.find(
+      (s) =>
+        s.admissionNo.toLowerCase() === trimmed ||
+        `std-${s.id}` === trimmed ||
+        String(s.id) === trimmed
+    );
+    if (!found) return null;
+    const expectedPin = found.portalPin || found.password || '1234';
+    if (pin.trim() !== expectedPin) {
+      return null;
+    }
+    const user: User = {
+      id: 1000 + found.id,
+      username: found.admissionNo,
+      password: expectedPin,
+      role: 'student',
+      fullName: found.fullName,
+      fullNameUrdu: found.fullNameUrdu,
+      title: `Student (${found.admissionNo})`,
+      phone: found.phone || found.guardianPhone,
+      studentId: found.id,
+    };
+    this.confirmLogin(user);
+    return user;
+  }
+
+  // School Notices
+  getSchoolNotices(): SchoolNotice[] {
+    return this.getStorage<SchoolNotice[]>('school_notices', INITIAL_SCHOOL_NOTICES);
+  }
+
+  saveSchoolNotice(notice: Omit<SchoolNotice, 'id'> & { id?: string }): SchoolNotice {
+    const list = this.getSchoolNotices();
+    const id = notice.id || `not_${Date.now()}`;
+    const full: SchoolNotice = { ...notice, id };
+    const idx = list.findIndex((n) => n.id === id);
+    if (idx >= 0) {
+      list[idx] = full;
+    } else {
+      list.unshift(full);
+    }
+    this.setStorage('school_notices', list);
+    return full;
+  }
+
+  deleteSchoolNotice(id: string): void {
+    const list = this.getSchoolNotices().filter((n) => n.id !== id);
+    this.setStorage('school_notices', list);
+  }
+
+  logout(): void {
+    localStorage.removeItem(`${PREFIX}current_user`);
+    if (isPrimaryTenant) localStorage.removeItem('madrasa_current_user');
+  }
+
+  switchUser(newRole: Role): User {
+    const users = this.getUsers();
+    const found = users.find((u) => u.role === newRole) || users[0];
+    this.setStorage('current_user', found);
+    return found;
+  }
+
+  verifyFinancialPin(inputPin: string): boolean {
+    const settings = this.getSettings();
+    const targetPin = settings.financialPin || '1234';
+    return inputPin.trim() === targetPin.trim();
+  }
+
+  // Students
+  getStudents(): Student[] {
+    const list = this.getStorage<Student[]>('students', []);
+    let updated = false;
+    // Normalize photo paths to relative format cleanly without re-injecting deleted/demo students
+    for (const s of list) {
+      if (s.photoPath && s.photoPath.startsWith('/assets')) {
+        s.photoPath = '.' + s.photoPath;
+        updated = true;
+      }
+    }
+    if (updated) {
+      this.setStorage('students', list);
+    }
+    return list;
+  }
+
+  addStudent(student: Omit<Student, 'id'>): Student {
+    const list = this.getStudents();
+    const newId = list.length > 0 ? Math.max(...list.map((s) => s.id)) + 1 : 1;
+    const newStudent: Student = { ...student, id: newId };
+    const updated = [newStudent, ...list];
+    this.setStorage('students', updated);
+    return newStudent;
+  }
+
+  updateStudent(id: number, student: Partial<Student>): Student {
+    const list = this.getStudents();
+    const index = list.findIndex((s) => s.id === id);
+    if (index === -1) throw new Error('Student not found');
+    list[index] = { ...list[index], ...student };
+    this.setStorage('students', list);
+    return list[index];
+  }
+
+  deleteStudent(id: number): void {
+    const list = this.getStudents().filter((s) => s.id !== id);
+    this.setStorage('students', list);
+  }
+
+  // Teachers
+  getTeachers(): Teacher[] {
+    const list = this.getStorage<Teacher[]>('teachers', INITIAL_TEACHERS);
+    let updated = false;
+    for (const initT of INITIAL_TEACHERS) {
+      const existing = list.find((t) => t.id === initT.id);
+      if (existing) {
+        if (!existing.username && initT.username) {
+          existing.username = initT.username;
+          updated = true;
+        }
+        if (!existing.password && initT.password) {
+          existing.password = initT.password;
+          updated = true;
+        }
+        if (!existing.assignedClassId && initT.assignedClassId) {
+          existing.assignedClassId = initT.assignedClassId;
+          updated = true;
+        }
+      }
+    }
+    if (updated) {
+      this.setStorage('teachers', list);
+    }
+    return list;
+  }
+
+  addTeacher(teacher: Omit<Teacher, 'id'>): Teacher {
+    const list = this.getTeachers();
+    const newId = list.length > 0 ? Math.max(...list.map((t) => t.id)) + 1 : 1;
+    const newTeacher: Teacher = { ...teacher, id: newId };
+    this.setStorage('teachers', [...list, newTeacher]);
+
+    // Create a User login account for this teacher
+    const users = this.getUsers();
+    const username = (teacher.username || `tch${String(newId).padStart(3, '0')}`).toLowerCase().trim();
+    const password = teacher.password || 'teacher@123';
+    
+    if (!users.some((u) => u.username.toLowerCase() === username)) {
+      const newUser: User = {
+        id: users.length > 0 ? Math.max(...users.map((u) => u.id)) + 1 : 1,
+        username,
+        password,
+        role: 'teacher',
+        fullName: teacher.fullName,
+        fullNameUrdu: teacher.fullNameUrdu,
+        title: teacher.designation || 'Teacher',
+        phone: teacher.phone,
+        teacherId: newId,
+        twoFactorEnabled: teacher.twoFactorEnabled || false,
+        twoFactorSecret: teacher.twoFactorSecret || 'JBSWY3DPEHPK3PXP',
+        twoFactorBackupCode: teacher.twoFactorBackupCode || '87654321',
+      };
+      this.setStorage('users', [...users, newUser]);
+    }
+
+    // If a class was assigned, link it
+    if (teacher.assignedClassId) {
+      this.assignClassToTeacher(teacher.assignedClassId, newId, teacher.fullNameUrdu || teacher.fullName);
+    }
+
+    return newTeacher;
+  }
+
+  updateTeacher(id: number, teacher: Partial<Teacher>): Teacher {
+    const list = this.getTeachers();
+    const index = list.findIndex((t) => t.id === id);
+    if (index === -1) throw new Error('Teacher not found');
+    list[index] = { ...list[index], ...teacher };
+    this.setStorage('teachers', list);
+
+    // Sync corresponding user credentials
+    const users = this.getUsers();
+    const userIndex = users.findIndex((u) => u.teacherId === id || u.username.toLowerCase() === teacher.username?.toLowerCase());
+    if (userIndex >= 0) {
+      if (teacher.username) users[userIndex].username = teacher.username;
+      if (teacher.password) users[userIndex].password = teacher.password;
+      if (teacher.fullName) users[userIndex].fullName = teacher.fullName;
+      if (teacher.fullNameUrdu) users[userIndex].fullNameUrdu = teacher.fullNameUrdu;
+      if (teacher.designation) users[userIndex].title = teacher.designation;
+      if (teacher.phone) users[userIndex].phone = teacher.phone;
+      if (teacher.twoFactorEnabled !== undefined) users[userIndex].twoFactorEnabled = teacher.twoFactorEnabled;
+      if (teacher.twoFactorSecret) users[userIndex].twoFactorSecret = teacher.twoFactorSecret;
+      if (teacher.twoFactorBackupCode) users[userIndex].twoFactorBackupCode = teacher.twoFactorBackupCode;
+      this.setStorage('users', users);
+    }
+
+    // If assignedClassId changed, update class
+    if (teacher.assignedClassId) {
+      this.assignClassToTeacher(teacher.assignedClassId, id, teacher.fullNameUrdu || teacher.fullName);
+    }
+
+    return list[index];
+  }
+
+  toggleTeacherTwoFactor(teacherId: number, enabled?: boolean): boolean {
+    const teachers = this.getTeachers();
+    const t = teachers.find((x) => x.id === teacherId);
+    if (!t) return false;
+    const newState = enabled !== undefined ? enabled : !t.twoFactorEnabled;
+    this.updateTeacher(teacherId, { twoFactorEnabled: newState });
+    return newState;
+  }
+
+  confirmLogin(user: User): void {
+    this.setStorage('current_user', user);
+  }
+
+  deleteTeacher(id: number): void {
+    const list = this.getTeachers().filter((t) => t.id !== id);
+    this.setStorage('teachers', list);
+
+    // Remove User account
+    const users = this.getUsers().filter((u) => u.teacherId !== id);
+    this.setStorage('users', users);
+
+    // Unlink from classes
+    const classes = this.getClasses().map((c) =>
+      c.teacherId === id ? { ...c, teacherId: undefined, teacherName: undefined } : c
+    );
+    this.setStorage('classes', classes);
+  }
+
+  // Teacher Scoped Queries (Matches original PyQt WHERE classes.teacher_id = ?)
+  getTeacherClasses(teacherId: number): ClassItem[] {
+    const classes = this.getClasses();
+    return classes.filter((c) => c.teacherId === teacherId);
+  }
+
+  getTeacherStudents(teacherId: number): Student[] {
+    const teacherClassIds = this.getTeacherClasses(teacherId).map((c) => c.id);
+    const students = this.getStudents();
+    return students.filter((s) => s.classId && teacherClassIds.includes(s.classId));
+  }
+
+  assignClassToTeacher(classId: number, teacherId: number, teacherName?: string): void {
+    const classes = this.getClasses();
+    const targetIdx = classes.findIndex((c) => c.id === classId);
+    if (targetIdx >= 0) {
+      classes[targetIdx].teacherId = teacherId;
+      if (teacherName) classes[targetIdx].teacherName = teacherName;
+      this.setStorage('classes', classes);
+    }
+  }
+
+  // Classes
+  getClasses(): ClassItem[] {
+    const list = this.getStorage<ClassItem[]>('classes', INITIAL_CLASSES);
+    let updated = false;
+    for (const initC of INITIAL_CLASSES) {
+      const existing = list.find((c) => c.id === initC.id);
+      if (existing && !existing.teacherId && initC.teacherId) {
+        existing.teacherId = initC.teacherId;
+        existing.teacherName = initC.teacherName;
+        updated = true;
+      }
+    }
+    if (updated) {
+      this.setStorage('classes', list);
+    }
+    return list;
+  }
+
+  addClass(cls: Omit<ClassItem, 'id'>): ClassItem {
+    const list = this.getClasses();
+    const newId = list.length > 0 ? Math.max(...list.map((c) => c.id)) + 1 : 1;
+    const newClass: ClassItem = { ...cls, id: newId };
+    this.setStorage('classes', [...list, newClass]);
+    return newClass;
+  }
+
+  updateClass(id: number, updates: Partial<ClassItem>): ClassItem {
+    const list = this.getClasses();
+    const idx = list.findIndex((c) => c.id === id);
+    if (idx === -1) throw new Error(`Class ${id} not found`);
+    list[idx] = { ...list[idx], ...updates };
+    this.setStorage('classes', list);
+    return list[idx];
+  }
+
+  deleteClass(id: number): void {
+    const list = this.getClasses().filter((c) => c.id !== id);
+    this.setStorage('classes', list);
+  }
+
+  // Attendance
+  getAttendance(date?: string, classId?: number): AttendanceRecord[] {
+    let list = this.getStorage<AttendanceRecord[]>('attendance', INITIAL_ATTENDANCE);
+    if (date) {
+      list = list.filter((a) => a.date === date);
+    }
+    if (classId) {
+      list = list.filter((a) => a.classId === classId);
+    }
+    return list;
+  }
+
+  saveAttendance(records: AttendanceRecord[]): void {
+    const current = this.getStorage<AttendanceRecord[]>('attendance', INITIAL_ATTENDANCE);
+    const updated = [...current];
+    for (const r of records) {
+      const idx = updated.findIndex((a) => a.studentId === r.studentId && a.date === r.date);
+      if (idx >= 0) {
+        updated[idx] = r;
+      } else {
+        updated.push({
+          ...r,
+          id: updated.length > 0 ? Math.max(...updated.map((x) => x.id)) + 1 : 1,
+        });
+      }
+    }
+    this.setStorage('attendance', updated);
+  }
+
+  // Attendance breakdown by Qari / Teacher for a given date
+  getTeacherAttendanceSummary(date?: string) {
+    const targetDate = date || new Date().toISOString().split('T')[0];
+    const teachers = this.getTeachers();
+    const classes = this.getClasses();
+    const students = this.getStudents();
+    const attendance = this.getAttendance(targetDate);
+
+    return teachers.map((t) => {
+      const tClasses = classes.filter(
+        (c) =>
+          c.teacherId === t.id ||
+          (t.assignedClassId && c.id === t.assignedClassId) ||
+          (c.teacherName && (c.teacherName === t.fullName || c.teacherName === t.fullNameUrdu))
+      );
+      const tClassIds = tClasses.map((c) => c.id);
+      const tStudents = students.filter((s) => s.classId && tClassIds.includes(s.classId));
+      const tStudentIds = tStudents.map((s) => s.id);
+
+      const records = attendance.filter((a) => tStudentIds.includes(a.studentId));
+      const isMarked = records.length > 0;
+
+      const presentCount = records.filter((r) => r.status === 'Present').length;
+      const absentCount = records.filter((r) => r.status === 'Absent').length;
+      const lateCount = records.filter((r) => r.status === 'Late').length;
+      const leaveCount = records.filter((r) => r.status === 'Leave').length;
+      const rate = isMarked && tStudents.length > 0 ? Math.round((presentCount / tStudents.length) * 100) : null;
+
+      return {
+        teacher: t,
+        classes: tClasses,
+        students: tStudents,
+        totalStudents: tStudents.length,
+        presentCount,
+        absentCount,
+        lateCount,
+        leaveCount,
+        rate,
+        isMarked,
+      };
+    });
+  }
+
+  // Hifz Daily Progress (Sabaq, Sabqi, Manzil)
+  getProgress(studentId?: number): StudentProgress[] {
+    const list = this.getStorage<StudentProgress[]>('progress', INITIAL_PROGRESS);
+    if (studentId) {
+      return list.filter((p) => p.studentId === studentId);
+    }
+    return list;
+  }
+
+  addProgress(progress: Omit<StudentProgress, 'id'>): StudentProgress {
+    const list = this.getProgress();
+    const newId = list.length > 0 ? Math.max(...list.map((p) => p.id)) + 1 : 1;
+    const newProgress: StudentProgress = { ...progress, id: newId };
+    this.setStorage('progress', [newProgress, ...list]);
+    return newProgress;
+  }
+
+  // Fees
+  getFees(month?: number, year?: number): StudentFee[] {
+    let list = this.getStorage<StudentFee[]>('fees', INITIAL_FEES);
+    if (month) list = list.filter((f) => f.periodMonth === month);
+    if (year) list = list.filter((f) => f.periodYear === year);
+    return list;
+  }
+
+  addFee(fee: Omit<StudentFee, 'id'>): StudentFee {
+    const list = this.getStorage<StudentFee[]>('fees', INITIAL_FEES);
+    const newId = list.length > 0 ? Math.max(...list.map((f) => f.id)) + 1 : 1;
+    const newFee: StudentFee = { ...fee, id: newId, handoverStatus: fee.handoverStatus || 'deposited_to_admin' };
+    this.setStorage('fees', [newFee, ...list]);
+
+    // Automatically record an Income transaction in General Ledger!
+    this.addTransaction({
+      type: 'Income',
+      category: 'Tuition Fee',
+      amount: fee.amountPaid,
+      date: fee.paymentDate || new Date().toISOString().split('T')[0],
+      description: `Student Fee: ${fee.studentName || fee.admissionNo}`,
+      partyName: fee.studentName || fee.admissionNo,
+      receiptNo: fee.receiptNo,
+    });
+
+    return newFee;
+  }
+
+  collectFeeByTeacher(fee: Omit<StudentFee, 'id' | 'handoverStatus'>, teacherId: number, teacherName: string): StudentFee {
+    const list = this.getStorage<StudentFee[]>('fees', INITIAL_FEES);
+    const newId = list.length > 0 ? Math.max(...list.map((f) => f.id)) + 1 : 1;
+    const newFee: StudentFee = {
+      ...fee,
+      id: newId,
+      collectedByTeacherId: teacherId,
+      collectedByTeacherName: teacherName,
+      handoverStatus: 'pending_with_teacher',
+      paymentDate: fee.paymentDate || new Date().toISOString().split('T')[0],
+    };
+    this.setStorage('fees', [newFee, ...list]);
+    return newFee;
+  }
+
+  getPendingTeacherFees(teacherId?: number): StudentFee[] {
+    const list = this.getFees();
+    return list.filter((f) => f.handoverStatus === 'pending_with_teacher' && (!teacherId || f.collectedByTeacherId === teacherId));
+  }
+
+  depositTeacherFees(feeIds: number[] | number, adminName = 'Admin'): { count: number; totalAmount: number } {
+    const ids = Array.isArray(feeIds) ? feeIds : [feeIds];
+    const list = this.getStorage<StudentFee[]>('fees', INITIAL_FEES);
+    let totalAmount = 0;
+    let count = 0;
+    const teacherNames = new Set<string>();
+    const today = new Date().toISOString().split('T')[0];
+
+    const updated = list.map((f) => {
+      if (ids.includes(f.id) && f.handoverStatus === 'pending_with_teacher') {
+        totalAmount += f.amountPaid;
+        count++;
+        if (f.collectedByTeacherName) teacherNames.add(f.collectedByTeacherName);
+        return {
+          ...f,
+          handoverStatus: 'deposited_to_admin' as const,
+          handoverDate: today,
+        };
+      }
+      return f;
+    });
+
+    this.setStorage('fees', updated);
+
+    if (totalAmount > 0) {
+      const teachersStr = Array.from(teacherNames).join(', ') || 'Class Teacher';
+      this.addTransaction({
+        type: 'Income',
+        category: 'Tuition Fee (Teacher Handover)',
+        amount: totalAmount,
+        date: today,
+        description: `Fee Handover (${count} slips) received from ${teachersStr} - Confirmed by ${adminName}`,
+        partyName: teachersStr,
+        receiptNo: `HNDVR-${Date.now().toString().slice(-6)}`,
+      });
+    }
+
+    return { count, totalAmount };
+  }
+
+  // Syllabus Topics
+  getSyllabusTopics(classId?: number, teacherId?: number): SyllabusTopic[] {
+    let list = this.getStorage<SyllabusTopic[]>('syllabus_topics', INITIAL_SYLLABUS_TOPICS);
+    if (classId) list = list.filter((t) => t.classId === classId);
+    if (teacherId) list = list.filter((t) => t.teacherId === teacherId);
+    return list;
+  }
+
+  saveSyllabusTopic(topic: SyllabusTopic): SyllabusTopic {
+    const list = this.getSyllabusTopics();
+    const idx = list.findIndex((t) => t.id === topic.id);
+    if (idx >= 0) {
+      list[idx] = topic;
+    } else {
+      list.unshift(topic);
+    }
+    this.setStorage('syllabus_topics', list);
+    return topic;
+  }
+
+  deleteSyllabusTopic(id: string): void {
+    const list = this.getSyllabusTopics().filter((t) => t.id !== id);
+    this.setStorage('syllabus_topics', list);
+  }
+
+  // Teacher & Student Analytics
+  getTeacherAnalytics(teacherId: number) {
+    const teacher = this.getTeachers().find((t) => t.id === teacherId);
+    const classes = this.getTeacherClasses(teacherId);
+    const students = this.getTeacherStudents(teacherId);
+    const syllabus = this.getSyllabusTopics(undefined, teacherId);
+    const fees = this.getFees().filter((f) => f.collectedByTeacherId === teacherId);
+
+    const totalLectures = syllabus.reduce((acc, s) => acc + (s.totalLectures || 0), 0);
+    const completedLectures = syllabus.reduce((acc, s) => acc + (s.completedLectures || 0), 0);
+    const syllabusProgressPct = totalLectures > 0 ? Math.round((completedLectures / totalLectures) * 100) : 0;
+
+    const pendingFees = fees.filter((f) => f.handoverStatus === 'pending_with_teacher');
+    const depositedFees = fees.filter((f) => f.handoverStatus === 'deposited_to_admin');
+    const pendingAmount = pendingFees.reduce((sum, f) => sum + f.amountPaid, 0);
+    const depositedAmount = depositedFees.reduce((sum, f) => sum + f.amountPaid, 0);
+
+    // Attendance summary for this teacher's students
+    const today = new Date().toISOString().split('T')[0];
+    const todayAttendance = this.getAttendance(today).filter((a) => students.some((s) => s.id === a.studentId));
+    const presentCount = todayAttendance.filter((a) => a.status === 'Present').length;
+    const attendancePct = students.length > 0 && todayAttendance.length > 0 
+      ? Math.round((presentCount / students.length) * 100) 
+      : 88;
+
+    return {
+      teacher,
+      classes,
+      students,
+      studentCount: students.length,
+      classCount: classes.length,
+      syllabus,
+      syllabusProgressPct,
+      completedTopics: syllabus.filter((s) => s.status === 'Completed').length,
+      totalTopics: syllabus.length,
+      pendingFeesCount: pendingFees.length,
+      pendingAmount,
+      depositedAmount,
+      totalCollectedAmount: pendingAmount + depositedAmount,
+      attendancePct,
+    };
+  }
+
+  getAllTeachersAnalytics() {
+    const teachers = this.getTeachers();
+    return teachers.map((t) => this.getTeacherAnalytics(t.id));
+  }
+
+  // Transactions (General Ledger)
+  getTransactions(): Transaction[] {
+    return this.getStorage<Transaction[]>('transactions', INITIAL_TRANSACTIONS);
+  }
+
+  addTransaction(tx: Omit<Transaction, 'id'>): Transaction {
+    const list = this.getTransactions();
+    const newId = list.length > 0 ? Math.max(...list.map((t) => t.id)) + 1 : 1;
+    const newTx: Transaction = { ...tx, id: newId };
+    this.setStorage('transactions', [newTx, ...list]);
+    return newTx;
+  }
+
+  // Salaries
+  getSalaries(month?: number, year?: number): Salary[] {
+    let list = this.getStorage<Salary[]>('salaries', INITIAL_SALARIES);
+    if (month) list = list.filter((s) => s.periodMonth === month);
+    if (year) list = list.filter((s) => s.periodYear === year);
+    return list;
+  }
+
+  addSalary(sal: Omit<Salary, 'id'>): Salary {
+    const list = this.getStorage<Salary[]>('salaries', INITIAL_SALARIES);
+    const newId = list.length > 0 ? Math.max(...list.map((s) => s.id)) + 1 : 1;
+    const newSal: Salary = { ...sal, id: newId };
+    this.setStorage('salaries', [newSal, ...list]);
+
+    // Automatically record an Expense transaction in General Ledger!
+    this.addTransaction({
+      type: 'Expense',
+      category: 'Salary',
+      amount: sal.netAmount,
+      date: sal.paymentDate || new Date().toISOString().split('T')[0],
+      description: `Staff Salary: ${sal.teacherName} (${sal.slipNo})`,
+      partyName: sal.teacherName,
+      receiptNo: sal.slipNo,
+    });
+
+    return newSal;
+  }
+
+  // Exams & Results
+  getExams(): Exam[] {
+    return this.getStorage<Exam[]>('exams', INITIAL_EXAMS);
+  }
+
+  addExam(exam: Omit<Exam, 'id'>): Exam {
+    const list = this.getExams();
+    const newId = list.length > 0 ? Math.max(...list.map((e) => e.id)) + 1 : 1;
+    const newExam: Exam = { ...exam, id: newId };
+    this.setStorage('exams', [newExam, ...list]);
+    return newExam;
+  }
+
+  getResults(examId?: number): Result[] {
+    let list = this.getStorage<Result[]>('results', INITIAL_RESULTS);
+    if (examId) {
+      list = list.filter((r) => r.examId === examId);
+    }
+    return list;
+  }
+
+  saveResult(result: Omit<Result, 'id'>): Result {
+    const list = this.getStorage<Result[]>('results', INITIAL_RESULTS);
+    const existingIndex = list.findIndex(
+      (r) => r.examId === result.examId && r.studentId === result.studentId
+    );
+    if (existingIndex >= 0) {
+      list[existingIndex] = { ...list[existingIndex], ...result };
+      this.setStorage('results', list);
+      return list[existingIndex];
+    } else {
+      const newId = list.length > 0 ? Math.max(...list.map((r) => r.id)) + 1 : 1;
+      const newResult: Result = { ...result, id: newId };
+      this.setStorage('results', [...list, newResult]);
+      return newResult;
+    }
+  }
+
+  // Institute Mode
+  getInstituteMode(): InstituteMode {
+    return this.getSettings().instituteMode || 'hybrid';
+  }
+
+  setInstituteMode(mode: InstituteMode): void {
+    this.updateSettings({ instituteMode: mode });
+  }
+
+  // Timetable Periods with Clash Detection
+  getTimetablePeriods(classId?: number, teacherId?: number): TimetablePeriod[] {
+    let list = this.getStorage<TimetablePeriod[]>('timetable', INITIAL_TIMETABLE_PERIODS);
+    if (classId) list = list.filter(p => p.classId === classId);
+    if (teacherId) list = list.filter(p => p.teacherId === teacherId);
+    return list;
+  }
+
+  checkTimetableClash(period: Omit<TimetablePeriod, 'id'>, excludeId?: string): { hasClash: boolean; reason?: string } {
+    const all = this.getStorage<TimetablePeriod[]>('timetable', INITIAL_TIMETABLE_PERIODS).filter(p => p.id !== excludeId);
+    
+    // Check teacher clash: Is teacher booked at the same day & period?
+    const teacherConflict = all.find(p => 
+      p.dayOfWeek === period.dayOfWeek && 
+      p.periodNumber === period.periodNumber && 
+      p.teacherId === period.teacherId
+    );
+    if (teacherConflict) {
+      return { 
+        hasClash: true, 
+        reason: `Teacher "${period.teacherName}" is already scheduled with "${teacherConflict.className}" during Period ${period.periodNumber} on ${period.dayOfWeek}!` 
+      };
+    }
+
+    // Check room clash
+    const roomConflict = all.find(p => 
+      p.dayOfWeek === period.dayOfWeek && 
+      p.periodNumber === period.periodNumber && 
+      p.roomNo.toLowerCase().trim() === period.roomNo.toLowerCase().trim()
+    );
+    if (roomConflict) {
+      return { 
+        hasClash: true, 
+        reason: `Room "${period.roomNo}" is already occupied by "${roomConflict.className}" (${roomConflict.subjectName}) during Period ${period.periodNumber} on ${period.dayOfWeek}!` 
+      };
+    }
+
+    return { hasClash: false };
+  }
+
+  saveTimetablePeriod(period: TimetablePeriod): void {
+    const list = this.getTimetablePeriods();
+    const idx = list.findIndex(p => p.id === period.id);
+    if (idx >= 0) {
+      list[idx] = period;
+    } else {
+      list.push(period);
+    }
+    this.setStorage('timetable', list);
+  }
+
+  deleteTimetablePeriod(id: string): void {
+    const list = this.getTimetablePeriods().filter(p => p.id !== id);
+    this.setStorage('timetable', list);
+  }
+
+  // Campus Store & POS
+  getStoreProducts(): StoreProduct[] {
+    return this.getStorage<StoreProduct[]>('store_products', INITIAL_STORE_PRODUCTS);
+  }
+
+  saveStoreProduct(prod: StoreProduct): void {
+    const list = this.getStoreProducts();
+    const idx = list.findIndex(p => p.id === prod.id);
+    if (idx >= 0) {
+      list[idx] = prod;
+    } else {
+      list.unshift(prod);
+    }
+    this.setStorage('store_products', list);
+  }
+
+  deleteStoreProduct(id: string): void {
+    const list = this.getStoreProducts().filter(p => p.id !== id);
+    this.setStorage('store_products', list);
+  }
+
+  getStoreSales(): StoreSale[] {
+    return this.getStorage<StoreSale[]>('store_sales', []);
+  }
+
+  addStoreSale(sale: Omit<StoreSale, 'id'>): StoreSale {
+    const list = this.getStoreSales();
+    const newSale: StoreSale = {
+      ...sale,
+      id: `sale_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    };
+    this.setStorage('store_sales', [newSale, ...list]);
+
+    // Deduct stock
+    const products = this.getStoreProducts();
+    sale.items.forEach(item => {
+      const p = products.find(prod => prod.id === item.productId);
+      if (p) {
+        p.stockQty = Math.max(0, p.stockQty - item.qty);
+        if (item.variant && p.variants) {
+          const v = p.variants.find(varItem => varItem.size === item.variant || varItem.barcode === item.variant);
+          if (v && v.stock !== undefined) {
+            v.stock = Math.max(0, v.stock - item.qty);
+          }
+        }
+      }
+    });
+    this.setStorage('store_products', products);
+
+    // Auto-record in transactions ledger as Income
+    this.addTransaction({
+      type: 'Income',
+      category: 'Campus Store Sale',
+      amount: newSale.totalAmount,
+      date: newSale.timestamp.split('T')[0],
+      description: `Store Receipt #${newSale.receiptNo} (${newSale.items.length} items)`,
+      partyName: newSale.studentName || 'Walk-in Customer',
+      receiptNo: newSale.receiptNo,
+    });
+
+    return newSale;
+  }
+
+  // Campus Notices
+  getNotices(): CampusNotice[] {
+    return this.getStorage<CampusNotice[]>('notices', INITIAL_CAMPUS_NOTICES);
+  }
+
+  saveNotice(notice: CampusNotice): void {
+    const list = this.getNotices();
+    const idx = list.findIndex(n => n.id === notice.id);
+    if (idx >= 0) {
+      list[idx] = notice;
+    } else {
+      list.unshift(notice);
+    }
+    this.setStorage('notices', list);
+  }
+
+  deleteNotice(id: string): void {
+    const list = this.getNotices().filter(n => n.id !== id);
+    this.setStorage('notices', list);
+  }
+
+  // Bank Challan Config
+  getChallanConfig(): ChallanConfig {
+    return this.getStorage<ChallanConfig>('challan_config', INITIAL_CHALLAN_CONFIG);
+  }
+
+  updateChallanConfig(cfg: Partial<ChallanConfig>): ChallanConfig {
+    const curr = this.getChallanConfig();
+    const updated = { ...curr, ...cfg };
+    this.setStorage('challan_config', updated);
+    return updated;
+  }
+
+  saveChallanConfig(cfg: Partial<ChallanConfig>): ChallanConfig {
+    return this.updateChallanConfig(cfg);
+  }
+
+  // --- Student Diary / Homework Management ---
+  getHomeworkDiary(classId?: number, date?: string): HomeworkDiaryEntry[] {
+    let list = this.getStorage<HomeworkDiaryEntry[]>('homework_diary', INITIAL_HOMEWORK_DIARY);
+    if (classId) list = list.filter(h => h.classId === classId);
+    if (date) list = list.filter(h => h.date === date);
+    return list;
+  }
+
+  saveHomeworkDiary(entry: HomeworkDiaryEntry): void {
+    const list = this.getHomeworkDiary();
+    const idx = list.findIndex(h => h.id === entry.id);
+    if (idx >= 0) {
+      list[idx] = entry;
+    } else {
+      list.unshift(entry);
+    }
+    this.setStorage('homework_diary', list);
+  }
+
+  deleteHomeworkDiary(id: string): void {
+    const list = this.getHomeworkDiary().filter(h => h.id !== id);
+    this.setStorage('homework_diary', list);
+  }
+
+  // --- Exam Date Sheet Generator ---
+  getDatesheetItems(examId?: number, classId?: number): ExamDatesheetItem[] {
+    let list = this.getStorage<ExamDatesheetItem[]>('datesheet_items', INITIAL_DATESHEET_ITEMS);
+    if (examId) list = list.filter(d => d.examId === examId);
+    if (classId) list = list.filter(d => d.classId === classId);
+    return list;
+  }
+
+  saveDatesheetItem(item: ExamDatesheetItem): void {
+    const list = this.getDatesheetItems();
+    const idx = list.findIndex(d => d.id === item.id);
+    if (idx >= 0) {
+      list[idx] = item;
+    } else {
+      list.push(item);
+    }
+    this.setStorage('datesheet_items', list);
+  }
+
+  deleteDatesheetItem(id: string): void {
+    const list = this.getDatesheetItems().filter(d => d.id !== id);
+    this.setStorage('datesheet_items', list);
+  }
+
+  // --- Student Certificate Management (SLC, Character, Merit) ---
+  getCertificates(studentId?: number): StudentCertificate[] {
+    let list = this.getStorage<StudentCertificate[]>('certificates', INITIAL_CERTIFICATES);
+    if (studentId) list = list.filter(c => c.studentId === studentId);
+    return list;
+  }
+
+  saveCertificate(cert: StudentCertificate): void {
+    const list = this.getCertificates();
+    const idx = list.findIndex(c => c.id === cert.id);
+    if (idx >= 0) {
+      list[idx] = cert;
+    } else {
+      list.unshift(cert);
+    }
+    this.setStorage('certificates', list);
+  }
+
+  deleteCertificate(id: string): void {
+    const list = this.getCertificates().filter(c => c.id !== id);
+    this.setStorage('certificates', list);
+  }
+
+  // --- SMS Alerts & WhatsApp Notifications ---
+  getSmsAlerts(): SmsAlertRecord[] {
+    return this.getStorage<SmsAlertRecord[]>('sms_alerts', INITIAL_SMS_ALERTS);
+  }
+
+  sendSmsAlert(record: Omit<SmsAlertRecord, 'id' | 'sentAt' | 'status'>): SmsAlertRecord {
+    const list = this.getSmsAlerts();
+    const now = new Date();
+    const sentAt = `${now.toISOString().split('T')[0]} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const newRecord: SmsAlertRecord = {
+      ...record,
+      id: `sms_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      sentAt,
+      status: 'Delivered',
+      costPkr: 1.5,
+    };
+    this.setStorage('sms_alerts', [newRecord, ...list]);
+    return newRecord;
+  }
+
+  // --- Family Account Management (Grouping Siblings) ---
+  getFamilyGroups(): FamilyGroup[] {
+    const students = this.getStudents();
+    const map = new Map<string, Student[]>();
+    students.forEach(s => {
+      const key = (s.guardianPhone || s.phone || s.fatherName).trim();
+      if (!map.has(key)) {
+        map.set(key, []);
+      }
+      map.get(key)!.push(s);
+    });
+
+    const groups: FamilyGroup[] = [];
+    let idx = 1;
+    map.forEach((familyStudents, key) => {
+      const guardianName = familyStudents[0].fatherName || 'Family Head';
+      const guardianPhone = familyStudents[0].guardianPhone || familyStudents[0].phone || '—';
+      const guardianCnic = familyStudents[0].cnicFormB || undefined;
+      const totalMonthlyFee = familyStudents.reduce((sum, s) => sum + s.monthlyFee, 0);
+      // Sibling discount: If 2 or more siblings, second child onwards gets 25% discount if not already discounted
+      const netPayableFee = familyStudents.reduce((sum, s, i) => {
+        const disc = s.feeConcessionPct > 0 ? s.feeConcessionPct : (i > 0 ? 25 : 0);
+        return sum + Math.round(s.monthlyFee * (1 - disc / 100));
+      }, 0);
+      const totalConcessionPct = totalMonthlyFee > 0 ? Math.round(((totalMonthlyFee - netPayableFee) / totalMonthlyFee) * 100) : 0;
+
+      groups.push({
+        familyId: `FAM-${String(idx++).padStart(3, '0')}`,
+        guardianName,
+        guardianPhone,
+        guardianCnic,
+        students: familyStudents,
+        totalMonthlyFee,
+        totalConcessionPct,
+        netPayableFee,
+      });
+    });
+
+    return groups;
+  }
+
+  // --- Transport Routes & Van Fleet Management Hub ---
+  getTransportRoutes(): TransportRoute[] {
+    const defaultRoutes: TransportRoute[] = [
+      {
+        id: 'TR-01',
+        routeName: 'Route 1: Airport Road & Cantt',
+        routeNameUrdu: 'روٹ 1: ایئرپورٹ روڈ و کینٹ',
+        vehicleNo: 'LES-4921 (Toyota Coaster)',
+        driverName: 'Ghulam Rasool',
+        driverPhone: '0301-8765432',
+        monthlyFee: 2500,
+        capacity: 32,
+        stops: ['Cantt Gate', 'Askari Checkpost', 'Airport Chowk', 'Gulberg Stop'],
+        isActive: true,
+      },
+      {
+        id: 'TR-02',
+        routeName: 'Route 2: Western Bypass & Samungli',
+        routeNameUrdu: 'روٹ 2: بائی پاس و سمنگلی روڈ',
+        vehicleNo: 'KBL-8812 (Hiace Van)',
+        driverName: 'Muhammad Ismail',
+        driverPhone: '0333-7654321',
+        monthlyFee: 2000,
+        capacity: 16,
+        stops: ['Samungli Housing', 'Railway Colony', 'Chiltan Market', 'Campus Gate'],
+        isActive: true,
+      },
+      {
+        id: 'TR-03',
+        routeName: 'Route 3: Sariab & Brewery Road',
+        routeNameUrdu: 'روٹ 3: سریاب و بروری روڈ',
+        vehicleNo: 'QTA-1109 (Hiace Van)',
+        driverName: 'Abdul Qadir',
+        driverPhone: '0315-9988776',
+        monthlyFee: 2200,
+        capacity: 18,
+        stops: ['Custom Chowk', 'Degree College Stop', 'Brewery Road', 'Jinnah Town'],
+        isActive: true,
+      },
+    ];
+    return this.getStorage<TransportRoute[]>('transport_routes', defaultRoutes);
+  }
+
+  saveTransportRoute(route: TransportRoute): TransportRoute {
+    const routes = this.getTransportRoutes();
+    const idx = routes.findIndex(r => r.id === route.id);
+    if (idx >= 0) {
+      routes[idx] = route;
+    } else {
+      routes.push(route);
+    }
+    this.setStorage('transport_routes', routes);
+    return route;
+  }
+
+  deleteTransportRoute(id: string): void {
+    const routes = this.getTransportRoutes().filter(r => r.id !== id);
+    this.setStorage('transport_routes', routes);
+  }
+
+  getTransportEnrollments(): TransportEnrollment[] {
+    const defaultEnrollments: TransportEnrollment[] = [
+      {
+        id: 'TE-001',
+        studentId: 1,
+        routeId: 'TR-01',
+        stopName: 'Cantt Gate',
+        monthlyFee: 2500,
+        startDate: '2026-03-01',
+        isActive: true,
+      },
+      {
+        id: 'TE-002',
+        studentId: 2,
+        routeId: 'TR-02',
+        stopName: 'Samungli Housing',
+        monthlyFee: 2000,
+        startDate: '2026-03-01',
+        isActive: true,
+      },
+    ];
+    return this.getStorage<TransportEnrollment[]>('transport_enrollments', defaultEnrollments);
+  }
+
+  saveTransportEnrollment(enr: TransportEnrollment): TransportEnrollment {
+    const list = this.getTransportEnrollments();
+    const idx = list.findIndex(e => e.id === enr.id);
+    if (idx >= 0) {
+      list[idx] = enr;
+    } else {
+      list.push(enr);
+    }
+    this.setStorage('transport_enrollments', list);
+    return enr;
+  }
+
+  deleteTransportEnrollment(id: string): void {
+    const list = this.getTransportEnrollments().filter(e => e.id !== id);
+    this.setStorage('transport_enrollments', list);
+  }
+
+  // --- End of Year Academic Session Promotion Wizard ---
+  promoteStudents(
+    promotions: {
+      studentId: number;
+      toClassId: number;
+      status: 'Promoted' | 'Retained' | 'Graduated';
+      remarks?: string;
+    }[]
+  ): AcademicPromotionHistory[] {
+    const historyList = this.getPromotionHistory();
+    const students = this.getStudents();
+    const classes = this.getClasses();
+    const now = new Date().toISOString();
+    const academicYear = this.getSettings().academicYear || '2026-2027';
+
+    promotions.forEach(p => {
+      const student = students.find(s => s.id === p.studentId);
+      if (!student) return;
+
+      const fromClassId = student.classId || 1;
+      const historyItem: AcademicPromotionHistory = {
+        id: `PROM-${Date.now()}-${p.studentId}`,
+        academicYear,
+        studentId: p.studentId,
+        studentName: student.fullName,
+        fromClassId,
+        toClassId: p.toClassId,
+        status: p.status,
+        promotedAt: now,
+        remarks: p.remarks || `Session ${academicYear} Annual Exam Result Rollover`,
+      };
+
+      historyList.unshift(historyItem);
+
+      // Mutate student profile
+      if (p.status === 'Graduated') {
+        student.status = 'Graduated';
+      } else {
+        student.classId = p.toClassId;
+        const targetClass = classes.find(c => c.id === p.toClassId);
+        if (targetClass) {
+          student.className = targetClass.name;
+        }
+      }
+    });
+
+    this.setStorage('students', students);
+    this.setStorage('promotion_history', historyList);
+    return historyList;
+  }
+
+  getPromotionHistory(): AcademicPromotionHistory[] {
+    return this.getStorage<AcademicPromotionHistory[]>('promotion_history', []);
+  }
+
+  // --- Online Server Hosting & Cloud Sync Monitor ---
+  getServerStatus(): ServerStatusInfo {
+    const domain = getTenantDomain();
+    return {
+      serverName: `MBA Cloud Multi-Tenant Node (${domain})`,
+      status: 'Online',
+      latencyMs: 28,
+      lastBackupTime: `${new Date().toISOString().split('T')[0]} (Live Domain Sync)`,
+      activeDatabaseSize: 'Tenant-Isolated IndexedDB + Cloud PostgreSQL',
+      cloudSyncUrl: `https://api.mbasofthub.com/api/school/sync?tenant=${domain}`,
+      pwaOfflineReady: true,
+      sslSecure: true,
+    };
+  }
+
+  async resetToFreshClient(): Promise<void> {
+    const clearedKeys = [
+      'students', 'teachers', 'progress', 'fees', 'transactions', 'attendance',
+      'salaries', 'exams', 'results', 'timetable', 'timetable_periods', 'store_sales',
+      'campus_notices', 'school_notices', 'syllabus_topics', 'homework_diary',
+      'datesheet_items', 'certificates', 'sms_alerts', 'family_groups',
+      'transport_routes', 'transport_enrollments', 'academic_promotions', 'promotion_history',
+    ];
+    clearedKeys.forEach((k) => this.setStorage(k, []));
+    await this.forceCloudSync();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('madrasa_db_ready'));
+    }
+  }
+
+  restoreFullBackup(backupData: any): boolean {
+    if (!backupData || typeof backupData !== 'object') return false;
+    for (const key of IDB_KEYS) {
+      if (backupData[key] !== undefined) {
+        this.setStorage(key, backupData[key]);
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('madrasa_db_ready'));
+    }
+    return true;
+  }
+}
+
+export const dataService = new DataService();

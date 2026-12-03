@@ -1,0 +1,386 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-latin: 'Plus Jakarta Sans', 'Outfit', sans-serif;
+    --font-urdu: 'Noto Nastaliq Urdu', 'Amiri', serif;
+    --font-arabic: 'Amiri', 'Noto Nastaliq Urdu', serif;
+  }
+
+  [dir="rtl"] {
+    font-family: var(--font-urdu);
+  }
+
+  [dir="ltr"] {
+    font-family: var(--font-latin);
+  }
+
+  /* Custom smooth scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(120, 113, 108, 0.25);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(120, 113, 108, 0.45);
+  }
+}
+
+/* Neon & Glassmorphic Luxury Utilities */
+.neon-glow-emerald {
+  box-shadow: 0 0 15px rgba(16, 185, 129, 0.38), 0 0 30px rgba(16, 185, 129, 0.18);
+}
+
+.neon-glow-cyan {
+  box-shadow: 0 0 16px rgba(57, 255, 200, 0.45), 0 0 32px rgba(57, 255, 200, 0.2);
+}
+
+.neon-glow-gold {
+  box-shadow: 0 0 15px rgba(245, 158, 11, 0.35), 0 0 30px rgba(245, 158, 11, 0.18);
+}
+
+.neon-border-emerald {
+  border-color: rgba(52, 211, 153, 0.5);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.2), inset 0 0 8px rgba(16, 185, 129, 0.12);
+}
+
+.glass-surface {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+:where(.dark, .dark *) .glass-surface {
+  background: rgba(8, 24, 21, 0.94);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+@keyframes neonPulse {
+  0%, 100% {
+    opacity: 0.8;
+    filter: drop-shadow(0 0 6px rgba(57, 255, 200, 0.5));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 14px rgba(57, 255, 200, 0.9));
+  }
+}
+
+.animate-neon-pulse {
+  animation: neonPulse 2.5s ease-in-out infinite;
+}
+
+/* Print Specific Rules for High-Res Vouchers, Certificates, DMC, Gate Pass, and Cards */
+@media print {
+  @page {
+    size: auto;
+    margin: 6mm;
+  }
+  html, body {
+    background: white !important;
+    color: black !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-page-a5 {
+    width: 148mm;
+    min-height: 210mm;
+    margin: 0 auto;
+    padding: 6mm;
+    page-break-after: always;
+  }
+  .print-page-a4 {
+    width: 210mm;
+    min-height: 297mm;
+    margin: 0 auto;
+    padding: 8mm;
+    page-break-after: always;
+  }
+  .print-page-a4-landscape {
+    width: 297mm !important;
+    min-height: 210mm !important;
+    margin: 0 auto !important;
+    padding: 8mm !important;
+    page-break-after: always;
+  }
+  .print-landscape-page {
+    page: landscape;
+  }
+  .print-modal-container {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    border: none !important;
+    overflow: visible !important;
+  }
+  .print-sheet-root {
+    box-shadow: none !important;
+    margin: 0 auto !important;
+    page-break-inside: avoid !important;
+  }
+}
+
+/* Calligraphic and Arabic/Urdu Typography Classes */
+.font-nastaliq {
+  font-family: 'Noto Nastaliq Urdu', 'Amiri', serif;
+}
+.font-ruqaa {
+  font-family: 'Aref Ruqaa', 'Aref Ruqaa Ink', 'Amiri', cursive, serif;
+}
+.font-diwani {
+  font-family: 'Amiri', 'Amiri Quran', serif;
+}
+.font-naskh {
+  font-family: 'Scheherazade New', 'Amiri', serif;
+}
+.font-kufi {
+  font-family: 'Reem Kufi', sans-serif;
+}
+.font-imperial {
+  font-family: 'Cinzel', 'Playfair Display', serif;
+}
+.font-modern {
+  font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif;
+}
+
+
+/* Glassmorphism & Neon Card Utilities */
+.glass-card {
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+:where(.dark, .dark *) .glass-card {
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.modern-card {
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modern-card:hover {
+  transform: translateY(-2px);
+}
+
+.neon-glow-purple {
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.4), 0 0 32px rgba(168, 85, 247, 0.18);
+}
+
+.neon-glow-indigo {
+  box-shadow: 0 0 16px rgba(99, 102, 241, 0.4), 0 0 32px rgba(99, 102, 241, 0.18);
+}
+
+/* ==================================================== */
+/* MADRASA & SCHOOL LIGHT MODE SMART ADAPTATION         */
+/* Applied automatically when .dark is NOT present       */
+/* ==================================================== */
+html:not(.dark) {
+  color-scheme: light;
+}
+
+html:not(.dark) body {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+/* Backgrounds in Light Mode (skip explicitly dark showcase/preview cards marked .preserve-dark) */
+html:not(.dark) .min-h-screen.bg-stone-950:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .min-h-screen.bg-slate-950:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .bg-stone-950:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .bg-slate-950:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #f8fafc !important;
+}
+
+html:not(.dark) .bg-stone-900:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .bg-slate-900:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #ffffff !important;
+}
+
+html:not(.dark) .bg-stone-900\/90:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .bg-stone-900\/80:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .bg-slate-900\/90:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .bg-slate-900\/80:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .bg-emerald-950\/30:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .bg-stone-950\/90:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+}
+
+html:not(.dark) .bg-stone-850:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .bg-stone-800:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .bg-slate-800:not(.preserve-dark):not(.preserve-dark *) {
+  background-color: #f1f5f9 !important;
+}
+
+/* Cards & Modals in Light Mode */
+html:not(.dark) .glass-card,
+html:not(.dark) .glass-surface {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+  color: #0f172a !important;
+}
+
+html:not(.dark) .modern-card {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04) !important;
+  color: #0f172a !important;
+}
+
+/* Borders in Light Mode */
+html:not(.dark) .border-stone-800:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .border-slate-800:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .border-stone-900:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .border-slate-900:not(.preserve-dark):not(.preserve-dark *) {
+  border-color: #e2e8f0 !important;
+}
+
+html:not(.dark) .border-stone-700:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .border-slate-700:not(.preserve-dark):not(.preserve-dark *) {
+  border-color: #cbd5e1 !important;
+}
+
+/* Text Hierarchy in Light Mode - Guaranteed AA+ Readability (skips .preserve-dark cards) */
+html:not(.dark) .text-stone-100:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .text-slate-100:not(.preserve-dark):not(.preserve-dark *) {
+  color: #0f172a !important;
+}
+
+html:not(.dark) .text-stone-200:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .text-slate-200:not(.preserve-dark):not(.preserve-dark *) {
+  color: #1e293b !important;
+}
+
+html:not(.dark) .text-stone-300:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .text-slate-300:not(.preserve-dark):not(.preserve-dark *) {
+  color: #334155 !important;
+}
+
+html:not(.dark) .text-stone-400:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .text-slate-400:not(.preserve-dark):not(.preserve-dark *) {
+  color: #475569 !important; /* crisp slate-600 */
+}
+
+html:not(.dark) .text-stone-500:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .text-slate-500:not(.preserve-dark):not(.preserve-dark *) {
+  color: #64748b !important; /* crisp slate-500 */
+}
+
+/* Headings and labels with text-white - convert to deep slate unless in colored button or .preserve-dark card */
+html:not(.dark) h1.text-white:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) h2.text-white:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) h3.text-white:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) h4.text-white:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) h5.text-white:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) h6.text-white:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) p.text-white:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) strong.text-white:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) b.text-white:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) label.text-white:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .text-white:not(.preserve-dark):not(.preserve-dark *):not(button):not(button *):not([class*="bg-emerald-500"]):not([class*="bg-emerald-600"]):not([class*="bg-amber-"]):not([class*="bg-blue-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-cyan-600"]):not([class*="bg-teal-"]):not([class*="bg-red-"]):not([class*="bg-gradient-"]):not([class*="bg-stone-900"]):not([class*="bg-stone-950"]):not([class*="bg-black"]) {
+  color: #0f172a !important;
+}
+
+/* Accent Colors on Light Backgrounds - Replace washed-out neon yellows/greens with crisp deep contrast */
+html:not(.dark) .text-emerald-400:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-emerald-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *),
+html:not(.dark) .text-emerald-300:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-emerald-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *) {
+  color: #047857 !important; /* emerald-700 */
+}
+
+html:not(.dark) .text-amber-400:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-amber-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *),
+html:not(.dark) .text-amber-300:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-amber-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *) {
+  color: #b45309 !important; /* amber-700 */
+}
+
+html:not(.dark) .text-cyan-400:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-cyan-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *),
+html:not(.dark) .text-cyan-300:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-cyan-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *) {
+  color: #0e7490 !important; /* cyan-700 */
+}
+
+html:not(.dark) .text-purple-400:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-purple-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *),
+html:not(.dark) .text-purple-300:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-purple-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *) {
+  color: #7e22ce !important; /* purple-700 */
+}
+
+html:not(.dark) .text-rose-400:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-rose-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *),
+html:not(.dark) .text-rose-300:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-rose-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *) {
+  color: #be123c !important; /* rose-700 */
+}
+
+html:not(.dark) .text-blue-400:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-blue-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *),
+html:not(.dark) .text-blue-300:not(.preserve-dark):not(.preserve-dark *):not(button *):not([class*="bg-blue-"] *):not([class*="bg-stone-900"] *):not([class*="bg-stone-950"] *):not([class*="bg-black"] *) {
+  color: #1d4ed8 !important; /* blue-700 */
+}
+
+/* Tables in Light Mode */
+html:not(.dark) th {
+  color: #334155 !important;
+  font-weight: 700 !important;
+}
+
+html:not(.dark) td {
+  color: #0f172a !important;
+}
+
+html:not(.dark) tr:hover {
+  background-color: #f8fafc !important;
+}
+
+/* Form Controls in Light Mode */
+html:not(.dark) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html:not(.dark) textarea,
+html:not(.dark) select {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+html:not(.dark) input::placeholder,
+html:not(.dark) textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* Hover States in Light Mode */
+html:not(.dark) .hover\:bg-stone-800:hover,
+html:not(.dark) .hover\:bg-slate-800:hover,
+html:not(.dark) .hover\:bg-stone-900:hover {
+  background-color: #f1f5f9 !important;
+}
+
+html:not(.dark) .hover\:bg-stone-700:hover,
+html:not(.dark) .hover\:bg-slate-700:hover {
+  background-color: #e2e8f0 !important;
+}
+
+html:not(.dark) .hover\:text-white:not([class*="hover:bg-"]):hover {
+  color: #0f172a !important;
+}
+
+

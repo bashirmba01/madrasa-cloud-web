@@ -1,0 +1,842 @@
+import React, { useState } from 'react';
+import {
+  GraduationCap,
+  Plus,
+  Phone,
+  Mail,
+  Award,
+  Banknote,
+  X,
+  Edit2,
+  Trash2,
+  ShieldCheck,
+  CreditCard,
+  Lock,
+  QrCode,
+  KeyRound,
+  Check,
+  Copy,
+  BookOpen,
+  UserCheck,
+  TrendingUp,
+  FileText,
+  UserPlus,
+  Eye,
+  DollarSign,
+  Calendar,
+} from 'lucide-react';
+import { Teacher, ClassItem, Student, SyllabusTopic } from '../../types';
+import { dataService } from '../../services/dataService';
+import { formatCurrency } from '../../utils/formatters';
+import { formatSecretForDisplay, getOtpAuthUrl, generateQrDataUrl } from '../../utils/totp';
+import { useLanguage } from '../../context/LanguageContext';
+
+interface TeachersViewProps {
+  teachers: Teacher[];
+  classes: ClassItem[];
+  onAddTeacher: (teacher: Omit<Teacher, 'id'>) => void;
+  onUpdateTeacher: (id: number, teacher: Partial<Teacher>) => void;
+  onDeleteTeacher?: (id: number) => void;
+  onSwitchToTeacherPortal?: (teacherId: number) => void;
+}
+
+export const TeachersView: React.FC<TeachersViewProps> = ({
+  teachers,
+  classes,
+  onAddTeacher,
+  onUpdateTeacher,
+  onDeleteTeacher,
+  onSwitchToTeacherPortal,
+}) => {
+  const { language } = useLanguage();
+  const isEn = language === 'en';
+
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
+
+  // Detail / Activity Modal
+  const [selectedTeacherForDetail, setSelectedTeacherForDetail] = useState<Teacher | null>(null);
+  const [detailTab, setDetailTab] = useState<'students' | 'syllabus' | 'fees' | 'creds'>('students');
+
+  // QR Modal for viewing teacher 2FA setup
+  const [qrTeacherModal, setQrTeacherModal] = useState<Teacher | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [copiedSecret, setCopiedSecret] = useState(false);
+
+  const [formData, setFormData] = useState({
+    employeeNo: `TCH-${String(teachers.length + 1).padStart(3, '0')}`,
+    fullName: '',
+    fullNameUrdu: '',
+    cnic: '',
+    designation: 'Senior Science Teacher',
+    subjectSpecialty: 'General Science & Math',
+    qualification: 'M.Sc. Physics & B.Ed',
+    joiningDate: new Date().toISOString().split('T')[0],
+    monthlySalary: 45000,
+    phone: '',
+    bankAccount: '',
+    status: 'Active' as Teacher['status'],
+    username: '',
+    password: '',
+    assignedClassId: classes[0]?.id || 1,
+    twoFactorEnabled: false,
+    twoFactorSecret: 'JBSWY3DPEHPK3PXP',
+    twoFactorBackupCode: '87654321',
+  });
+
+  const handleOpenAdd = () => {
+    setEditingTeacher(null);
+    const nextNum = teachers.length + 1;
+    setFormData({
+      employeeNo: `TCH-${String(nextNum).padStart(3, '0')}`,
+      fullName: '',
+      fullNameUrdu: '',
+      cnic: '',
+      designation: 'Senior Science Teacher',
+      subjectSpecialty: 'General Science & Math',
+      qualification: 'M.Sc. & B.Ed',
+      joiningDate: new Date().toISOString().split('T')[0],
+      monthlySalary: 45000,
+      phone: '',
+      bankAccount: '',
+      status: 'Active',
+      username: `teacher${nextNum}`,
+      password: 'teacher@123',
+      assignedClassId: classes[0]?.id || 1,
+      twoFactorEnabled: false,
+      twoFactorSecret: 'JBSWY3DPEHPK3PXP',
+      twoFactorBackupCode: '87654321',
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEdit = (teacher: Teacher) => {
+    setEditingTeacher(teacher);
+    const assignedClass = classes.find((c) => c.teacherId === teacher.id);
+    setFormData({
+      employeeNo: teacher.employeeNo,
+      fullName: teacher.fullName || '',
+      fullNameUrdu: teacher.fullNameUrdu || '',
+      cnic: teacher.cnic || '',
+      designation: teacher.designation || 'Teacher',
+      subjectSpecialty: teacher.subjectSpecialty || '',
+      qualification: teacher.qualification || '',
+      joiningDate: teacher.joiningDate,
+      monthlySalary: teacher.monthlySalary,
+      phone: teacher.phone || '',
+      bankAccount: teacher.bankAccount || '',
+      status: teacher.status,
+      username: teacher.username || '',
+      password: teacher.password || '',
+      assignedClassId: assignedClass?.id || classes[0]?.id || 1,
+      twoFactorEnabled: teacher.twoFactorEnabled || false,
+      twoFactorSecret: teacher.twoFactorSecret || 'JBSWY3DPEHPK3PXP',
+      twoFactorBackupCode: teacher.twoFactorBackupCode || '87654321',
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingTeacher) {
+      onUpdateTeacher(editingTeacher.id, {
+        fullName: formData.fullName || formData.fullNameUrdu,
+        fullNameUrdu: formData.fullNameUrdu || formData.fullName,
+        cnic: formData.cnic,
+        designation: formData.designation,
+        subjectSpecialty: formData.subjectSpecialty,
+        qualification: formData.qualification,
+        joiningDate: formData.joiningDate,
+        monthlySalary: formData.monthlySalary,
+        phone: formData.phone,
+        bankAccount: formData.bankAccount,
+        status: formData.status,
+        username: formData.username,
+        password: formData.password,
+        assignedClassId: formData.assignedClassId,
+        twoFactorEnabled: formData.twoFactorEnabled,
+        twoFactorSecret: formData.twoFactorSecret,
+        twoFactorBackupCode: formData.twoFactorBackupCode,
+      });
+    } else {
+      onAddTeacher({
+        userId: 0,
+        employeeNo: formData.employeeNo,
+        fullName: formData.fullName || formData.fullNameUrdu,
+        fullNameUrdu: formData.fullNameUrdu || formData.fullName,
+        cnic: formData.cnic,
+        designation: formData.designation,
+        subjectSpecialty: formData.subjectSpecialty,
+        qualification: formData.qualification,
+        joiningDate: formData.joiningDate,
+        monthlySalary: formData.monthlySalary,
+        phone: formData.phone,
+        bankAccount: formData.bankAccount,
+        status: formData.status,
+        username: formData.username,
+        password: formData.password,
+        assignedClassId: formData.assignedClassId,
+        twoFactorEnabled: formData.twoFactorEnabled,
+        twoFactorSecret: formData.twoFactorSecret,
+        twoFactorBackupCode: formData.twoFactorBackupCode,
+      });
+    }
+    setIsModalOpen(false);
+  };
+
+  // Selected Teacher detail data
+  const detailAnalytics = selectedTeacherForDetail
+    ? dataService.getTeacherAnalytics(selectedTeacherForDetail.id)
+    : null;
+  const detailStudents = selectedTeacherForDetail
+    ? dataService.getTeacherStudents(selectedTeacherForDetail.id)
+    : [];
+  const detailSyllabus = selectedTeacherForDetail
+    ? dataService.getSyllabusTopics(undefined, selectedTeacherForDetail.id)
+    : [];
+  const detailFees = selectedTeacherForDetail
+    ? dataService.getFees().filter((f) => f.collectedByTeacherId === selectedTeacherForDetail.id)
+    : [];
+
+  return (
+    <div className="space-y-6 pb-20 lg:pb-8 font-sans">
+      {/* Header */}
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+            <GraduationCap className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+            {isEn ? 'Teachers & Academic Faculty' : 'اساتذہ و تدریسی عملہ'}
+          </h2>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            {isEn
+              ? `Total Faculty: ${teachers.length} • Click on any teacher branch card to inspect their classroom, students, syllabus & collections`
+              : `کل اساتذہ: ${teachers.length} • کسی بھی استاد پر کلک کر کے ان کے طلباء، نصاب و کارکردگی کا جائزہ لیں`}
+          </p>
+        </div>
+
+        <button
+          onClick={handleOpenAdd}
+          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0A6B63] hover:bg-[#085750] text-white font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
+        >
+          <Plus className="h-4 w-4" />
+          {isEn ? 'Add New Teacher' : 'نیا استاد شامل کریں'}
+        </button>
+      </div>
+
+      {/* Teachers Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {teachers.map((teacher) => {
+          const teacherClasses = classes.filter((c) => c.teacherId === teacher.id);
+          const teacherAnalytics = dataService.getTeacherAnalytics(teacher.id);
+
+          return (
+            <div
+              key={teacher.id}
+              className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200/80 dark:border-stone-800 p-5 shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between group"
+            >
+              <div className="space-y-3">
+                {/* Header Card */}
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#0A6B63] to-teal-500 text-white flex items-center justify-center font-bold text-base shadow-sm shrink-0 border border-emerald-400/30">
+                      {teacher.fullName.charAt(0)}
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-stone-900 dark:text-stone-100 text-sm group-hover:text-emerald-600 transition-colors">
+                        {isEn ? teacher.fullName : (teacher.fullNameUrdu || teacher.fullName)}
+                      </h3>
+                      <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        {teacher.subjectSpecialty || teacher.designation || (isEn ? 'Faculty' : 'استاد')}
+                      </p>
+                      <p className="text-[10px] text-stone-400 font-mono">ID: {teacher.employeeNo}</p>
+                    </div>
+                  </div>
+
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                    {teacher.designation || 'Teacher'}
+                  </span>
+                </div>
+
+                {/* KPI Metrics */}
+                <div className="grid grid-cols-3 gap-2 py-2 border-y border-stone-100 dark:border-stone-800 text-center text-[10px]">
+                  <div className="p-1.5 rounded-xl bg-stone-50 dark:bg-stone-800/60">
+                    <span className="text-stone-400 block font-semibold">{isEn ? 'Students' : 'طلباء'}</span>
+                    <span className="font-bold text-stone-900 dark:text-stone-100 font-mono text-xs">
+                      {teacherAnalytics.studentCount}
+                    </span>
+                  </div>
+                  <div className="p-1.5 rounded-xl bg-stone-50 dark:bg-stone-800/60">
+                    <span className="text-stone-400 block font-semibold">{isEn ? 'Syllabus' : 'نصاب'}</span>
+                    <span className="font-bold text-teal-600 dark:text-teal-400 font-mono text-xs">
+                      {teacherAnalytics.syllabusProgressPct}%
+                    </span>
+                  </div>
+                  <div className="p-1.5 rounded-xl bg-stone-50 dark:bg-stone-800/60">
+                    <span className="text-stone-400 block font-semibold">{isEn ? 'Pending Fee' : 'پینڈنگ فیس'}</span>
+                    <span className="font-bold text-amber-600 font-mono text-xs">
+                      {formatCurrency(teacherAnalytics.pendingAmount)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Details */}
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between text-stone-600 dark:text-stone-300">
+                    <span className="flex items-center gap-1.5 text-stone-500">
+                      <Phone className="h-3.5 w-3.5" />
+                      {isEn ? 'Phone:' : 'فون:'}
+                    </span>
+                    <span className="font-mono text-[11px] font-bold">{teacher.phone || '—'}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-stone-600 dark:text-stone-300">
+                    <span className="flex items-center gap-1.5 text-stone-500">
+                      <Lock className="h-3.5 w-3.5 text-indigo-600" />
+                      {isEn ? 'Portal Login:' : 'لاگ ان پورٹل:'}
+                    </span>
+                    <span className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-0.5 rounded">
+                      {teacher.username || 'teacher'} / {teacher.password || '••••••'}
+                    </span>
+                  </div>
+
+                  {/* Assigned Classes */}
+                  <div className="pt-1">
+                    <span className="text-[10px] font-semibold text-stone-400 block mb-1">
+                      {isEn ? 'Assigned Classes:' : 'اسائن کردہ کلاسز:'}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {teacherClasses.length === 0 ? (
+                        <span className="text-[11px] text-stone-400 italic">
+                          {isEn ? 'No class assigned' : 'کوئی کلاس اسائن نہیں'}
+                        </span>
+                      ) : (
+                        teacherClasses.map((c) => (
+                          <span
+                            key={c.id}
+                            className="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold border border-emerald-200/50 dark:border-emerald-800/40"
+                          >
+                            {isEn ? c.name : (c.nameUrdu || c.name)}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Button to View Activity & Students */}
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTeacherForDetail(teacher);
+                      setDetailTab('students');
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-teal-50 to-emerald-50 hover:from-teal-100 hover:to-emerald-100 dark:from-teal-950/40 dark:to-emerald-950/40 text-teal-800 dark:text-teal-300 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-teal-200/60 dark:border-teal-800/40 shadow-xs active:scale-98"
+                  >
+                    <Award className="h-3.5 w-3.5 text-teal-600" />
+                    <span>{isEn ? 'View Students, Syllabus & Analytics' : 'طلباء، نصاب و کارکردگی دیکھیں'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Footer card */}
+              <div className="pt-3 mt-3 border-t border-stone-100 dark:border-stone-800 flex justify-between items-center text-xs">
+                <span className="text-[10px] text-stone-400 font-mono">
+                  {isEn ? 'Salary:' : 'تنخواہ:'} {formatCurrency(teacher.monthlySalary)}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => handleOpenEdit(teacher)}
+                    title={isEn ? "Edit Details" : "ترمیم کریں"}
+                    className="p-1.5 rounded-lg bg-stone-100 hover:bg-emerald-50 dark:bg-stone-800 dark:hover:bg-emerald-950/50 text-stone-600 hover:text-emerald-600 transition-colors cursor-pointer"
+                  >
+                    <Edit2 className="h-3.5 w-3.5" />
+                  </button>
+                  {onDeleteTeacher && (
+                    <button
+                      onClick={() => {
+                        const confirmMsg = isEn
+                          ? `Are you sure you want to remove ${teacher.fullName}?`
+                          : `کیا آپ واقعی ${teacher.fullNameUrdu || teacher.fullName} کو حذف کرنا چاہتے ہیں؟`;
+                        if (confirm(confirmMsg)) {
+                          onDeleteTeacher(teacher.id);
+                        }
+                      }}
+                      title={isEn ? "Delete" : "حذف کریں"}
+                      className="p-1.5 rounded-lg bg-stone-100 hover:bg-rose-50 dark:bg-stone-800 dark:hover:bg-rose-950/50 text-stone-600 hover:text-rose-600 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                    {teacher.status}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* ===================== TEACHER DETAIL / ACTIVITY MODAL ===================== */}
+      {selectedTeacherForDetail && detailAnalytics && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden border border-stone-200 dark:border-stone-800 flex flex-col animate-in fade-in">
+            {/* Modal Header */}
+            <div className="p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/60 flex items-center justify-between">
+              <div className="flex items-center gap-3.5">
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-[#0A6B63] to-teal-500 text-white flex items-center justify-center font-bold text-xl shadow-md shrink-0">
+                  {selectedTeacherForDetail.fullName.charAt(0)}
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-stone-900 dark:text-stone-100">
+                    {selectedTeacherForDetail.fullNameUrdu || selectedTeacherForDetail.fullName} ({selectedTeacherForDetail.fullName})
+                  </h3>
+                  <p className="text-xs text-stone-500">
+                    {selectedTeacherForDetail.designation} • {selectedTeacherForDetail.subjectSpecialty} • Tel: {selectedTeacherForDetail.phone}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setSelectedTeacherForDetail(null)}
+                className="p-2 rounded-xl text-stone-400 hover:bg-stone-200 dark:hover:bg-stone-700 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Modal KPI Row */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-5 bg-stone-50/50 dark:bg-stone-900/50 border-b border-stone-100 dark:border-stone-800 text-xs">
+              <div className="p-3 rounded-2xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700">
+                <span className="text-stone-400 block text-[10px] uppercase font-bold">
+                  {isEn ? 'Total Students' : 'کل طلباء'}
+                </span>
+                <span className="text-lg font-black text-stone-900 dark:text-stone-100 font-mono">
+                  {detailStudents.length}
+                </span>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700">
+                <span className="text-stone-400 block text-[10px] uppercase font-bold">
+                  {isEn ? 'Syllabus Coverage' : 'نصاب کوریج'}
+                </span>
+                <span className="text-lg font-black text-teal-600 dark:text-teal-400 font-mono">
+                  {detailAnalytics.syllabusProgressPct}%
+                </span>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700">
+                <span className="text-stone-400 block text-[10px] uppercase font-bold">
+                  {isEn ? 'Pending Fee Handover' : 'کیش پینڈنگ حوالگی'}
+                </span>
+                <span className="text-lg font-black text-amber-600 font-mono">
+                  {formatCurrency(detailAnalytics.pendingAmount)}
+                </span>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700">
+                <span className="text-stone-400 block text-[10px] uppercase font-bold">
+                  {isEn ? 'Weekly Periods' : 'ہفتہ وار پیریڈز'}
+                </span>
+                <span className="text-lg font-black text-indigo-600 dark:text-indigo-400 font-mono">
+                  {dataService.getTimetablePeriods(undefined, selectedTeacherForDetail.id).length}
+                </span>
+              </div>
+            </div>
+
+            {/* Modal Tabs */}
+            <div className="flex gap-2 px-6 pt-3 border-b border-stone-100 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => setDetailTab('students')}
+                className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
+                  detailTab === 'students'
+                    ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                    : 'border-transparent text-stone-500 hover:text-stone-900'
+                }`}
+              >
+                {isEn ? `Enrolled Students (${detailStudents.length})` : `زیرِ نگرانی طلباء (${detailStudents.length})`}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDetailTab('syllabus')}
+                className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
+                  detailTab === 'syllabus'
+                    ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                    : 'border-transparent text-stone-500 hover:text-stone-900'
+                }`}
+              >
+                {isEn ? `Syllabus Topics (${detailSyllabus.length})` : `نصاب و مضامین (${detailSyllabus.length})`}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDetailTab('fees')}
+                className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
+                  detailTab === 'fees'
+                    ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                    : 'border-transparent text-stone-500 hover:text-stone-900'
+                }`}
+              >
+                {isEn ? `Fee Collections (${detailFees.length})` : `فیس وصولی ریکارڈ (${detailFees.length})`}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDetailTab('creds')}
+                className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
+                  detailTab === 'creds'
+                    ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
+                    : 'border-transparent text-stone-500 hover:text-stone-900'
+                }`}
+              >
+                {isEn ? 'Portal Credentials' : 'لاگ ان و پورٹل معلومات'}
+              </button>
+            </div>
+
+            {/* Modal Body Content */}
+            <div className="p-6 overflow-y-auto max-h-[480px] custom-scrollbar space-y-4">
+              {detailTab === 'students' && (
+                <div className="space-y-3">
+                  {detailStudents.length === 0 ? (
+                    <div className="text-center py-10 text-stone-400 text-xs italic">
+                      {isEn ? 'No students enrolled in this teacher’s class yet.' : 'اس استاد کی کلاس میں کوئی طالب علم درج نہیں ہے۔'}
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead>
+                          <tr className="bg-stone-50 dark:bg-stone-800 text-stone-500 uppercase text-[10px] font-bold">
+                            <th className="p-2.5">{isEn ? 'Roll No' : 'رول نمبر'}</th>
+                            <th className="p-2.5">{isEn ? 'Student Name' : 'طالب علم کا نام'}</th>
+                            <th className="p-2.5">{isEn ? 'Father Name' : 'والد کا نام'}</th>
+                            <th className="p-2.5">{isEn ? 'Contact' : 'رابطہ'}</th>
+                            <th className="p-2.5">{isEn ? 'Monthly Fee' : 'ماہانہ فیس'}</th>
+                            <th className="p-2.5 text-center">{isEn ? 'Status' : 'حیثیت'}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                          {detailStudents.map((s) => (
+                            <tr key={s.id} className="hover:bg-stone-50 dark:hover:bg-stone-800/40">
+                              <td className="p-2.5 font-mono font-bold text-emerald-700">{s.admissionNo}</td>
+                              <td className="p-2.5 font-bold text-stone-900 dark:text-stone-100">
+                                {isEn ? s.fullName : (s.fullNameUrdu || s.fullName)}
+                              </td>
+                              <td className="p-2.5 text-stone-600">{s.fatherName}</td>
+                              <td className="p-2.5 font-mono text-stone-500">{s.phone || s.guardianPhone || '—'}</td>
+                              <td className="p-2.5 font-mono font-bold">{formatCurrency(s.monthlyFee)}</td>
+                              <td className="p-2.5 text-center">
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700">
+                                  {s.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {detailTab === 'syllabus' && (
+                <div className="space-y-3">
+                  {detailSyllabus.length === 0 ? (
+                    <div className="text-center py-10 text-stone-400 text-xs italic">
+                      {isEn ? 'No syllabus topics recorded yet.' : 'کوئی نصابی موضوعات درج نہیں ہیں۔'}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {detailSyllabus.map((topic) => {
+                        const total = topic.totalLectures || 10;
+                        const comp = topic.completedLectures || 0;
+                        const pct = Math.round((comp / total) * 100);
+
+                        return (
+                          <div
+                            key={topic.id}
+                            className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 space-y-2 text-xs"
+                          >
+                            <div className="flex justify-between items-start">
+                              <span className="font-bold text-stone-900 dark:text-stone-100">{topic.title}</span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800">
+                                {topic.status}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-stone-500">
+                              {topic.subject} • {topic.chapterNo}
+                            </div>
+                            <div className="space-y-1">
+                              <div className="flex justify-between text-[10px] text-stone-400 font-mono">
+                                <span>Lectures: {comp}/{total}</span>
+                                <span>{pct}%</span>
+                              </div>
+                              <div className="w-full bg-stone-200 dark:bg-stone-700 h-1.5 rounded-full overflow-hidden">
+                                <div className="bg-teal-500 h-full rounded-full" style={{ width: `${pct}%` }} />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {detailTab === 'fees' && (
+                <div className="space-y-3">
+                  <div className="flex justify-between items-center p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 text-xs">
+                    <span className="font-bold text-amber-900 dark:text-amber-200">
+                      {isEn ? 'Total Cash Collected (Pending Admin Deposit):' : 'کل وصول شدہ کیش (پینڈنگ برائے ایڈمن ڈپازٹ):'}
+                    </span>
+                    <span className="font-mono font-bold text-base text-amber-950 dark:text-amber-100">
+                      {formatCurrency(detailAnalytics.pendingAmount)}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    {detailFees.map((f) => (
+                      <div
+                        key={f.id}
+                        className="p-3 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 flex justify-between items-center text-xs"
+                      >
+                        <div>
+                          <span className="font-bold text-stone-900 dark:text-stone-100">{f.studentName}</span>
+                          <span className="text-[10px] text-stone-400 font-mono block">
+                            Receipt: {f.receiptNo} • Date: {f.paymentDate}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono font-bold">{formatCurrency(f.amountPaid)}</span>
+                          {f.handoverStatus === 'pending_with_teacher' ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900">
+                              ⏳ With Teacher
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-900">
+                              ✓ Deposited
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {detailTab === 'creds' && (
+                <div className="p-5 rounded-2xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 space-y-3 text-xs">
+                  <h4 className="font-bold text-stone-900 dark:text-stone-100 text-sm">
+                    {isEn ? 'Teacher Portal Login Credentials' : 'پورٹل لاگ ان معلومات (Portal Credentials)'}
+                  </h4>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <span className="text-stone-400 block text-[11px]">{isEn ? 'Username:' : 'یوزر نیم (Username):'}</span>
+                      <span className="font-mono font-bold text-sm text-indigo-700 dark:text-indigo-300">
+                        {selectedTeacherForDetail.username || 'teacher'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-stone-400 block text-[11px]">{isEn ? 'Password:' : 'پاس ورڈ (Password):'}</span>
+                      <span className="font-mono font-bold text-sm text-stone-800 dark:text-stone-200">
+                        {selectedTeacherForDetail.password || '••••••'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 bg-stone-50 dark:bg-stone-800/60 border-t border-stone-100 dark:border-stone-800 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSelectedTeacherForDetail(null)}
+                className="px-5 py-2 rounded-xl bg-stone-200 hover:bg-stone-300 dark:bg-stone-700 text-stone-800 dark:text-stone-200 font-bold text-xs cursor-pointer"
+              >
+                {isEn ? 'Close' : 'بند کریں (Close)'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== ADD / EDIT TEACHER MODAL ===================== */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-stone-200 dark:border-stone-800">
+            <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
+              <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                {editingTeacher ? (isEn ? 'Edit Teacher Details' : 'استاد کے کوائف میں ترمیم') : (isEn ? 'Add New Teacher' : 'نئے استاد کا اندراج')}
+              </h3>
+              <button
+                onClick={() => setIsModalOpen(false)}
+                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-200 dark:hover:bg-stone-700 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Name (English) *' : 'نام (English) *'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.fullName}
+                    onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                    placeholder="e.g. Sir Tariq Jameel"
+                    className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Name (Urdu)' : 'نام (اردو)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.fullNameUrdu}
+                    onChange={(e) => setFormData({ ...formData, fullNameUrdu: e.target.value })}
+                    placeholder="مثلاً: سر طارق جمیل"
+                    className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Designation' : 'عہدہ (Designation)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.designation}
+                    onChange={(e) => setFormData({ ...formData, designation: e.target.value })}
+                    placeholder="e.g. Senior Science Teacher"
+                    className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Subject Specialty' : 'مضامین / مہارت (Subject Specialty)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.subjectSpecialty}
+                    onChange={(e) => setFormData({ ...formData, subjectSpecialty: e.target.value })}
+                    placeholder="e.g. General Science, Math"
+                    className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Monthly Salary (PKR) *' : 'ماہانہ تنخواہ (PKR) *'}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    value={formData.monthlySalary}
+                    onChange={(e) => setFormData({ ...formData, monthlySalary: Number(e.target.value) })}
+                    className="w-full font-bold font-mono bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Phone Number *' : 'فون نمبر (Contact) *'}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    placeholder="0333-1234567"
+                    className="w-full font-mono bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              {/* Assigned Class Selection */}
+              <div>
+                <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  {isEn ? 'Assigned Class' : 'اسائن کردہ درجہ / کلاس (Assigned Class)'}
+                </label>
+                <select
+                  value={formData.assignedClassId || ''}
+                  onChange={(e) => setFormData({ ...formData, assignedClassId: Number(e.target.value) })}
+                  className="w-full font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                >
+                  <option value="">{isEn ? '-- Select Class --' : '-- کلاس منتخب کریں --'}</option>
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {isEn ? c.name : (c.nameUrdu || c.name)} ({c.department || 'Primary/Secondary'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Login Credentials Box */}
+              <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/60 space-y-2.5">
+                <span className="text-[11px] font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5 text-indigo-600" />
+                  {isEn ? 'Teacher Portal Login Credentials' : 'ٹیچر پورٹل لاگ ان اکاؤنٹ (Portal Login Credentials)'}
+                </span>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-stone-600 dark:text-stone-400 mb-1">
+                      {isEn ? 'Username *' : 'یوزر نیم (Username) *'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={formData.username}
+                      onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                      placeholder="e.g. tariq"
+                      className="w-full font-mono bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-stone-600 dark:text-stone-400 mb-1">
+                      {isEn ? 'Password *' : 'پاس ورڈ (Password) *'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={formData.password}
+                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                      placeholder="e.g. teacher@123"
+                      className="w-full font-mono bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-stone-100 dark:border-stone-800">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 font-bold cursor-pointer"
+                >
+                  {isEn ? 'Cancel' : 'منسوخ کریں'}
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-[#0A6B63] hover:bg-[#085750] text-white font-bold cursor-pointer shadow-md"
+                >
+                  {isEn ? 'Save Teacher' : 'محفوظ کریں'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

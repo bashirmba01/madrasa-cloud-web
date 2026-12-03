@@ -1,0 +1,810 @@
+import React, { useState, useMemo } from 'react';
+import { useLanguage } from '../../context/LanguageContext';
+import { dataService } from '../../services/dataService';
+import { Student, StudentFee, AttendanceRecord, Result, StudentProgress, ChallanConfig, Exam, SchoolNotice, TimetablePeriod, HomeworkDiaryEntry, ExamDatesheetItem } from '../../types';
+import { DmcCertificateModal } from '../print/DmcCertificateModal';
+import { formatCurrency } from '../../utils/formatters';
+import { 
+  GraduationCap, Calendar, CreditCard, Award, BookOpen, 
+  Printer, CheckCircle2, Clock, Download, FileText, 
+  Sparkles, AlertCircle, Building2, User, Phone, Check, X,
+  Bell, CheckSquare, CalendarDays, ShieldCheck, QrCode, MapPin
+} from 'lucide-react';
+
+const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+export const StudentParentPortalView: React.FC = () => {
+  const { language, t } = useLanguage();
+  const isEn = language === 'en';
+  const settings = dataService.getSettings();
+  const students = dataService.getStudents();
+  const classes = dataService.getClasses();
+  const challanConfig = dataService.getChallanConfig();
+  const currentUser = dataService.getCurrentUser();
+  const isStudentRole = currentUser?.role === 'student';
+
+  // Active selected student: lock to logged-in student if student role
+  const [activeStudentId, setActiveStudentId] = useState<number>(() => {
+    if (isStudentRole && currentUser?.studentId) {
+      return currentUser.studentId;
+    }
+    return students[0]?.id || 1;
+  });
+
+  const activeStudent = useMemo(() => {
+    return students.find(s => s.id === activeStudentId) || students[0];
+  }, [students, activeStudentId]);
+
+  const studentClass = useMemo(() => {
+    return classes.find(c => c.id === activeStudent?.classId);
+  }, [classes, activeStudent]);
+
+  // Tabs: default is 'timetable' as requested by user
+  const [activePortalTab, setActivePortalTab] = useState<'timetable' | 'diary' | 'datesheet' | 'overview' | 'exams' | 'dmc' | 'fees' | 'notices'>('timetable');
+
+  // Student Attendance
+  const studentAttendance = useMemo(() => {
+    return dataService.getAttendance().filter(a => a.studentId === activeStudent?.id);
+  }, [activeStudent]);
+
+  const attendanceStats = useMemo(() => {
+    const total = studentAttendance.length || 1;
+    const present = studentAttendance.filter(a => a.status === 'Present').length;
+    const absent = studentAttendance.filter(a => a.status === 'Absent').length;
+    const leave = studentAttendance.filter(a => a.status === 'Leave').length;
+    const late = studentAttendance.filter(a => a.status === 'Late').length;
+    const pct = Math.round((present / total) * 100);
+    return { total, present, absent, leave, late, pct };
+  }, [studentAttendance]);
+
+  // Student Fees
+  const studentFees = useMemo(() => {
+    return dataService.getFees().filter(f => f.studentId === activeStudent?.id);
+  }, [activeStudent]);
+
+  // Student Exam Results & Scheduled Exams
+  const studentResults = useMemo(() => {
+    return dataService.getResults().filter(r => r.studentId === activeStudent?.id);
+  }, [activeStudent]);
+
+  const scheduledExams = useMemo(() => {
+    return dataService.getExams().filter(e => !e.classId || e.classId === activeStudent?.classId);
+  }, [activeStudent]);
+
+  // School Notices
+  const schoolNotices = useMemo(() => {
+    return dataService.getSchoolNotices();
+  }, []);
+
+  // Class Timetable
+  const timetablePeriods = useMemo(() => {
+    return dataService.getTimetablePeriods().filter(p => !p.classId || p.classId === activeStudent?.classId);
+  }, [activeStudent]);
+
+  // Homework Diary
+  const homeworkList = useMemo(() => {
+    return dataService.getHomeworkDiary().filter(h => !h.classId || h.classId === activeStudent?.classId);
+  }, [activeStudent]);
+
+  // Exam Datesheet
+  const datesheetList = useMemo(() => {
+    return dataService.getDatesheetItems(undefined, activeStudent?.classId);
+  }, [activeStudent]);
+
+  // Modals
+  const [activeChallan, setActiveChallan] = useState<StudentFee | null>(null);
+  const [isDmcModalOpen, setIsDmcModalOpen] = useState(false);
+
+  return (
+    <div className="space-y-6 w-full max-w-[1920px] mx-auto font-sans pb-16">
+      {/* Student Top Profile Header */}
+      <div className="bg-gradient-to-r from-teal-900/60 via-slate-900/70 to-emerald-950/60 rounded-3xl p-5 sm:p-6 border border-teal-500/30 shadow-xl relative overflow-hidden backdrop-blur-md">
+        {/* Glow ambient aura */}
+        <div className="absolute top-0 right-0 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-cyan-600 via-teal-600 to-emerald-600 text-white flex items-center justify-center font-black text-2xl shadow-lg shadow-teal-500/25 shrink-0 border-2 border-emerald-400/40">
+              {activeStudent?.fullName.charAt(0) || 'S'}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl sm:text-2xl font-black text-white drop-shadow-sm">
+                  {isEn ? activeStudent?.fullName : (activeStudent?.fullNameUrdu || activeStudent?.fullName)}
+                </h2>
+                <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30">
+                  {isEn ? 'Roll / Admission #' : 'رول نمبر #'} {activeStudent?.admissionNo}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-bold border border-emerald-500/30">
+                  {studentClass?.name || 'Class 1'}
+                </span>
+              </div>
+              <p className="text-xs text-teal-200/90 mt-1">
+                {isEn ? "Father's Name" : 'ولدیت'}: <strong className="text-white">{activeStudent?.fatherName}</strong> • {isEn ? 'Phone' : 'فون'}: <span className="font-mono">{activeStudent?.guardianPhone || activeStudent?.phone || '—'}</span>
+              </p>
+            </div>
+          </div>
+
+          {/* Controls: Print DMC button & Student switcher (if Admin) */}
+          <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+            <button
+              type="button"
+              onClick={() => setIsDmcModalOpen(true)}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Award className="h-4 w-4" />
+              <span>{isEn ? 'View Official DMC (Transcript)' : 'سرکاری رزلٹ کارڈ (DMC) دیکھیں'}</span>
+            </button>
+
+            {!isStudentRole && (
+              <div className="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-xl border border-stone-700 text-xs">
+                <span className="text-stone-400 text-[11px]">{isEn ? 'Switch Student:' : 'طالب علم منتخب کریں:'}</span>
+                <select
+                  value={activeStudentId}
+                  onChange={e => setActiveStudentId(Number(e.target.value))}
+                  className="bg-stone-800 text-white text-xs font-bold focus:outline-none rounded-lg px-2 py-1 cursor-pointer"
+                >
+                  {students.map(s => (
+                    <option key={s.id} value={s.id}>{s.admissionNo}: {s.fullName}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Quick KPI Meters */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 mt-4 border-t border-teal-500/20 text-xs text-white relative z-10">
+          <div className="p-3 rounded-2xl bg-black/30 border border-teal-500/20 space-y-1">
+            <div className="flex justify-between items-center text-[10px] uppercase font-bold text-teal-300">
+              <span>{isEn ? 'Attendance Rate' : 'حاضری کا تناسب'}</span>
+              <span className="font-mono text-emerald-400">{attendanceStats.pct}%</span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-stone-700 overflow-hidden">
+              <div 
+                className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 rounded-full"
+                style={{ width: `${attendanceStats.pct}%` }}
+              />
+            </div>
+            <span className="text-[10px] text-stone-300 font-mono block">
+              {attendanceStats.present} {isEn ? 'Present' : 'حاضر'} / {attendanceStats.absent} {isEn ? 'Absent' : 'غیر حاضر'}
+            </span>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-black/30 border border-teal-500/20">
+            <span className="text-teal-300 block text-[10px] uppercase font-bold">{isEn ? 'Monthly Tuition Fee' : 'ماہانہ ٹیوشن فیس'}</span>
+            <span className="text-base font-black text-white font-mono">
+              {settings.currency} {activeStudent?.monthlyFee.toLocaleString()}
+            </span>
+            {activeStudent?.feeConcessionPct > 0 && (
+              <span className="text-[10px] text-emerald-400 font-bold block">
+                {activeStudent.feeConcessionPct}% {isEn ? 'Concession' : 'رعایت'}
+              </span>
+            )}
+          </div>
+
+          <div className="p-3 rounded-2xl bg-black/30 border border-teal-500/20">
+            <span className="text-teal-300 block text-[10px] uppercase font-bold">{isEn ? 'Academic Exams' : 'امتحانی نمبرات'}</span>
+            <span className="text-base font-black text-cyan-300 font-mono">
+              {studentResults.length} {isEn ? 'Recorded' : 'درج شدہ'}
+            </span>
+            <span className="text-[10px] text-stone-300 block">{isEn ? 'DMC Transcript Ready' : 'ڈی ایم سی تیار ہے'}</span>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-black/30 border border-teal-500/20">
+            <span className="text-teal-300 block text-[10px] uppercase font-bold">{isEn ? 'Active Status' : 'حیثیت'}</span>
+            <span className="text-xs font-black text-emerald-400 font-mono flex items-center gap-1 mt-1">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {activeStudent?.status || 'Regular Active'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Navigation Pills Bar */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {[
+          { id: 'timetable', label: isEn ? '⏰ Class Timetable' : '⏰ کلاس ٹائم ٹیبل', icon: Clock },
+          { id: 'diary', label: isEn ? '📖 Homework Diary' : '📖 ہوم ورک ڈائری', icon: BookOpen },
+          { id: 'datesheet', label: isEn ? '📅 Exam Datesheet' : '📅 امتحانی ڈیٹ شیٹ', icon: CalendarDays },
+          { id: 'overview', label: isEn ? '📊 Attendance & Summary' : '📊 حاضری و جائزہ', icon: CheckSquare },
+          { id: 'exams', label: isEn ? '📝 Upcoming Tests' : '📝 امتحانی ٹیسٹ', icon: FileText },
+          { id: 'dmc', label: isEn ? '🏆 Official DMC Result' : '🏆 آفیشل ڈی ایم سی رزلٹ', icon: Award },
+          { id: 'fees', label: isEn ? '💳 Fee Challans & Receipts' : '💳 فیس چالان و رسیدیں', icon: CreditCard },
+          { id: 'notices', label: isEn ? '📢 Notices & Activities' : '📢 نوٹس بورڈ و سرگرمیاں', icon: Bell },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActivePortalTab(tab.id as any)}
+            className={`px-4 py-2.5 rounded-2xl text-xs font-bold shrink-0 transition-all cursor-pointer flex items-center gap-2 ${
+              activePortalTab === tab.id
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border border-stone-200 dark:border-stone-800 hover:bg-stone-100'
+            }`}
+          >
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* TAB: HOMEWORK DIARY */}
+      {activePortalTab === 'diary' && (
+        <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
+            <div>
+              <h3 className="font-bold text-stone-900 dark:text-stone-100 text-base flex items-center gap-2">
+                <BookOpen className="h-5 w-5 text-teal-600" />
+                <span>{isEn ? 'Daily Homework & Study Diary' : 'روزانہ ہوم ورک و تعلیمی ڈائری'}</span>
+              </h3>
+              <p className="text-xs text-stone-500">
+                {isEn ? 'Subject assignments, chapters, and submission due dates assigned by class faculty' : 'اساتذہ کی طرف سے تفویض کردہ روزانہ کا تعلیمی کام اور جمع کرانے کی تاریخ'}
+              </p>
+            </div>
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 font-mono">
+              {homeworkList.length} Tasks
+            </span>
+          </div>
+
+          {homeworkList.length === 0 ? (
+            <p className="text-center py-8 text-stone-400 text-xs italic">
+              {isEn ? 'No pending homework diary entries for your class today.' : 'آج کے لیے کوئی ہوم ورک ڈائری موجود نہیں ہے۔'}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {homeworkList.map((hw) => (
+                <div
+                  key={hw.id}
+                  className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 flex flex-col justify-between space-y-3"
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300">
+                        {hw.subjectName}
+                      </span>
+                      <span className="text-[10px] text-rose-500 font-bold font-mono">
+                        Due: {hw.submissionDate}
+                      </span>
+                    </div>
+                    <h4 className="font-bold text-stone-900 dark:text-stone-100 text-sm mt-2">
+                      {hw.chapterTopic}
+                    </h4>
+                    <p className="text-xs text-stone-600 dark:text-stone-300 mt-1 bg-white dark:bg-stone-900 p-3 rounded-xl border border-stone-200 dark:border-stone-800">
+                      {hw.homeworkText}
+                    </p>
+                    {hw.homeworkTextUrdu && (
+                      <p className="text-xs text-stone-400 mt-1 font-urdu text-right" dir="rtl">
+                        {hw.homeworkTextUrdu}
+                      </p>
+                    )}
+                  </div>
+                  <div className="pt-2 border-t border-stone-200 dark:border-stone-700 flex items-center justify-between text-[10px] text-stone-400">
+                    <span>Teacher: {hw.teacherName}</span>
+                    <span>Assigned: {hw.dateAssigned}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: EXAM DATESHEET */}
+      {activePortalTab === 'datesheet' && (
+        <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-100 dark:border-stone-800">
+            <div>
+              <h3 className="font-bold text-stone-900 dark:text-stone-100 text-base flex items-center gap-2">
+                <CalendarDays className="h-5 w-5 text-indigo-600" />
+                <span>{isEn ? 'Official Class Examination Datesheet' : 'سرکاری امتحانی ڈیٹ شیٹ'}</span>
+              </h3>
+              <p className="text-xs text-stone-500">
+                {isEn ? 'Upcoming examination dates, start/end timings, exam halls, and invigilator details' : 'آئندہ امتحانات، اوقات، امتحانی ہال و نگران اساتذہ کا شیڈول'}
+              </p>
+            </div>
+            <button
+              onClick={() => window.print()}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md cursor-pointer self-start sm:self-auto"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Print Datesheet' : 'ڈیٹ شیٹ پرنٹ کریں'}</span>
+            </button>
+          </div>
+
+          {datesheetList.length === 0 ? (
+            <p className="text-center py-8 text-stone-400 text-xs italic">
+              {isEn ? 'No datesheet items published for your class yet.' : 'اس کلاس کے لیے ڈیٹ شیٹ ابھی جاری نہیں کی گئی۔'}
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-stone-100 dark:bg-stone-800/80 font-bold text-stone-700 dark:text-stone-300 uppercase">
+                  <tr>
+                    <th className="py-2.5 px-3">Date & Day</th>
+                    <th className="py-2.5 px-3">Subject</th>
+                    <th className="py-2.5 px-3">Timing</th>
+                    <th className="py-2.5 px-3">Exam Hall</th>
+                    <th className="py-2.5 px-3">Invigilator</th>
+                    <th className="py-2.5 px-3">Syllabus Scope</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                  {datesheetList.map((item) => (
+                    <tr key={item.id} className="hover:bg-stone-50 dark:hover:bg-stone-800/50">
+                      <td className="py-3 px-3 font-bold text-stone-900 dark:text-stone-100">
+                        {item.examDate}
+                        <span className="block text-[10px] text-stone-400 font-normal">{item.dayOfWeek}</span>
+                      </td>
+                      <td className="py-3 px-3 font-bold text-indigo-600 dark:text-indigo-400">{item.subjectName}</td>
+                      <td className="py-3 px-3 font-mono">{item.startTime} - {item.endTime}</td>
+                      <td className="py-3 px-3">{item.roomNo}</td>
+                      <td className="py-3 px-3 text-stone-500">{item.invigilatorName}</td>
+                      <td className="py-3 px-3 text-stone-600 dark:text-stone-300 max-w-xs">{item.syllabusCoverage}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 1: OVERVIEW & ATTENDANCE */}
+      {activePortalTab === 'overview' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Detailed Attendance Record */}
+          <div className="bg-white dark:bg-stone-900 rounded-3xl p-5 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
+              <h3 className="font-bold text-stone-900 dark:text-stone-100 text-sm flex items-center gap-2">
+                <CheckSquare className="h-4 w-4 text-emerald-600" />
+                <span>{isEn ? 'Monthly Attendance History' : 'ماہانہ حاضری ریکارڈ'}</span>
+              </h3>
+              <span className="text-xs font-mono font-bold text-emerald-600">
+                {attendanceStats.pct}% {isEn ? 'Overall Rate' : 'مجموعی حاضری'}
+              </span>
+            </div>
+
+            {studentAttendance.length === 0 ? (
+              <p className="text-center py-8 text-stone-400 text-xs italic">
+                {isEn ? 'No daily attendance marked for this student yet.' : 'اس طالب علم کی حاضری ابھی ریکارڈ پر موجود نہیں ہے۔'}
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                {studentAttendance.map((rec) => (
+                  <div
+                    key={rec.id}
+                    className="p-3 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700/60 flex items-center justify-between text-xs"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className={`w-2.5 h-2.5 rounded-full ${
+                        rec.status === 'Present' ? 'bg-emerald-500' : rec.status === 'Absent' ? 'bg-rose-500' : 'bg-amber-500'
+                      }`} />
+                      <span className="font-mono font-bold text-stone-800 dark:text-stone-200">{rec.date}</span>
+                    </div>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      rec.status === 'Present'
+                        ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300'
+                        : rec.status === 'Absent'
+                        ? 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-300'
+                        : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300'
+                    }`}>
+                      {rec.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Quick Notice Board Snapshot */}
+          <div className="bg-white dark:bg-stone-900 rounded-3xl p-5 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
+              <h3 className="font-bold text-stone-900 dark:text-stone-100 text-sm flex items-center gap-2">
+                <Bell className="h-4 w-4 text-amber-500" />
+                <span>{isEn ? 'Latest School Announcements' : 'تازہ ترین اسکول نوٹسز'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActivePortalTab('notices')}
+                className="text-xs text-emerald-600 hover:underline font-bold"
+              >
+                {isEn ? 'View All' : 'سب دیکھیں'}
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {schoolNotices.slice(0, 3).map((notice) => (
+                <div
+                  key={notice.id}
+                  className="p-3.5 rounded-2xl bg-amber-50/50 dark:bg-stone-800/60 border border-amber-200/60 dark:border-stone-700 space-y-1 text-xs"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-stone-900 dark:text-stone-100">
+                      {isEn ? notice.title : (notice.titleUrdu || notice.title)}
+                    </span>
+                    <span className="text-[10px] font-mono text-stone-400">{notice.date}</span>
+                  </div>
+                  <p className="text-[11px] text-stone-600 dark:text-stone-400 line-clamp-2">
+                    {isEn ? notice.content : (notice.contentUrdu || notice.content)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: UPCOMING EXAMS & DATESHEET */}
+      {activePortalTab === 'exams' && (
+        <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
+            <div>
+              <h3 className="font-bold text-stone-900 dark:text-stone-100 text-base flex items-center gap-2">
+                <CalendarDays className="h-5 w-5 text-indigo-600" />
+                <span>{isEn ? 'Examination Datesheet & Schedule' : 'امتحانی ڈیٹ شیٹ و شیڈول'}</span>
+              </h3>
+              <p className="text-xs text-stone-500">{isEn ? 'Upcoming mid-term, final and monthly test schedule for your class' : 'آپ کی کلاس کے ششماہی، سالانہ اور ماہانہ ٹیسٹ کی تفصیلات'}</p>
+            </div>
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-mono">
+              {scheduledExams.length} Exams
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {scheduledExams.map((exam) => (
+              <div
+                key={exam.id}
+                className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 space-y-3"
+              >
+                <div className="flex justify-between items-start">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-900 dark:text-indigo-300">
+                      {exam.examType}
+                    </span>
+                    <h4 className="font-bold text-stone-900 dark:text-stone-100 text-sm mt-1">
+                      {isEn ? exam.name : (exam.nameUrdu || exam.name)}
+                    </h4>
+                  </div>
+                  <span className="text-xs font-mono font-bold text-stone-500 bg-white dark:bg-stone-900 px-2 py-1 rounded-lg border border-stone-200 dark:border-stone-700">
+                    {exam.examDate || 'Scheduled'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center text-xs font-mono">
+                  <div className="p-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700">
+                    <span className="text-[10px] text-stone-400 block">{isEn ? 'Theory' : 'تحریری'}</span>
+                    <span className="font-bold text-stone-800 dark:text-stone-200">{exam.writtenMax}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700">
+                    <span className="text-[10px] text-stone-400 block">{isEn ? 'Oral' : 'زبانی'}</span>
+                    <span className="font-bold text-stone-800 dark:text-stone-200">{exam.oralMax}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    <span className="text-[10px] block font-bold">{isEn ? 'Total' : 'کل نمبر'}</span>
+                    <span className="font-black text-sm">{exam.totalMax}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: OFFICIAL DMC RESULT CARD */}
+      {activePortalTab === 'dmc' && (
+        <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-100 dark:border-stone-800">
+            <div>
+              <h3 className="font-black text-stone-900 dark:text-stone-100 text-lg flex items-center gap-2">
+                <Award className="h-6 w-6 text-amber-500" />
+                <span>{isEn ? 'Official Detailed Marks Certificate (DMC)' : 'تفصیلی تعلیمی رزلٹ کارڈ (DMC)'}</span>
+              </h3>
+              <p className="text-xs text-stone-500">{isEn ? 'Verified computerized academic transcript with grading, position and QR code' : 'تصدیق شدہ کمپیوٹرائزڈ ٹرانسکرپٹ مع گریڈنگ، پوزیشن اور کیو آر کوڈ'}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsDmcModalOpen(true)}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+            >
+              <Printer className="h-4 w-4" />
+              <span>{isEn ? 'Print Official Transcript (A4)' : 'آفیشل ڈی ایم سی پرنٹ کریں'}</span>
+            </button>
+          </div>
+
+          {/* Inline Preview Summary of Marks */}
+          <div className="p-4 rounded-2xl bg-amber-50/50 dark:bg-stone-800/50 border border-amber-200 dark:border-stone-700 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-sm text-stone-900 dark:text-stone-100">{studentClass?.name || 'Class 10'} • Annual Examination</span>
+              <span className="px-3 py-1 rounded-full text-xs font-black bg-amber-500 text-white font-mono">
+                {settings.dmcTheme?.replace('_', ' ').toUpperCase() || 'GOLD LUXURY'}
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-start border-collapse border border-stone-200">
+                <thead>
+                  <tr className="bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 font-bold">
+                    <th className="p-2 border">{isEn ? 'Subject' : 'مضمون'}</th>
+                    <th className="p-2 text-center border">{isEn ? 'Theory' : 'تحریری'}</th>
+                    <th className="p-2 text-center border">{isEn ? 'Oral' : 'زبانی'}</th>
+                    <th className="p-2 text-center border">{isEn ? 'Total' : 'کل'}</th>
+                    <th className="p-2 text-center border">{isEn ? 'Obtained' : 'حاصل'}</th>
+                    <th className="p-2 text-center border">{isEn ? 'Grade' : 'گریڈ'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {studentResults.map((r, i) => (
+                    <tr key={r.id || i} className="hover:bg-white dark:hover:bg-stone-800">
+                      <td className="p-2 font-bold border">Subject {i + 1}</td>
+                      <td className="p-2 text-center font-mono border">50</td>
+                      <td className="p-2 text-center font-mono border">50</td>
+                      <td className="p-2 text-center font-mono font-bold border">100</td>
+                      <td className="p-2 text-center font-mono font-black text-emerald-600 border">{r.totalMarks}</td>
+                      <td className="p-2 text-center font-bold border">{r.grade}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: FEES & CHALLAN */}
+      {activePortalTab === 'fees' && (
+        <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
+            <div>
+              <h3 className="font-bold text-stone-900 dark:text-stone-100 text-base flex items-center gap-2">
+                <CreditCard className="h-5 w-5 text-emerald-600" />
+                <span>{isEn ? 'Tuition Fee Challans & Vouchers' : 'ماہانہ فیس چالان و واؤچرز'}</span>
+              </h3>
+              <p className="text-xs text-stone-500">{isEn ? 'View paid receipts and print 3-part bank deposit challans' : 'ادا شدہ فیس رسیدیں اور 3 کاپی بینک چالان پرنٹ کریں'}</p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {studentFees.map(fee => (
+              <div
+                key={fee.id}
+                className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-stone-900 dark:text-stone-100 text-sm">{fee.receiptNo}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
+                      {isEn ? 'Paid' : 'ادا شدہ'} ({fee.paymentMethod || 'Cash'})
+                    </span>
+                  </div>
+                  <div className="text-stone-500 mt-0.5">
+                    {isEn ? 'Billing Month' : 'مہینہ'}: {fee.periodMonth}/{fee.periodYear} • {isEn ? 'Date' : 'تاریخ'}: {fee.paymentDate}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 self-end sm:self-auto">
+                  <div className="text-base font-black text-emerald-600 font-mono">
+                    {formatCurrency(fee.amountPaid)}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveChallan(fee)}
+                    className="px-3.5 py-1.5 rounded-xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 font-bold hover:bg-stone-100 flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>{isEn ? 'Print Challan' : 'بینک چالان پرنٹ'}</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: NOTICES & ACTIVITIES */}
+      {activePortalTab === 'notices' && (
+        <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
+            <h3 className="font-bold text-stone-900 dark:text-stone-100 text-base flex items-center gap-2">
+              <Bell className="h-5 w-5 text-amber-500" />
+              <span>{isEn ? 'School Notice Board & Co-Curricular Events' : 'اسکول نوٹس بورڈ و ہم نصابی سرگرمیاں'}</span>
+            </h3>
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 font-mono">
+              {schoolNotices.length} Notices
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {schoolNotices.map((notice) => (
+              <div
+                key={notice.id}
+                className="p-5 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 space-y-2"
+              >
+                <div className="flex items-center justify-between">
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                    notice.priority === 'high' ? 'bg-rose-100 text-rose-800' : 'bg-blue-100 text-blue-800'
+                  }`}>
+                    {notice.category.toUpperCase()}
+                  </span>
+                  <span className="text-xs font-mono text-stone-400">{notice.date}</span>
+                </div>
+                <h4 className="font-bold text-stone-900 dark:text-stone-100 text-sm">
+                  {isEn ? notice.title : (notice.titleUrdu || notice.title)}
+                </h4>
+                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+                  {isEn ? notice.content : (notice.contentUrdu || notice.content)}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: TIMETABLE (Weekly Day-by-Day Schedule with Period Timing, Teacher & Room) */}
+      {activePortalTab === 'timetable' && (
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl p-5 border border-stone-200 dark:border-stone-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-teal-600 to-emerald-500 text-white flex items-center justify-center font-black shadow-md shadow-teal-500/20">
+                <Clock className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-black text-stone-900 dark:text-stone-100 text-base flex items-center gap-2">
+                  <span>{isEn ? 'Official Class Schedule & Period Timings' : 'کلاس ٹائم ٹیبل و شیڈول پیریڈز'}</span>
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-teal-500/10 text-teal-700 dark:text-teal-300 font-bold border border-teal-500/20">
+                    {studentClass?.name || 'Class 1'}
+                  </span>
+                </h3>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  {isEn ? 'Subject periods, room assignments and designated teachers scheduled for your class' : 'آپ کی کلاس کے لیے اساتذہ، مضامین اور اوقات کا تفویض کردہ نظام الاوقات'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-[#39FFC8] border border-emerald-300 dark:border-emerald-700 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-[#39FFC8]" />
+                {isEn ? 'Verified Schedule (Read-Only)' : 'تصدیق شدہ شیڈول'}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {DAYS_OF_WEEK.map(day => {
+              const dayPeriods = timetablePeriods
+                .filter(p => p.dayOfWeek === day)
+                .sort((a, b) => a.periodNumber - b.periodNumber);
+
+              return (
+                <div
+                  key={day}
+                  className="bg-white dark:bg-stone-900 rounded-3xl p-5 border border-stone-200 dark:border-stone-800 shadow-sm space-y-3"
+                >
+                  <div className="flex items-center justify-between border-b border-stone-100 dark:border-stone-800 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-black text-sm text-stone-900 dark:text-stone-100">{day}</span>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 font-bold">
+                        {dayPeriods.length} {isEn ? 'Periods' : 'پیریڈز'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {dayPeriods.length === 0 ? (
+                    <div className="text-center py-5 text-stone-400 text-xs italic">
+                      {isEn ? `No periods scheduled for ${day}.` : `${day} کا کوئی پیریڈ شیڈول نہیں ہے۔`}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                      {dayPeriods.map(p => (
+                        <div
+                          key={p.id}
+                          className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/70 border border-stone-200 dark:border-stone-700/60 space-y-2 hover:border-teal-500/40 transition-all text-xs"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono font-black text-teal-600 dark:text-teal-400 bg-teal-500/10 px-2 py-0.5 rounded-md text-[10px]">
+                              Period {p.periodNumber}
+                            </span>
+                            <span className="text-[10px] text-stone-400 font-mono flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-teal-500" />
+                              {p.startTime} - {p.endTime}
+                            </span>
+                          </div>
+
+                          <div>
+                            <h4 className="font-black text-stone-900 dark:text-stone-100 text-sm leading-tight">
+                              {p.subjectName}
+                            </h4>
+                          </div>
+
+                          <div className="pt-2 border-t border-stone-200 dark:border-stone-700/50 flex items-center justify-between text-[10px] text-stone-500 dark:text-stone-400">
+                            <span className="flex items-center gap-1 truncate max-w-[120px]" title={p.teacherName}>
+                              <User className="w-3 h-3 text-cyan-500 shrink-0" />
+                              <strong className="text-stone-700 dark:text-stone-300 truncate">{p.teacherName}</strong>
+                            </span>
+                            <span className="flex items-center gap-1 font-mono shrink-0">
+                              <MapPin className="w-3 h-3 text-amber-500" />
+                              {p.roomNo}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Printable Challan Modal (3-Part Bank Slip) */}
+      {activeChallan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white text-stone-900 rounded-3xl p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto space-y-4">
+            <div className="flex justify-between items-center border-b pb-3">
+              <h3 className="font-bold text-base">{isEn ? '3-Part Bank Challan Voucher' : '3 کاپی بینک چالان واؤچر'}</h3>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>{isEn ? 'Print' : 'پرنٹ'}</span>
+                </button>
+                <button type="button" onClick={() => setActiveChallan(null)} className="p-1 rounded-lg text-stone-400 hover:bg-stone-100">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* 3-Part Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3 bg-stone-50 rounded-2xl border font-mono text-xs">
+              {([isEn ? 'Bank Copy' : 'بینک کاپی', isEn ? 'School / Accounts Copy' : 'اسکول کاپی', isEn ? 'Student Copy' : 'طالب علم کاپی'] as const).map((partName, idx) => (
+                <div key={idx} className="p-3 border-2 border-dashed border-stone-300 rounded-xl space-y-2 bg-white">
+                  <div className="text-center pb-2 border-b">
+                    <span className="text-[9px] font-black uppercase tracking-wider block text-stone-600">{partName}</span>
+                    <h4 className="font-black text-xs mt-1">{settings.schoolNameEn || settings.madrasaNameEn}</h4>
+                    <p className="text-[9px] text-stone-600">{challanConfig.bankName}</p>
+                    <p className="text-[9px] font-bold">A/C: {challanConfig.accountNumber}</p>
+                  </div>
+                  <div className="space-y-1 text-[10px]">
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">Challan #:</span>
+                      <span className="font-bold">{activeChallan.receiptNo}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">Student:</span>
+                      <span className="font-bold truncate max-w-[120px]">{activeStudent?.fullName}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">Class:</span>
+                      <span>{studentClass?.name || 'Class 1'}</span>
+                    </div>
+                    <div className="flex justify-between pt-1 border-t font-black text-xs text-emerald-800">
+                      <span>Total Amount:</span>
+                      <span>{formatCurrency(activeChallan.amountPaid)}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Advanced DMC Modal */}
+      {isDmcModalOpen && (
+        <DmcCertificateModal
+          isOpen={isDmcModalOpen}
+          onClose={() => setIsDmcModalOpen(false)}
+          student={activeStudent}
+          results={studentResults}
+          exam={scheduledExams[0]}
+          settings={settings}
+          className={studentClass?.name}
+          attendanceRate={attendanceStats.pct}
+          classRank={1}
+          totalStudentsInClass={32}
+        />
+      )}
+    </div>
+  );
+};

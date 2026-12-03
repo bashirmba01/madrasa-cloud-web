@@ -1,0 +1,2871 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Settings,
+  Save,
+  Download,
+  Upload,
+  ShieldCheck,
+  Check,
+  Database,
+  Lock,
+  KeyRound,
+  Smartphone,
+  Copy,
+  CheckCircle2,
+  AlertCircle,
+  Eye,
+  EyeOff,
+  UserCheck,
+  Building2,
+  GraduationCap,
+  BookOpen,
+  QrCode,
+  Wifi,
+  CreditCard,
+  Layers,
+  Sparkles,
+  ExternalLink,
+  Receipt,
+  FileSpreadsheet,
+  Award,
+  Image,
+  Palette,
+  Globe,
+  Coins,
+  DollarSign,
+  RotateCw,
+  Tag,
+  Bot,
+  Volume2,
+  Sliders,
+  Mic,
+} from 'lucide-react';
+import { MadrasaSettings, User, ChallanConfig, InstituteMode } from '../../types';
+import { dataService } from '../../services/dataService';
+import { useLanguage } from '../../context/LanguageContext';
+import {
+  formatSecretForDisplay,
+  getOtpAuthUrl,
+  generateQrDataUrl,
+  verifyTOTPCode,
+} from '../../utils/totp';
+import {
+  SUPPORTED_CURRENCIES,
+  COUNTRY_PRESETS,
+  formatCurrency,
+} from '../../utils/currency';
+import { LOGIN_THEME_PRESETS, LoginHeroPresetId, resolveLoginTheme } from '../../utils/loginTheme';
+
+interface SettingsViewProps {
+  settings: MadrasaSettings;
+  onUpdateSettings: (newSettings: Partial<MadrasaSettings>) => void;
+  onExportBackup: () => void;
+  currentUser?: User;
+  onUpdateCurrentUser?: (user: User) => void;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  settings,
+  onUpdateSettings,
+  onExportBackup,
+  currentUser,
+  onUpdateCurrentUser,
+}) => {
+  const { t, language } = useLanguage();
+  const isEn = language === 'en';
+  const [formData, setFormData] = useState<MadrasaSettings>(settings);
+  const [savedSuccess, setSavedSuccess] = useState(false);
+
+  useEffect(() => {
+    const syncForm = () => setFormData(dataService.getSettings());
+    window.addEventListener('madrasa_db_ready', syncForm);
+    return () => window.removeEventListener('madrasa_db_ready', syncForm);
+  }, []);
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setFormData((prev) => ({ ...prev, logoUrl: reader.result as string }));
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleBannerUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setFormData((prev) => ({ ...prev, loginBannerUrl: reader.result as string }));
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // Admin Username & Password Change State
+  const [adminUsername, setAdminUsername] = useState(() => dataService.getAdminUser().username || 'admin');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [confirmAdminPassword, setConfirmAdminPassword] = useState('');
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [credSuccessMsg, setCredSuccessMsg] = useState('');
+  const [credErrorMsg, setCredErrorMsg] = useState('');
+  const [isUpdatingCreds, setIsUpdatingCreds] = useState(false);
+
+  // Student & Faculty ID Card Studio Side States
+  const [studentCardSide, setStudentCardSide] = useState<'front' | 'back'>('front');
+  const [teacherCardSide, setTeacherCardSide] = useState<'front' | 'back'>('front');
+
+  // 2FA State & Handlers
+  const adminSecret = formData.twoFactorAdminSecret || 'JBSWY3DPEHPK3PXP';
+  const adminBackupCode = formData.twoFactorAdminBackupCode || '87654321';
+
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [copiedSecret, setCopiedSecret] = useState(false);
+  const [copiedBackup, setCopiedBackup] = useState(false);
+  const [testOtp, setTestOtp] = useState('');
+  const [testResult, setTestResult] = useState<{ success?: boolean; message?: string } | null>(null);
+
+  // Challan Configuration State
+  const [challanConfig, setChallanConfig] = useState<ChallanConfig>(() => dataService.getChallanConfig());
+  const [challanSaved, setChallanSaved] = useState(false);
+
+  // Mobile QR LAN Sync Modal & QR State
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [lanQrDataUrl, setLanQrDataUrl] = useState<string>('');
+  const [copiedLanUrl, setCopiedLanUrl] = useState(false);
+  const [copiedLanPin, setCopiedLanPin] = useState(false);
+
+  const lanUrl = typeof window !== 'undefined'
+    ? (window.location.port
+        ? `${window.location.protocol}//${window.location.hostname}:${window.location.port}`
+        : window.location.origin)
+    : 'https://school.mbasofthub.com';
+
+  useEffect(() => {
+    async function loadQr() {
+      const authUrl = getOtpAuthUrl(
+        'admin',
+        formData.madrasaNameEn || 'Madrasa Taleem Portal',
+        adminSecret
+      );
+      const qr = await generateQrDataUrl(authUrl);
+      setQrDataUrl(qr);
+    }
+    loadQr();
+  }, [formData.madrasaNameEn, adminSecret]);
+
+  useEffect(() => {
+    async function loadLanQr() {
+      const qr = await generateQrDataUrl(lanUrl);
+      setLanQrDataUrl(qr);
+    }
+    loadLanQr();
+  }, [lanUrl]);
+
+  const handleSaveChallan = (e: React.FormEvent) => {
+    e.preventDefault();
+    dataService.saveChallanConfig(challanConfig);
+    setChallanSaved(true);
+    setTimeout(() => setChallanSaved(false), 3000);
+  };
+
+  const handleModeChange = (newMode: InstituteMode) => {
+    setFormData((prev) => ({ ...prev, instituteMode: newMode }));
+    dataService.setInstituteMode(newMode);
+    onUpdateSettings({ instituteMode: newMode });
+    setSavedSuccess(true);
+    setTimeout(() => setSavedSuccess(false), 3000);
+  };
+
+  const handleTestVerify = async () => {
+    if (!testOtp.trim()) {
+      setTestResult({ success: false, message: 'براہ کرم کوڈ درج کریں۔' });
+      return;
+    }
+    const res = await verifyTOTPCode(testOtp, adminSecret, adminBackupCode);
+    if (res.valid) {
+      setTestResult({
+        success: true,
+        message:
+          res.reason === 'backup'
+            ? '✓ ہنگامی بیک اپ کوڈ درست ہے!'
+            : '✓ گوگل کوڈ درست ہے! 2FA کامیابی سے کام کر رہا ہے۔',
+      });
+    } else {
+      setTestResult({
+        success: false,
+        message: '✗ کوڈ غلط ہے یا وقت کی مطابقت ختم ہو چکی ہے۔ دوبارہ کوشش کریں۔',
+      });
+    }
+  };
+
+  const handleUpdateAdminCredentials = (e: React.FormEvent) => {
+    e.preventDefault();
+    setCredErrorMsg('');
+    setCredSuccessMsg('');
+
+    if (!adminUsername.trim()) {
+      setCredErrorMsg('براہ کرم ایڈمن کا یوزر نیم درج کریں۔');
+      return;
+    }
+
+    if (newAdminPassword) {
+      if (newAdminPassword.length < 4) {
+        setCredErrorMsg('نیا پاس ورڈ کم از کم 4 حروف یا ہندسوں پر مشتمل ہونا چاہیے۔');
+        return;
+      }
+      if (newAdminPassword !== confirmAdminPassword) {
+        setCredErrorMsg('نئے پاس ورڈ اور تصدیقی پاس ورڈ میں مطابقت نہیں ہے۔');
+        return;
+      }
+    }
+
+    setIsUpdatingCreds(true);
+    const res = dataService.updateAdminCredentials(
+      adminUsername.trim(),
+      newAdminPassword.trim() || undefined
+    );
+    setIsUpdatingCreds(false);
+
+    if (res.success) {
+      setCredSuccessMsg(res.message);
+      if (res.user && onUpdateCurrentUser) {
+        onUpdateCurrentUser(res.user);
+      }
+      setNewAdminPassword('');
+      setConfirmAdminPassword('');
+      setTimeout(() => setCredSuccessMsg(''), 6000);
+    } else {
+      setCredErrorMsg(res.message);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanSettings: MadrasaSettings = {
+      ...formData,
+      schoolNameEn: formData.schoolNameEn || formData.madrasaNameEn,
+      schoolNameUr: formData.schoolNameUr || formData.madrasaNameUr,
+      madrasaNameEn: formData.schoolNameEn || formData.madrasaNameEn,
+      madrasaNameUr: formData.schoolNameUr || formData.madrasaNameUr,
+      founderEn: formData.principalNameEn || formData.founderEn,
+      founderUr: formData.principalNameUr || formData.founderUr,
+    };
+    dataService.updateSettings(cleanSettings);
+    onUpdateSettings(cleanSettings);
+    setSavedSuccess(true);
+    setTimeout(() => setSavedSuccess(false), 3000);
+  };
+
+  return (
+    <div className="space-y-6 pb-20 lg:pb-8">
+      {/* Header */}
+      <div>
+        <h2 className="text-xl font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+          <Settings className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+          {isEn ? 'System Settings & Profile' : 'تنظیمات و پروفائل'}
+        </h2>
+        <p className="text-xs text-stone-500 dark:text-stone-400">
+          {isEn
+            ? 'School profile & branding, academic year, DMC transcript configuration, and cloud backup'
+            : 'ادارے کی بنیادی معلومات، تعلیمی سال، رابطہ نمبرز، ڈی ایم سی اور کلاؤڈ ڈیٹا بیک اپ'}
+        </p>
+      </div>
+
+      {savedSuccess && (
+        <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-2">
+          <Check className="h-4 w-4 text-emerald-600" />
+          تنظیمات کامیابی سے محفوظ ہو گئی ہیں۔
+        </div>
+      )}
+
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Profile Form */}
+        <div className="lg:col-span-8 bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 p-6 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 pb-3 border-b border-stone-100 dark:border-stone-800">
+            <div>
+              <h3 className="text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                <Building2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                اسکول و ادارے کی بنیادی معلومات (School Profile & Branding)
+              </h3>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                یہاں اسکول کا نام، پتہ، رابطہ نمبر اور پرنسپل کا نام تبدیل کریں — یہ تمام سلپس، لاگ ان اور پورٹل پر فوری لاگو ہوگا۔
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 self-start sm:self-auto">
+              Live Dynamic Sync
+            </span>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* School Names: English & Urdu */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  اسکول کا نام (انگلش - English Name) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formData.schoolNameEn || formData.madrasaNameEn || ''}
+                  onChange={(e) => setFormData({ 
+                    ...formData, 
+                    schoolNameEn: e.target.value,
+                    madrasaNameEn: e.target.value 
+                  })}
+                  placeholder="e.g. Oxford Grammar Public School"
+                  className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  اسکول کا نام (اردو - Urdu Name) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formData.schoolNameUr || formData.madrasaNameUr || ''}
+                  onChange={(e) => setFormData({ 
+                    ...formData, 
+                    schoolNameUr: e.target.value,
+                    madrasaNameUr: e.target.value 
+                  })}
+                  placeholder="مثال: آکسفورڈ گرامر پبلک اسکول"
+                  className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            {/* Principal Names: English & Urdu */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  پرنسپل / سربراہ ادارہ (English)
+                </label>
+                <input
+                  type="text"
+                  value={formData.principalNameEn || ''}
+                  onChange={(e) => setFormData({ ...formData, principalNameEn: e.target.value, founderEn: e.target.value })}
+                  placeholder="e.g. Prof. Muhammad Yaseen"
+                  className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  پرنسپل / سربراہ ادارہ (اردو)
+                </label>
+                <input
+                  type="text"
+                  value={formData.principalNameUr || ''}
+                  onChange={(e) => setFormData({ ...formData, principalNameUr: e.target.value, founderUr: e.target.value })}
+                  placeholder="مثال: پروفیسر محمد یاسین"
+                  className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            {/* Contact Numbers & Academic Year */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  پرائمری رابطہ فون نمبر *
+                </label>
+                <input
+                  type="text"
+                  value={formData.phonePrimary}
+                  onChange={(e) => setFormData({ ...formData, phonePrimary: e.target.value })}
+                  className="w-full text-xs font-mono font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  ثانوی رابطہ فون نمبر
+                </label>
+                <input
+                  type="text"
+                  value={formData.phoneSecondary}
+                  onChange={(e) => setFormData({ ...formData, phoneSecondary: e.target.value })}
+                  className="w-full text-xs font-mono bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  تعلیمی سال (Academic Year)
+                </label>
+                <input
+                  type="text"
+                  value={formData.academicYear}
+                  onChange={(e) => setFormData({ ...formData, academicYear: e.target.value })}
+                  placeholder="2025/2026"
+                  className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            {/* Address English & Urdu */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  کیمپس کا پتہ (English Address)
+                </label>
+                <input
+                  type="text"
+                  value={formData.address || ''}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  placeholder="e.g. Model Town, Airport Road, Quetta"
+                  className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  کیمپس کا پتہ (اردو - Urdu Address)
+                </label>
+                <input
+                  type="text"
+                  value={formData.addressUr || ''}
+                  onChange={(e) => setFormData({ ...formData, addressUr: e.target.value })}
+                  placeholder="مثال: ماڈل ٹاؤن، ایئرپورٹ روڈ، کوئٹہ"
+                  className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            {/* Registration & Email */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  {isEn ? 'Registration No.' : 'رجسٹریشن نمبر'}
+                </label>
+                <input
+                  type="text"
+                  value={formData.registrationNo || ''}
+                  onChange={(e) => setFormData({ ...formData, registrationNo: e.target.value })}
+                  placeholder="REG-SCH-2026/889"
+                  className="w-full text-xs font-mono bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  {isEn ? 'Official Email' : 'ای میل ایڈریس'}
+                </label>
+                <input
+                  type="email"
+                  value={formData.email || ''}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  placeholder="info@institute.edu.pk"
+                  className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            {/* Logo & Login Banner Upload Section */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-stone-50/80 dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700">
+              {/* Logo Upload Card */}
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-stone-900 dark:text-stone-100">
+                  {isEn ? 'School Logo (Upload or URL)' : 'اسکول لوگو (فائل یا لنک)'}
+                </label>
+                <div className="flex items-center gap-3">
+                  <div className="h-14 w-14 rounded-full border-2 border-emerald-500 overflow-hidden bg-white shrink-0 shadow-xs flex items-center justify-center">
+                    {formData.logoUrl ? (
+                      <img src={formData.logoUrl} alt="Logo Preview" className="h-full w-full object-cover" />
+                    ) : (
+                      <Image className="h-6 w-6 text-stone-400" />
+                    )}
+                  </div>
+                  <div className="flex-1 space-y-1">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-stone-700 border border-stone-300 dark:border-stone-600 text-xs font-bold text-stone-700 dark:text-stone-200 hover:bg-stone-100 cursor-pointer transition-colors shadow-2xs">
+                      <Upload className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>{isEn ? 'Choose Image' : 'لوگو منتخب کریں'}</span>
+                      <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+                    </label>
+                    {formData.logoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setFormData({ ...formData, logoUrl: '' })}
+                        className="text-[10px] text-rose-600 hover:underline block cursor-pointer"
+                      >
+                        {isEn ? 'Remove Logo' : 'لوگو ہٹائیں'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={formData.logoUrl || ''}
+                  onChange={(e) => setFormData({ ...formData, logoUrl: e.target.value })}
+                  placeholder="./assets/logo.jpg"
+                  className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono"
+                />
+              </div>
+
+              {/* Login Banner Upload Card */}
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-stone-900 dark:text-stone-100">
+                  {isEn ? 'Login Page Campus Photo / Banner' : 'لاگ ان اسکرین کا کیمپس فوٹو / بینر'}
+                </label>
+                <div className="flex items-center gap-3">
+                  <div className="h-14 w-24 rounded-xl border-2 border-teal-500 overflow-hidden bg-black/20 shrink-0 shadow-xs flex items-center justify-center">
+                    {formData.loginBannerUrl ? (
+                      <img src={formData.loginBannerUrl} alt="Banner Preview" className="h-full w-full object-cover" />
+                    ) : (
+                      <span className="text-[9px] text-stone-500 dark:text-stone-300 font-mono text-center">Default Artwork</span>
+                    )}
+                  </div>
+                  <div className="flex-1 space-y-1">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-stone-700 border border-stone-300 dark:border-stone-600 text-xs font-bold text-stone-700 dark:text-stone-200 hover:bg-stone-100 cursor-pointer transition-colors shadow-2xs">
+                      <Upload className="h-3.5 w-3.5 text-teal-600" />
+                      <span>{isEn ? 'Upload Campus Photo' : 'کیمپس تصویر اپ لوڈ کریں'}</span>
+                      <input type="file" accept="image/*" onChange={handleBannerUpload} className="hidden" />
+                    </label>
+                    {formData.loginBannerUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setFormData({ ...formData, loginBannerUrl: '' })}
+                        className="text-[10px] text-rose-600 hover:underline block cursor-pointer"
+                      >
+                        {isEn ? 'Reset to Default' : 'ڈیفالٹ تصویر پر لائیں'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={formData.loginBannerUrl || ''}
+                  onChange={(e) => setFormData({ ...formData, loginBannerUrl: e.target.value })}
+                  placeholder="https://... or base64"
+                  className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono"
+                />
+              </div>
+            </div>
+
+            {/* Login Interface Designer (Title, Subtitle, Color Theme & Live Preview) */}
+            {(() => {
+              const previewTheme = resolveLoginTheme(formData, isEn);
+              return (
+                <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-slate-50 to-stone-100/80 dark:from-stone-800/70 dark:to-stone-900/80 border border-stone-200 dark:border-stone-700 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-200 dark:border-stone-700">
+                    <div>
+                      <h4 className="text-xs sm:text-sm font-black text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                        <Palette className="h-4 w-4 text-emerald-600" />
+                        <span>{isEn ? 'Login Interface Designer (Title, Image & Theme Color)' : 'لاگ ان اسکرین ڈیزائنر (عنوان، تصویر اور کلر تھیم)'}</span>
+                      </h4>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        {isEn ? 'Customize your login page headline, tagline, theme color, and footer contact.' : 'لاگ ان پیج کا ٹائٹل، ذیلی عبارت، کلر تھیم اور فوٹر رابطہ تفصیلات تبدیل کریں۔'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                    <div className="lg:col-span-7 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-stone-700 dark:text-stone-300 mb-1">
+                            {isEn ? 'Login Headline (English)' : 'لاگ ان ٹائٹل (انگلش)'}
+                          </label>
+                          <input
+                            type="text"
+                            value={formData.loginTitleEn || ''}
+                            onChange={(e) => setFormData({ ...formData, loginTitleEn: e.target.value })}
+                            placeholder={formData.schoolNameEn || 'Institute Name'}
+                            className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-stone-700 dark:text-stone-300 mb-1">
+                            {isEn ? 'Login Headline (Urdu)' : 'لاگ ان ٹائٹل (اردو)'}
+                          </label>
+                          <input
+                            type="text"
+                            value={formData.loginTitleUr || ''}
+                            onChange={(e) => setFormData({ ...formData, loginTitleUr: e.target.value })}
+                            placeholder={formData.schoolNameUr || 'ادارے کا نام'}
+                            className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-stone-700 dark:text-stone-300 mb-1">
+                            {isEn ? 'Login Subtitle / Tagline (English)' : 'لاگ ان ذیلی عبارت (انگلش)'}
+                          </label>
+                          <input
+                            type="text"
+                            value={formData.loginSubtitleEn || ''}
+                            onChange={(e) => setFormData({ ...formData, loginSubtitleEn: e.target.value })}
+                            placeholder="Academic ERP & Multi-Role Educational Cloud Portal"
+                            className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-stone-700 dark:text-stone-300 mb-1">
+                            {isEn ? 'Login Subtitle / Tagline (Urdu)' : 'لاگ ان ذیلی عبارت (اردو)'}
+                          </label>
+                          <input
+                            type="text"
+                            value={formData.loginSubtitleUr || ''}
+                            onChange={(e) => setFormData({ ...formData, loginSubtitleUr: e.target.value })}
+                            placeholder="تعلیمی و تدریسی اکیڈمک کلاؤڈ پورٹل"
+                            className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-stone-700 dark:text-stone-300 mb-1.5">
+                          {isEn ? 'Login Accent Theme & Color' : 'لاگ ان کلر تھیم اور رنگ'}
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {Object.values(LOGIN_THEME_PRESETS).map((preset) => {
+                            const selected = (formData.loginHeroPreset || 'emerald') === preset.id;
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() => setFormData({
+                                  ...formData,
+                                  loginHeroPreset: preset.id as LoginHeroPresetId,
+                                  loginThemeColor: preset.primaryHex,
+                                })}
+                                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                                  selected
+                                    ? 'border-stone-900 dark:border-white bg-white dark:bg-stone-700 shadow-xs'
+                                    : 'border-stone-200 dark:border-stone-700 bg-white/60 dark:bg-stone-800/60 hover:bg-white'
+                                }`}
+                              >
+                                <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: preset.primaryHex }} />
+                                <span className="text-stone-800 dark:text-stone-200">{isEn ? preset.labelEn.split(' ')[0] : preset.labelUr.split(' ')[0]}</span>
+                              </button>
+                            );
+                          })}
+                          <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-800 text-[11px] font-bold text-stone-700 dark:text-stone-200 cursor-pointer">
+                            <input
+                              type="color"
+                              value={formData.loginThemeColor || '#0A6B63'}
+                              onChange={(e) => setFormData({
+                                ...formData,
+                                loginHeroPreset: 'custom',
+                                loginThemeColor: e.target.value,
+                              })}
+                              className="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0"
+                            />
+                            <span>{isEn ? 'Custom' : 'اپنا رنگ'}</span>
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[11px] font-bold text-stone-700 dark:text-stone-300">
+                          {isEn ? 'Show Address & Phone in Login Footer' : 'لاگ ان فوٹر پر پتہ اور فون نمبر دکھائیں'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setFormData({ ...formData, loginShowFooterContact: formData.loginShowFooterContact === false ? true : false })}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                            formData.loginShowFooterContact !== false
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-stone-300 dark:bg-stone-700 text-stone-700 dark:text-stone-300'
+                          }`}
+                        >
+                          {formData.loginShowFooterContact !== false ? (isEn ? 'Visible' : 'ظاہر') : (isEn ? 'Hidden' : 'مخفی')}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Live Mini Login Preview */}
+                    <div
+                      className="preserve-dark lg:col-span-5 rounded-2xl p-4 text-white shadow-xl border border-white/15 space-y-3 relative overflow-hidden"
+                      style={previewTheme.heroGradientStyle}
+                    >
+                      <div className="flex items-center justify-between text-[10px] uppercase tracking-wider opacity-80">
+                        <span>{isEn ? 'Live Login Preview' : 'لائیو پری ویو'}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-black/30 font-mono">{previewTheme.accentHex}</span>
+                      </div>
+                      <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-black/35 border border-white/15">
+                        <div className="w-10 h-10 rounded-xl bg-white/10 border border-amber-300/60 flex items-center justify-center overflow-hidden shrink-0">
+                          {formData.logoUrl ? (
+                            <img src={formData.logoUrl} alt="Logo" className="w-full h-full object-cover" />
+                          ) : (
+                            <GraduationCap className="w-5 h-5 text-amber-300" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-black truncate" style={{ color: previewTheme.titleHex }}>
+                            {previewTheme.heroTitle}
+                          </div>
+                          <div className="text-[10px] text-white/80 truncate">{previewTheme.heroSubtitle}</div>
+                        </div>
+                      </div>
+                      {formData.loginBannerUrl && (
+                        <div className="rounded-xl overflow-hidden border border-white/20 h-20 bg-black/30">
+                          <img src={formData.loginBannerUrl} alt="Login Banner" className="w-full h-full object-cover" />
+                        </div>
+                      )}
+                      <div className="pt-1">
+                        <div
+                          className="w-full py-1.5 rounded-lg text-center text-[11px] font-black text-white shadow"
+                          style={previewTheme.buttonStyle}
+                        >
+                          {isEn ? 'Sign In Button Color' : 'لاگ ان بٹن کا رنگ'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Chanda / Donations Toggle */}
+            <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold text-stone-900 dark:text-stone-100 block">
+                  {isEn ? 'Enable Chanda & Donations Management' : 'چندہ و عطیات کا انتظام فعال کریں (Donations Module)'}
+                </span>
+                <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                  {isEn
+                    ? 'Turn ON if your institute collects donations, charity, or Zakat funds. When OFF, donation tabs are hidden from Finance & Dashboard.'
+                    : 'اگر آپ کا ادارہ چندہ، زکوٰۃ یا عطیات وصول کرتا ہے تو اسے آن کریں۔ ورنہ یہ بند رہے گا اور مالیات سے چندہ کا ماڈیول مخفی رہے گا۔'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormData({ ...formData, enableDonations: !formData.enableDonations })}
+                className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  formData.enableDonations
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-stone-200 dark:bg-stone-700 text-stone-700 dark:text-stone-300'
+                }`}
+              >
+                {formData.enableDonations ? (isEn ? 'Active (ON)' : 'فعال ہے (Active)') : (isEn ? 'Disabled (OFF)' : 'غیر فعال (OFF)')}
+              </button>
+            </div>
+
+            {/* AI Assistant & Voice Control Center */}
+            <div className="p-5 rounded-3xl bg-gradient-to-br from-emerald-500/10 via-teal-500/5 to-cyan-500/5 border-2 border-emerald-500/40 dark:border-emerald-500/30 space-y-4 shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-emerald-200 dark:border-emerald-800/60">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-2xl bg-gradient-to-tr from-emerald-600 via-teal-600 to-cyan-600 text-white shadow-md shadow-emerald-600/20">
+                    <Bot className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h4 className="font-black text-sm text-stone-900 dark:text-stone-100">
+                        {isEn
+                          ? 'AI Assistant & Intelligent Speech Synthesis Controls'
+                          : 'اسکول AI اسسٹنٹ و صوتی انٹیلی جنس کنٹرول سینٹر'}
+                      </h4>
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-700 dark:text-[#39FFC8] border border-emerald-500/30">
+                        Voice & Role AI
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                      {isEn
+                        ? 'Configure AI assistant visibility, topbar quick launch button, Urdu/English speech synthesis, and role permissions.'
+                        : 'اے آئی اسسٹنٹ کی ظاہری حالت، ٹاپ بار کوئیک بٹن، اردو/انگریزی آواز کی رفتار اور پورٹل رولز سیٹ کریں'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('open_school_ai'))}
+                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <Bot className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Test AI Widget' : 'ٹیسٹ AI اسسٹنٹ'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Master AI Assistant Toggle */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-2xl bg-white dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 flex items-center justify-between shadow-2xs">
+                  <div>
+                    <span className="text-xs font-bold text-stone-900 dark:text-stone-100 block">
+                      {isEn ? 'Floating AI Assistant Widget' : 'فلوٹنگ AI اسسٹنٹ وجٹ (Corner Widget)'}
+                    </span>
+                    <span className="text-[10px] text-stone-500 dark:text-stone-400">
+                      {isEn ? 'Corner floating badge on bottom-right' : 'نیچے دائیں کونے میں مستقل AI روبوٹ آئیکن'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, enableAiAssistant: formData.enableAiAssistant === false ? true : false })}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      formData.enableAiAssistant !== false
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-stone-200 dark:bg-stone-700 text-stone-700 dark:text-stone-300'
+                    }`}
+                  >
+                    {formData.enableAiAssistant !== false ? (isEn ? 'ON' : 'فعال') : (isEn ? 'OFF' : 'بند')}
+                  </button>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-white dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 flex items-center justify-between shadow-2xs">
+                  <div>
+                    <span className="text-xs font-bold text-stone-900 dark:text-stone-100 block">
+                      {isEn ? 'Topbar Quick Launch Button' : 'ٹاپ بار کوئیک AI بٹن (Topbar Launch)'}
+                    </span>
+                    <span className="text-[10px] text-stone-500 dark:text-stone-400">
+                      {isEn ? 'Quick-access AI button in top navigation' : 'ہیڈر و ٹاپ نیویگیشن میں کوئیک AI بٹن'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, enableAiTopbarButton: formData.enableAiTopbarButton === false ? true : false })}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      formData.enableAiTopbarButton !== false
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-stone-200 dark:bg-stone-700 text-stone-700 dark:text-stone-300'
+                    }`}
+                  >
+                    {formData.enableAiTopbarButton !== false ? (isEn ? 'ON' : 'فعال') : (isEn ? 'OFF' : 'بند')}
+                  </button>
+                </div>
+              </div>
+
+              {/* Voice, Language & Auto-Speak Options */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-3 rounded-2xl bg-white dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700">
+                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Voice Language Detection' : 'زبان و صوتی طریقہ کار'}
+                  </label>
+                  <select
+                    value={formData.aiVoiceLanguage || 'auto'}
+                    onChange={(e) => setFormData({ ...formData, aiVoiceLanguage: e.target.value as any })}
+                    className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-900 border border-stone-300 dark:border-stone-700 rounded-xl px-2.5 py-2 text-stone-900 dark:text-stone-100"
+                  >
+                    <option value="auto">{isEn ? '✨ Auto-Detect (Urdu/English)' : '✨ خودکار زبان سمجھیں (اردو/انگریزی)'}</option>
+                    <option value="ur">🇵🇰 اردو میں بولے (Urdu Natural)</option>
+                    <option value="en">🇬🇧 English Speech Only</option>
+                  </select>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-white dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700">
+                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Speech Speed / Rate' : 'بولنے کی رفتار (Speed)'}
+                  </label>
+                  <select
+                    value={formData.aiSpeechRate ?? 1.0}
+                    onChange={(e) => setFormData({ ...formData, aiSpeechRate: parseFloat(e.target.value) })}
+                    className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-900 border border-stone-300 dark:border-stone-700 rounded-xl px-2.5 py-2 text-stone-900 dark:text-stone-100"
+                  >
+                    <option value="0.8">0.8x (آہستہ / Slow)</option>
+                    <option value="1.0">1.0x (معمول / Normal)</option>
+                    <option value="1.2">1.2x (تیز / Fast)</option>
+                  </select>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-white dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 flex flex-col justify-between">
+                  <div>
+                    <span className="text-xs font-bold text-stone-900 dark:text-stone-100 block">
+                      {isEn ? 'Auto-Speak Responses (TTS)' : 'خودکار بول کر جواب سنائے'}
+                    </span>
+                    <span className="text-[10px] text-stone-500 dark:text-stone-400">
+                      {isEn ? 'Read responses aloud with speech' : 'ٹیکسٹ ٹو اسپیچ خودکار چلائیں'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, aiAutoSpeak: !formData.aiAutoSpeak })}
+                    className={`mt-2 px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      formData.aiAutoSpeak
+                        ? 'bg-amber-500 text-stone-900 shadow-xs'
+                        : 'bg-stone-200 dark:bg-stone-700 text-stone-700 dark:text-stone-300'
+                    }`}
+                  >
+                    {formData.aiAutoSpeak ? (isEn ? 'Enabled (ON)' : 'فعال ہے (ON)') : (isEn ? 'Muted (OFF)' : 'بند ہے (OFF)')}
+                  </button>
+                </div>
+              </div>
+
+              {/* Role Permissions */}
+              <div className="p-3.5 rounded-2xl bg-white dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700">
+                <span className="text-xs font-bold text-stone-900 dark:text-stone-100 block mb-1">
+                  {isEn ? 'Account Roles Access Permissions' : 'کن پورٹلز میں AI اسسٹنٹ دستیاب ہو (Role Permissions)'}
+                </span>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400 mb-3">
+                  {isEn
+                    ? 'Control which user types (Admin, Faculty Teachers, Students/Parents) can see and converse with the AI Assistant.'
+                    : 'منتخب کریں کہ کن اکاؤنٹس کو AI اسسٹنٹ دستیاب ہو۔ ہر رول کے لیے الگ الگ ڈیٹا فلٹر ہوتا ہے۔'}
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <label className="flex items-center gap-2 p-2 rounded-xl bg-stone-50 dark:bg-stone-900/60 border border-stone-200 dark:border-stone-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.aiRoleAccessAdmin !== false}
+                      onChange={(e) => setFormData({ ...formData, aiRoleAccessAdmin: e.target.checked })}
+                      className="rounded text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span className="text-xs font-bold text-stone-800 dark:text-stone-200">
+                      {isEn ? '🏛️ Admin Portal' : '🏛️ ایڈمن کنٹرول روم'}
+                    </span>
+                  </label>
+
+                  <label className="flex items-center gap-2 p-2 rounded-xl bg-stone-50 dark:bg-stone-900/60 border border-stone-200 dark:border-stone-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.aiRoleAccessTeacher !== false}
+                      onChange={(e) => setFormData({ ...formData, aiRoleAccessTeacher: e.target.checked })}
+                      className="rounded text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span className="text-xs font-bold text-stone-800 dark:text-stone-200">
+                      {isEn ? '👨‍🏫 Teacher Desk' : '👨‍🏫 اساتذہ و فیکلٹی ڈیسک'}
+                    </span>
+                  </label>
+
+                  <label className="flex items-center gap-2 p-2 rounded-xl bg-stone-50 dark:bg-stone-900/60 border border-stone-200 dark:border-stone-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.aiRoleAccessStudent !== false}
+                      onChange={(e) => setFormData({ ...formData, aiRoleAccessStudent: e.target.checked })}
+                      className="rounded text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span className="text-xs font-bold text-stone-800 dark:text-stone-200">
+                      {isEn ? '🎓 Student / Parent Portal' : '🎓 طلباء و سرپرست پورٹل'}
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* International Billing & Multi-Currency Standards */}
+            <div className="p-5 rounded-3xl bg-gradient-to-br from-emerald-500/10 via-teal-500/5 to-transparent border-2 border-emerald-500/40 dark:border-emerald-500/30 space-y-4 shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-emerald-200 dark:border-emerald-800/60">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/20">
+                    <Globe className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h4 className="font-black text-sm text-stone-900 dark:text-stone-100">
+                        {isEn
+                          ? 'International Multi-Currency & Regional Billing Standards'
+                          : 'بین الاقوامی ملٹی کرنسی و علاقائی بلنگ ترتیبات'}
+                      </h4>
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                        Global Standard
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                      {isEn
+                        ? 'Select country currency (PKR, USD, AED, SAR, EUR, GBP, etc.), symbol position, decimals, and VAT/tax.'
+                        : 'ہر ملک کی کرنسی (روپیہ، ڈالر، درہم، ریال، یورو)، پوزیشن، اعشاریہ اور ٹیکس/VAT سیٹ کریں'}
+                    </p>
+                  </div>
+                </div>
+
+                <span className="self-start sm:self-auto px-3 py-1 rounded-xl bg-white dark:bg-stone-800 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-xs font-mono font-bold">
+                  Active: {formData.currencyCode || 'PKR'} ({formData.currencySymbol || 'Rs.'})
+                </span>
+              </div>
+
+              {/* 1-Click Country Presets */}
+              <div>
+                <label className="block text-xs font-bold text-stone-800 dark:text-stone-200 mb-1.5">
+                  {isEn ? '1-Click Country & Regional Standards Presets:' : 'ایک کلک علاقائی و ملکی معیاری پری سیٹس:'}
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                  {COUNTRY_PRESETS.map((preset) => {
+                    const isSelected = (formData.countryPreset || 'PK') === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setFormData((prev) => ({
+                            ...prev,
+                            countryPreset: preset.id,
+                            currencyCode: preset.currencyCode,
+                            currencySymbol: preset.currencySymbol,
+                            currencyPosition: preset.position,
+                            currencyDecimalPlaces: preset.decimals,
+                            currency: preset.currencyCode,
+                            taxName: preset.taxName,
+                            taxRate: preset.taxRate,
+                            dateFormat: preset.dateFormat,
+                          }));
+                        }}
+                        className={`p-2.5 rounded-2xl border text-start transition-all cursor-pointer flex flex-col justify-between ${
+                          isSelected
+                            ? 'bg-white dark:bg-stone-800 border-emerald-500 ring-2 ring-emerald-500/20 shadow-sm'
+                            : 'bg-white/70 dark:bg-stone-900/60 border-stone-200 dark:border-stone-800 hover:border-emerald-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xl">{preset.flag}</span>
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">
+                            {preset.currencyCode}
+                          </span>
+                        </div>
+                        <div className="mt-1.5">
+                          <span className="font-bold text-[11px] block text-stone-900 dark:text-stone-100 leading-tight">
+                            {isEn ? preset.name : preset.nameUrdu}
+                          </span>
+                          <span className="text-[9px] text-stone-500 block font-mono mt-0.5">
+                            {preset.currencySymbol} • {preset.decimals} dec
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Currency Dropdown & Custom Inputs Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+                {/* Currency Selector */}
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Standard Currency List' : 'معیاری کرنسی منتخب کریں'}
+                  </label>
+                  <select
+                    value={formData.currencyCode || 'PKR'}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      const found = SUPPORTED_CURRENCIES.find((c) => c.code === code);
+                      if (found) {
+                        setFormData((prev) => ({
+                          ...prev,
+                          currencyCode: found.code,
+                          currencySymbol: found.symbol,
+                          currencyPosition: found.defaultPosition,
+                          currencyDecimalPlaces: found.defaultDecimals,
+                          currency: found.code,
+                          countryPreset: found.code === 'PKR' ? 'PK' : found.code === 'AED' ? 'AE' : found.code === 'SAR' ? 'SA' : found.code === 'USD' ? 'US' : found.code === 'GBP' ? 'GB' : 'CUSTOM',
+                        }));
+                      } else {
+                        setFormData((prev) => ({
+                          ...prev,
+                          currencyCode: code,
+                          countryPreset: 'CUSTOM',
+                        }));
+                      }
+                    }}
+                    className="w-full text-xs font-bold bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                  >
+                    {SUPPORTED_CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.countryFlag} {c.code} - {isEn ? c.name : c.nameUrdu} ({c.symbol})
+                      </option>
+                    ))}
+                    <option value="CUSTOM">🌐 Custom Currency / دیگر کرنسی</option>
+                  </select>
+                </div>
+
+                {/* Custom Currency Symbol */}
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Currency Symbol' : 'کرنسی علامت (Symbol)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.currencySymbol || ''}
+                    onChange={(e) => setFormData({ ...formData, currencySymbol: e.target.value })}
+                    placeholder="e.g. Rs., $, AED, SAR, €"
+                    className="w-full text-xs font-bold font-mono bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                {/* Symbol Position */}
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Symbol Position' : 'علامت کی پوزیشن'}
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, currencyPosition: 'prefix' })}
+                      className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                        (formData.currencyPosition || 'prefix') === 'prefix'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      {isEn ? 'Prefix ($100)' : 'پہلے ($100)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, currencyPosition: 'suffix' })}
+                      className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                        formData.currencyPosition === 'suffix'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      {isEn ? 'Suffix (100 AED)' : 'بعد میں (100 AED)'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Decimal Precision */}
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Decimal Places' : 'اعشاریہ (Decimal Places)'}
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, currencyDecimalPlaces: 0 })}
+                      className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                        (formData.currencyDecimalPlaces ?? 0) === 0
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      0 ({isEn ? 'e.g. 5,000' : 'بغیر اعشاریہ'})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, currencyDecimalPlaces: 2 })}
+                      className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                        formData.currencyDecimalPlaces === 2
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      2 ({isEn ? 'e.g. 5,000.00' : 'دو اعشاریہ'})
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Interactive Live Currency Preview Card */}
+              <div className="p-3.5 rounded-2xl bg-white dark:bg-stone-900 border border-emerald-200 dark:border-emerald-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-emerald-600 shrink-0" />
+                  <span className="font-bold text-stone-800 dark:text-stone-200">
+                    {isEn ? 'Live Billing Format Preview:' : 'لائیو فارمیٹ کا نمونہ:'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 font-mono font-bold text-xs">
+                  <span className="px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700">
+                    Student Fee: {formatCurrency(1500, formData)}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-xl bg-teal-50 dark:bg-teal-950 text-teal-800 dark:text-teal-200 border border-teal-300 dark:border-teal-700">
+                    Salary Slip: {formatCurrency(45000, formData)}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700">
+                    Store Receipt: {formatCurrency(2850.5, formData)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Regional Tax / VAT & Date Format Settings */}
+              <div className="p-4 rounded-2xl bg-stone-50/90 dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-xs font-bold text-stone-900 dark:text-stone-100 block">
+                      {isEn ? 'Regional Tax / VAT Billing Engine' : 'ٹیکس و ویلیو ایڈڈ ٹیکس (VAT / Tax Engine)'}
+                    </span>
+                    <span className="text-[10px] text-stone-500">
+                      {isEn
+                        ? 'Enable VAT or regional sales tax for UAE (5%), KSA (15%), or custom tax compliance.'
+                        : 'خلیجی ممالک (5% یو اے ای، 15% سعودی عرب) یا دیگر ٹیکس کا حساب فعال کریں'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, taxEnabled: !formData.taxEnabled })}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      formData.taxEnabled
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-stone-200 dark:bg-stone-700 text-stone-700 dark:text-stone-300'
+                    }`}
+                  >
+                    {formData.taxEnabled ? (isEn ? 'Tax Active (ON)' : 'ٹیکس فعال') : (isEn ? 'Tax Disabled (OFF)' : 'غیر فعال')}
+                  </button>
+                </div>
+
+                {formData.taxEnabled && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-stone-200 dark:border-stone-700 animate-in fade-in">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-600 dark:text-stone-400 mb-1">
+                        {isEn ? 'Tax Label Name' : 'ٹیکس کا نام'}
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.taxName || 'VAT'}
+                        onChange={(e) => setFormData({ ...formData, taxName: e.target.value })}
+                        placeholder="e.g. VAT, GST, Sales Tax"
+                        className="w-full text-xs bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-600 dark:text-stone-400 mb-1">
+                        {isEn ? 'Tax Rate (%)' : 'ٹیکس کی شرح (%)'}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.1"
+                        value={formData.taxRate ?? 5}
+                        onChange={(e) => setFormData({ ...formData, taxRate: parseFloat(e.target.value) || 0 })}
+                        className="w-full text-xs font-mono font-bold bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-600 dark:text-stone-400 mb-1">
+                        {isEn ? 'Tax / TRN / NTN Number' : 'ٹیکس رجسٹریشن نمبر'}
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.taxRegistrationNo || ''}
+                        onChange={(e) => setFormData({ ...formData, taxRegistrationNo: e.target.value })}
+                        placeholder="e.g. 100345678900003"
+                        className="w-full text-xs font-mono bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Detailed Marks Certificate (DMC) Customization Section */}
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border-2 border-amber-400/40 dark:border-amber-500/30 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-amber-200 dark:border-amber-800/60">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-amber-500 text-white shadow-xs">
+                    <Award className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-black text-sm text-stone-900 dark:text-stone-100">
+                      {isEn ? 'Detailed Marks Certificate (DMC) Design & Settings' : 'تفصیلی تعلیمی رزلٹ کارڈ (DMC) ڈیزائن و ترتیبات'}
+                    </h4>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      {isEn ? 'Customize certificate appearance, border themes, security QR, signatures and grading scale' : 'ڈی ایم سی کا ڈیزائن، بارڈر تھیم، تصدیقی کیو آر، دستخط اور عناصر کو اپنی مرضی کے مطابق آن یا آف کریں'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* DMC Theme Selection */}
+              <div>
+                <label className="block text-xs font-bold text-stone-800 dark:text-stone-200 mb-2">
+                  {isEn ? 'DMC Certificate Border & Color Theme:' : 'ڈی ایم سی سرٹیفکیٹ بارڈر و کلر تھیم:'}
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {[
+                    { id: 'gold_luxury', label: isEn ? '👑 Royal Gold Luxury' : '👑 رائل گولڈ لگژری', desc: 'Gold ornamental double frame' },
+                    { id: 'academic_navy', label: isEn ? '🎓 Oxford Academic Navy' : '🎓 آکسفورڈ اکیڈمک نیوی', desc: 'Classic navy blue seal' },
+                    { id: 'classic_emerald', label: isEn ? '🌿 Classic Emerald' : '🌿 کلاسک ایمرلڈ', desc: 'Traditional deep green border' },
+                    { id: 'modern_minimal', label: isEn ? '⚡ Modern Minimalist' : '⚡ ماڈرن منیمسٹ', desc: 'Sleek dark monochrome' },
+                  ].map((th) => (
+                    <button
+                      key={th.id}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, dmcTheme: th.id as any })}
+                      className={`p-3 rounded-xl border-2 text-start transition-all cursor-pointer ${
+                        (formData.dmcTheme || 'gold_luxury') === th.id
+                          ? 'bg-white dark:bg-stone-800 border-amber-500 shadow-md scale-[1.02]'
+                          : 'bg-white/60 dark:bg-stone-900/60 border-stone-200 dark:border-stone-800 hover:border-amber-300'
+                      }`}
+                    >
+                      <span className="font-bold text-xs block text-stone-900 dark:text-stone-100">{th.label}</span>
+                      <span className="text-[10px] text-stone-500 block mt-0.5">{th.desc}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* DMC Feature Toggles Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pt-2">
+                {[
+                  { key: 'dmcShowQrCode', label: isEn ? 'Online Verification QR Code' : 'آن لائن تصدیقی کیو آر کوڈ' },
+                  { key: 'dmcShowPosition', label: isEn ? 'Class Position / Rank' : 'کلاس پوزیشن / رینک' },
+                  { key: 'dmcShowAttendance', label: isEn ? 'Annual Attendance Record %' : 'سالانہ حاضری فیصد' },
+                  { key: 'dmcShowGradingScale', label: isEn ? 'Grading Scale Legend Table' : 'گریڈنگ اسکیل جدول' },
+                  { key: 'dmcShowSignatures', label: isEn ? 'Signatures & Official Seal' : 'اساتذہ و پرنسپل کے دستخط و مہر' },
+                  { key: 'dmcShowRemarks', label: isEn ? 'Evaluator Remarks' : 'استاد / ایویلیوایٹر کے ریمارکس' },
+                ].map((item) => {
+                  const isChecked = (formData as any)[item.key] !== false;
+                  return (
+                    <label
+                      key={item.key}
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 cursor-pointer text-xs font-semibold text-stone-800 dark:text-stone-200"
+                    >
+                      <span>{item.label}</span>
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={(e) => setFormData({ ...formData, [item.key]: e.target.checked })}
+                        className="rounded text-amber-600 focus:ring-amber-500 h-4 w-4"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+
+              {/* DMC Notes */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Accreditation / Board Note (DMC Top)' : 'بورڈ الحاق / اکیڈمک نوٹ (ڈی ایم سی کے اوپر)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.dmcHeaderNote || ''}
+                    onChange={(e) => setFormData({ ...formData, dmcHeaderNote: e.target.value })}
+                    placeholder="Affiliated with Board of Intermediate & Secondary Education"
+                    className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'School Motto / Bottom Note (DMC Footer)' : 'اسکول کا موٹو / باٹم نوٹ (ڈی ایم سی کے نیچے)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.dmcFooterNote || ''}
+                    onChange={(e) => setFormData({ ...formData, dmcFooterNote: e.target.value })}
+                    placeholder="Knowledge is Light • Oxford Grammar Public School"
+                    className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
+                  />
+                </div>
+              </div>
+
+              {/* LIVE DMC TRANSCRIPT CERTIFICATE PREVIEW */}
+              <div className="pt-2">
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-amber-200 dark:border-amber-800/40">
+                  <div className="flex items-center gap-2">
+                    <Eye className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                    <span className="text-xs font-black text-stone-900 dark:text-stone-100">
+                      {isEn ? 'Live DMC Transcript Certificate Preview' : 'براہِ راست ڈی ایم سی رزلٹ کارڈ پیش نظارہ'}
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                    Live Real-Time Sync
+                  </span>
+                </div>
+
+                {/* Scaled Luxury DMC Card Container */}
+                <div className="p-3 sm:p-5 rounded-2xl bg-stone-950/80 border border-amber-500/20 shadow-inner overflow-x-auto">
+                  <div
+                    className={`max-w-2xl mx-auto p-5 sm:p-6 rounded-2xl bg-white text-stone-900 shadow-2xl border-4 relative overflow-hidden transition-all ${
+                      (formData.dmcTheme || 'gold_luxury') === 'gold_luxury'
+                        ? 'border-amber-500 ring-2 ring-amber-300'
+                        : formData.dmcTheme === 'academic_navy'
+                        ? 'border-blue-900 ring-2 ring-blue-300'
+                        : formData.dmcTheme === 'classic_emerald'
+                        ? 'border-emerald-700 ring-2 ring-emerald-300'
+                        : 'border-stone-800 ring-1 ring-stone-300'
+                    }`}
+                  >
+                    {/* Watermark Crest */}
+                    <div className="absolute inset-0 flex items-center justify-center opacity-[0.04] pointer-events-none select-none">
+                      <Award className="w-96 h-96 text-stone-900" />
+                    </div>
+
+                    {/* Certificate Top Header */}
+                    <div className="text-center space-y-1 pb-3 border-b-2 border-stone-200 relative">
+                      <div className="flex items-center justify-center gap-2">
+                        {formData.logoUrl ? (
+                          <img src={formData.logoUrl} alt="Logo" className="w-10 h-10 object-contain rounded-full border border-stone-200" />
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-amber-500/10 text-amber-600 flex items-center justify-center font-black text-base border border-amber-500/30">
+                            OG
+                          </div>
+                        )}
+                        <div>
+                          <h3 className="font-black text-base tracking-wide uppercase text-stone-900">
+                            {formData.schoolNameEn || 'Oxford Grammar Public School'}
+                          </h3>
+                          <p className="text-[10px] text-stone-500 font-serif italic">
+                            {formData.dmcHeaderNote || 'Affiliated with Board of Intermediate & Secondary Education'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="inline-block mt-1 px-4 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                        OFFICIAL DETAILED MARKS CERTIFICATE (DMC)
+                      </div>
+                    </div>
+
+                    {/* Student Info Bar */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] py-3 border-b border-stone-200">
+                      <div>
+                        <span className="text-stone-400 block text-[9px] uppercase font-bold">Candidate Name</span>
+                        <span className="font-bold text-stone-900">Muhammad Abdullah</span>
+                      </div>
+                      <div>
+                        <span className="text-stone-400 block text-[9px] uppercase font-bold">Roll Number</span>
+                        <span className="font-mono font-bold text-stone-900">OG-2025-0104</span>
+                      </div>
+                      <div>
+                        <span className="text-stone-400 block text-[9px] uppercase font-bold">Class & Section</span>
+                        <span className="font-bold text-stone-900">Grade 10 (Science)</span>
+                      </div>
+                      <div>
+                        <span className="text-stone-400 block text-[9px] uppercase font-bold">Academic Session</span>
+                        <span className="font-bold text-stone-900">Annual 2025-26</span>
+                      </div>
+                    </div>
+
+                    {/* Badges Bar (Position & Attendance) */}
+                    {(formData.dmcShowPosition !== false || formData.dmcShowAttendance !== false) && (
+                      <div className="flex flex-wrap items-center gap-3 py-2 text-xs">
+                        {formData.dmcShowPosition !== false && (
+                          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[11px]">
+                            <span>🏆</span>
+                            <span>Class Rank: 1st Position (Top Merit)</span>
+                          </div>
+                        )}
+                        {formData.dmcShowAttendance !== false && (
+                          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold text-[11px]">
+                            <span>📅</span>
+                            <span>Annual Attendance: 96.5% (212/220 Days)</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Marks Table */}
+                    <div className="py-2">
+                      <table className="w-full text-xs text-left border border-stone-200">
+                        <thead className={`text-[10px] uppercase font-bold ${
+                          (formData.dmcTheme || 'gold_luxury') === 'academic_navy'
+                            ? 'bg-blue-900 text-white'
+                            : formData.dmcTheme === 'classic_emerald'
+                            ? 'bg-emerald-800 text-white'
+                            : formData.dmcTheme === 'modern_minimal'
+                            ? 'bg-stone-900 text-white'
+                            : 'bg-amber-700 text-white'
+                        }`}>
+                          <tr>
+                            <th className="py-1 px-2 border-e border-white/20">Subject</th>
+                            <th className="py-1 px-2 text-center border-e border-white/20">Max Marks</th>
+                            <th className="py-1 px-2 text-center border-e border-white/20">Obtained</th>
+                            <th className="py-1 px-2 text-center">Grade</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-100 text-[11px]">
+                          <tr>
+                            <td className="py-1 px-2 font-medium">English Compulsory</td>
+                            <td className="py-1 px-2 text-center font-mono">75</td>
+                            <td className="py-1 px-2 text-center font-mono font-bold">69</td>
+                            <td className="py-1 px-2 text-center font-bold text-emerald-600">A+</td>
+                          </tr>
+                          <tr className="bg-stone-50/60">
+                            <td className="py-1 px-2 font-medium">Mathematics</td>
+                            <td className="py-1 px-2 text-center font-mono">75</td>
+                            <td className="py-1 px-2 text-center font-mono font-bold">74</td>
+                            <td className="py-1 px-2 text-center font-bold text-emerald-600">A+</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1 px-2 font-medium">Physics & Lab</td>
+                            <td className="py-1 px-2 text-center font-mono">75</td>
+                            <td className="py-1 px-2 text-center font-mono font-bold">71</td>
+                            <td className="py-1 px-2 text-center font-bold text-emerald-600">A+</td>
+                          </tr>
+                          <tr className="bg-stone-50/60 font-bold border-t-2 border-stone-300">
+                            <td className="py-1.5 px-2 uppercase">Grand Total (Passed)</td>
+                            <td className="py-1.5 px-2 text-center font-mono">225</td>
+                            <td className="py-1.5 px-2 text-center font-mono text-emerald-700 font-black">214 (95.1%)</td>
+                            <td className="py-1.5 px-2 text-center text-emerald-700 font-black">A+ (Grade)</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Grading Scale Legend */}
+                    {formData.dmcShowGradingScale !== false && (
+                      <div className="p-2 rounded-lg bg-stone-50 border border-stone-200 text-[9px] text-stone-600 flex justify-between items-center my-1.5">
+                        <span className="font-bold">Grading Legend:</span>
+                        <span>A+ &gt;= 85%</span>
+                        <span>A &gt;= 75%</span>
+                        <span>B &gt;= 65%</span>
+                        <span>C &gt;= 50%</span>
+                        <span className="text-rose-600 font-bold">F &lt; 50% (Fail)</span>
+                      </div>
+                    )}
+
+                    {/* Remarks & QR Code Row */}
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+                      {formData.dmcShowRemarks !== false ? (
+                        <div className="flex-1 p-2 rounded-lg bg-amber-50/60 border border-amber-200 text-[10px] text-stone-700">
+                          <span className="font-bold text-amber-900 block text-[9px] uppercase">Evaluator Remarks:</span>
+                          <span className="italic">"Outstanding academic aptitude, excellent disciplinary record, and exemplary conduct."</span>
+                        </div>
+                      ) : <div />}
+
+                      {formData.dmcShowQrCode !== false && (
+                        <div className="flex items-center gap-2 p-1.5 rounded-lg border border-stone-200 bg-white shadow-xs">
+                          <QrCode className="w-10 h-10 text-stone-900" />
+                          <div className="text-[8px] font-mono text-stone-500 leading-tight">
+                            <span className="font-bold block text-stone-900">VERIFIED</span>
+                            <span>Scan to authenticate</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Signatures Row */}
+                    {formData.dmcShowSignatures !== false && (
+                      <div className="grid grid-cols-3 gap-4 pt-6 text-center text-[10px]">
+                        <div>
+                          <div className="border-b border-stone-400 pb-1 font-serif italic text-stone-700 font-bold">Tariq Mehmood</div>
+                          <span className="text-[9px] text-stone-500 uppercase font-semibold">Class Incharge</span>
+                        </div>
+                        <div className="flex flex-col items-center">
+                          <div className="w-8 h-8 rounded-full border border-dashed border-amber-600/50 flex items-center justify-center text-[7px] text-amber-700 font-black uppercase">
+                            SEAL
+                          </div>
+                          <span className="text-[9px] text-stone-500 uppercase font-semibold">Official Seal</span>
+                        </div>
+                        <div>
+                          <div className="border-b border-stone-400 pb-1 font-serif italic text-stone-700 font-bold">Dr. H. M. Yaseen</div>
+                          <span className="text-[9px] text-stone-500 uppercase font-semibold">Principal / Controller</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Footer Motto */}
+                    {formData.dmcFooterNote && (
+                      <div className="text-center pt-3 text-[9px] text-stone-400 italic">
+                        {formData.dmcFooterNote}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* ========================================================================= */}
+            {/* STUDENT ID CARD DESIGNER & LIVE PREVIEW STUDIO (FRONT & BACK)             */}
+            {/* ========================================================================= */}
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-blue-500/10 via-blue-500/5 to-transparent border-2 border-blue-400/40 dark:border-blue-500/30 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-blue-200 dark:border-blue-800/60">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-blue-600 text-white shadow-xs">
+                    <CreditCard className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-black text-sm text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                      <span>{isEn ? 'Student Smart ID Card Designer & Settings' : 'طلباء کا اسمارٹ شناختی کارڈ ڈیزائن و ترتیبات'}</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 font-bold">
+                        Smart ID Studio
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      {isEn ? 'Customize student badge theme, orientation, barcodes, emergency contacts, and live front/back view' : 'طلباء کے شناختی کارڈ کے تھیمز، بارڈر، بارکوڈ، کیو آر اور فرنٹ/بیک کا براہِ راست پیش نظارہ'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Flip Card Front/Back Toggle */}
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setStudentCardSide(prev => prev === 'front' ? 'back' : 'front')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-sm transition-all cursor-pointer"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    <span>Flip Card: {studentCardSide === 'front' ? 'Show Back / پچھلا رُخ' : 'Show Front / اگلا رُخ'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Student Card Theme Presets */}
+              <div>
+                <label className="block text-xs font-bold text-stone-800 dark:text-stone-200 mb-2">
+                  {isEn ? 'Student Card Color Theme & Prestige Palette:' : 'کارڈ کا کلر تھیم منتخب کریں:'}
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {[
+                    { id: 'navy_gold', label: '👑 Oxford Navy & Gold' },
+                    { id: 'emerald_classic', label: '🌿 Emerald Classic' },
+                    { id: 'crimson_luxury', label: '🍷 Crimson Luxury' },
+                    { id: 'royal_purple', label: '🔮 Royal Purple' },
+                    { id: 'slate_modern', label: '⚡ Slate Modern' },
+                  ].map(th => (
+                    <button
+                      key={th.id}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, studentCardTheme: th.id as any })}
+                      className={`p-2.5 rounded-xl border-2 text-start transition-all cursor-pointer ${
+                        (formData.studentCardTheme || 'navy_gold') === th.id
+                          ? 'bg-white dark:bg-stone-800 border-blue-500 shadow-md scale-[1.02]'
+                          : 'bg-white/60 dark:bg-stone-900/60 border-stone-200 dark:border-stone-800 hover:border-blue-300'
+                      }`}
+                    >
+                      <span className="font-bold text-xs block text-stone-900 dark:text-stone-100 leading-tight">{th.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Orientation & Form Toggles */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-stone-700 dark:text-stone-300 mb-1">
+                    Orientation / کارڈ رخ
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, studentCardOrientation: 'vertical' })}
+                      className={`py-1.5 px-2 rounded-xl border text-center font-bold text-xs transition-all cursor-pointer ${
+                        (formData.studentCardOrientation || 'vertical') === 'vertical'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-white dark:bg-stone-800 border-stone-200 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      Vertical (Badge)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, studentCardOrientation: 'horizontal' })}
+                      className={`py-1.5 px-2 rounded-xl border text-center font-bold text-xs transition-all cursor-pointer ${
+                        formData.studentCardOrientation === 'horizontal'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-white dark:bg-stone-800 border-stone-200 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      Horizontal (Wallet)
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-stone-700 dark:text-stone-300 mb-1">
+                    Academic Session / تعلیمی سال
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.studentCardValiditySession || '2025-2026'}
+                    onChange={e => setFormData({ ...formData, studentCardValiditySession: e.target.value })}
+                    placeholder="2025-2026"
+                    className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-1.5 text-stone-900 dark:text-stone-100 font-bold"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 grid grid-cols-2 gap-2 pt-1">
+                  {[
+                    { key: 'studentCardShowBarcode', label: 'Barcode / QR Scanner' },
+                    { key: 'studentCardShowBloodGroup', label: 'Blood Group Indicator' },
+                    { key: 'studentCardShowEmergencyPhone', label: 'Emergency Contact' },
+                    { key: 'studentCardShowSignature', label: 'Principal Stamp & Signature' },
+                  ].map(item => {
+                    const isChecked = (formData as any)[item.key] !== false;
+                    return (
+                      <label
+                        key={item.key}
+                        className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 cursor-pointer text-[11px] font-bold text-stone-800 dark:text-stone-200"
+                      >
+                        <span>{item.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={e => setFormData({ ...formData, [item.key]: e.target.checked })}
+                          className="rounded text-blue-600 focus:ring-blue-500 h-4 w-4"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* LIVE STUDENT CARD PREVIEW (FRONT & BACK) */}
+              <div className="pt-2">
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-blue-200 dark:border-blue-800/40">
+                  <div className="flex items-center gap-2">
+                    <Eye className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <span className="text-xs font-black text-stone-900 dark:text-stone-100">
+                      {isEn ? `Live Student Card Preview (${studentCardSide.toUpperCase()} VIEW)` : `طلباء شناختی کارڈ پیش نظارہ (${studentCardSide === 'front' ? 'اگلا رُخ' : 'پچھلا رُخ'})`}
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30">
+                    Theme: {(formData.studentCardTheme || 'navy_gold').replace('_', ' ').toUpperCase()}
+                  </span>
+                </div>
+
+                {/* Card Canvas */}
+                <div className="p-4 sm:p-6 rounded-2xl bg-stone-950/80 border border-blue-500/20 shadow-inner flex justify-center items-center overflow-x-auto">
+                  {/* Card Container */}
+                  <div
+                    className={`preserve-dark rounded-2xl shadow-2xl text-white relative overflow-hidden transition-all border-2 ${
+                      (formData.studentCardOrientation || 'vertical') === 'vertical'
+                        ? 'w-[280px] min-h-[430px]'
+                        : 'w-[420px] min-h-[250px]'
+                    } ${
+                      (formData.studentCardTheme || 'navy_gold') === 'navy_gold'
+                        ? 'border-amber-400/60 bg-gradient-to-b from-blue-950 via-slate-900 to-stone-900 text-white'
+                        : formData.studentCardTheme === 'emerald_classic'
+                        ? 'border-emerald-400/60 bg-gradient-to-b from-emerald-950 via-teal-950 to-stone-900 text-white'
+                        : formData.studentCardTheme === 'crimson_luxury'
+                        ? 'border-rose-400/60 bg-gradient-to-b from-rose-950 via-red-950 to-stone-900 text-white'
+                        : formData.studentCardTheme === 'royal_purple'
+                        ? 'border-purple-400/60 bg-gradient-to-b from-purple-950 via-indigo-950 to-stone-900 text-white'
+                        : 'border-cyan-400/60 bg-gradient-to-b from-slate-900 via-zinc-900 to-black text-white'
+                    }`}
+                  >
+                    {studentCardSide === 'front' ? (
+                      /* FRONT SIDE */
+                      <div className="p-4 flex flex-col justify-between h-full relative">
+                        {/* Top School Header */}
+                        <div className="text-center pb-2 border-b border-white/15 relative">
+                          <div className="flex items-center justify-center gap-1.5">
+                            {formData.logoUrl ? (
+                              <img src={formData.logoUrl} alt="Logo" className="w-8 h-8 rounded-full border border-white/30 object-contain" />
+                            ) : (
+                              <div className="w-7 h-7 rounded-full bg-white/20 text-white flex items-center justify-center text-xs font-black">
+                                🎓
+                              </div>
+                            )}
+                            <h4 className="font-black text-xs uppercase tracking-wider text-white">
+                              {formData.schoolNameEn || formData.madrasaNameEn || 'Educational Institute'}
+                            </h4>
+                          </div>
+                          <span className="text-[8px] font-mono tracking-widest text-amber-300 font-bold uppercase block mt-0.5">
+                            STUDENT IDENTITY CARD
+                          </span>
+                        </div>
+
+                        {/* Student Center Info */}
+                        <div className="py-3 flex flex-col items-center text-center space-y-2">
+                          {/* Student Photo */}
+                          <div className="relative">
+                            <div className="w-20 h-20 rounded-2xl border-2 border-amber-400/70 p-1 bg-white/10 shadow-lg flex items-center justify-center">
+                              <div className="w-full h-full rounded-xl bg-stone-800 text-stone-300 flex items-center justify-center text-3xl font-black">
+                                👤
+                              </div>
+                            </div>
+                            <span className="absolute -bottom-1 -end-1 px-1.5 py-0.5 rounded-md bg-emerald-500 text-white font-mono text-[8px] font-black">
+                              VERIFIED
+                            </span>
+                          </div>
+
+                          <div>
+                            <h5 className="font-black text-sm text-white tracking-wide">
+                              Muhammad Abdullah
+                            </h5>
+                            <p className="text-[10px] text-amber-300 font-urdu font-bold">محمد عبداللہ</p>
+                          </div>
+
+                          <div className="w-full grid grid-cols-2 gap-1.5 text-[10px] bg-white/10 p-2 rounded-xl border border-white/10">
+                            <div className="text-start">
+                              <span className="text-stone-400 block text-[8px] uppercase">Roll No</span>
+                              <span className="font-mono font-black text-white">STD-2025-0104</span>
+                            </div>
+                            <div className="text-end">
+                              <span className="text-stone-400 block text-[8px] uppercase">Class</span>
+                              <span className="font-bold text-white">Grade 10 (Sci)</span>
+                            </div>
+                            {formData.studentCardShowBloodGroup !== false && (
+                              <div className="text-start pt-1 border-t border-white/10">
+                                <span className="text-stone-400 block text-[8px] uppercase">Blood Group</span>
+                                <span className="font-bold text-rose-400">B+ Positive</span>
+                              </div>
+                            )}
+                            <div className="text-end pt-1 border-t border-white/10">
+                              <span className="text-stone-400 block text-[8px] uppercase">Session</span>
+                              <span className="font-bold text-amber-300">{formData.studentCardValiditySession || '2025-2026'}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Bottom Barcode & Signature */}
+                        <div className="pt-2 border-t border-white/15 flex items-center justify-between">
+                          {formData.studentCardShowBarcode !== false ? (
+                            <div className="space-y-0.5">
+                              <div className="font-mono text-[8px] tracking-widest text-stone-400">||| | | || ||| || |||</div>
+                              <span className="text-[7px] text-stone-400 font-mono">0104-2025-OGP</span>
+                            </div>
+                          ) : <div />}
+
+                          {formData.studentCardShowSignature !== false && (
+                            <div className="text-center">
+                              <span className="font-serif italic text-[10px] text-stone-300 font-bold block">H. M. Yaseen</span>
+                              <span className="text-[7px] uppercase tracking-wider text-amber-300 block">Principal Signature</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      /* BACK SIDE */
+                      <div className="p-4 flex flex-col justify-between h-full relative text-white" style={{ backgroundColor: '#1c1917', color: '#ffffff' }}>
+                        {/* Magnetic Strip */}
+                        <div className="h-7 -mx-4 -mt-4 bg-black border-b border-white/20 flex items-center px-4">
+                          <span className="text-[7px] text-stone-500 font-mono tracking-widest">SECURE CAMPUS RFID ACCESS STRIPE</span>
+                        </div>
+
+                        {/* Back Content */}
+                        <div className="space-y-3 py-3 text-center">
+                          <div className="flex justify-center">
+                            <div className="p-1.5 rounded-xl bg-white border border-stone-200">
+                              <QrCode className="w-14 h-14 text-stone-900" />
+                            </div>
+                          </div>
+
+                          <div className="text-[9px] text-stone-300 space-y-1">
+                            <p className="font-bold text-amber-300 uppercase tracking-wider">Instructions & Rules:</p>
+                            <p>1. This card must be worn visibly at all times on campus.</p>
+                            <p>2. Non-transferable. Loss must be reported to office immediately.</p>
+                            <p>3. Required for exam entry and library borrow privileges.</p>
+                          </div>
+
+                          <div className="p-2 rounded-xl bg-white/5 border border-white/10 text-[9px] space-y-0.5">
+                            <span className="text-stone-400 block uppercase font-bold text-[8px]">Campus Helpline & Return</span>
+                            <span className="text-white font-mono">{formData.studentCardEmergencyText || 'Call: 0300-1234567 | info@oxford.edu.pk'}</span>
+                            <span className="text-stone-400 block text-[8px]">{formData.studentCardReturnAddress || formData.address || 'Oxford Grammar Public School, Main Campus'}</span>
+                          </div>
+                        </div>
+
+                        {/* Seal & Issuing Authority */}
+                        <div className="pt-2 border-t border-white/15 text-center text-[8px] text-stone-400 font-mono">
+                          ISSUED BY OXFORD GRAMMAR ERP • VALID TILL {formData.studentCardValiditySession || '2026'}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* ========================================================================= */}
+            {/* TEACHER / FACULTY ID CARD DESIGNER & LIVE PREVIEW STUDIO (FRONT & BACK)    */}
+            {/* ========================================================================= */}
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent border-2 border-emerald-400/40 dark:border-emerald-500/30 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-emerald-200 dark:border-emerald-800/60">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-emerald-600 text-white shadow-xs">
+                    <UserCheck className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-black text-sm text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                      <span>{isEn ? 'Faculty & Staff ID Card Designer & Settings' : 'اساتذہ و اسٹاف کا آفیشل شناختی کارڈ ڈیزائن و ترتیبات'}</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold">
+                        Executive ID Studio
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      {isEn ? 'Customize faculty badges with smart security chips, department designations, and executive gradients' : 'اساتذہ کے اسمارٹ کارڈ، ڈیپارٹمنٹ ڈیزگنیشن، اسمارٹ چپ اور فرنٹ/بیک کا لائیو ڈیزائن'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Flip Card Front/Back Toggle */}
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setTeacherCardSide(prev => prev === 'front' ? 'back' : 'front')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-sm transition-all cursor-pointer"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    <span>Flip Card: {teacherCardSide === 'front' ? 'Show Back / پچھلا رُخ' : 'Show Front / اگلا رُخ'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Faculty Card Themes */}
+              <div>
+                <label className="block text-xs font-bold text-stone-800 dark:text-stone-200 mb-2">
+                  {isEn ? 'Faculty Card Executive Palette & Theme:' : 'اساتذہ کے کارڈ کا تھیم منتخب کریں:'}
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {[
+                    { id: 'navy_executive', label: '🏛️ Executive Navy' },
+                    { id: 'emerald_pro', label: '🌿 Emerald Pro' },
+                    { id: 'ruby_burgundy', label: '💎 Ruby Burgundy' },
+                    { id: 'indigo_tech', label: '⚡ Indigo Tech' },
+                    { id: 'cyber_amber', label: '🌟 Cyber Amber' },
+                  ].map(th => (
+                    <button
+                      key={th.id}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, teacherCardTheme: th.id as any })}
+                      className={`p-2.5 rounded-xl border-2 text-start transition-all cursor-pointer ${
+                        (formData.teacherCardTheme || 'navy_executive') === th.id
+                          ? 'bg-white dark:bg-stone-800 border-emerald-500 shadow-md scale-[1.02]'
+                          : 'bg-white/60 dark:bg-stone-900/60 border-stone-200 dark:border-stone-800 hover:border-emerald-300'
+                      }`}
+                    >
+                      <span className="font-bold text-xs block text-stone-900 dark:text-stone-100 leading-tight">{th.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Orientation & Feature Toggles */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-stone-700 dark:text-stone-300 mb-1">
+                    Orientation / کارڈ رخ
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, teacherCardOrientation: 'vertical' })}
+                      className={`py-1.5 px-2 rounded-xl border text-center font-bold text-xs transition-all cursor-pointer ${
+                        (formData.teacherCardOrientation || 'vertical') === 'vertical'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-white dark:bg-stone-800 border-stone-200 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      Vertical (Badge)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, teacherCardOrientation: 'horizontal' })}
+                      className={`py-1.5 px-2 rounded-xl border text-center font-bold text-xs transition-all cursor-pointer ${
+                        formData.teacherCardOrientation === 'horizontal'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-white dark:bg-stone-800 border-stone-200 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      Horizontal (Wallet)
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-stone-700 dark:text-stone-300 mb-1">
+                    Card Title Urdu / عنوان اردو
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.teacherCardTitleUrdu || 'فیکلٹی و تدریسی کارڈ'}
+                    onChange={e => setFormData({ ...formData, teacherCardTitleUrdu: e.target.value })}
+                    placeholder="فیکلٹی و تدریسی کارڈ"
+                    className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-1.5 text-stone-900 dark:text-stone-100 font-urdu font-bold text-end"
+                    dir="rtl"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 grid grid-cols-2 gap-2 pt-1">
+                  {[
+                    { key: 'teacherCardShowChip', label: 'Smart Security Chip' },
+                    { key: 'teacherCardShowQr', label: 'RFID / Biometric QR' },
+                    { key: 'teacherCardShowBloodGroup', label: 'Blood Group' },
+                    { key: 'teacherCardShowSignature', label: 'Authorized Signatory' },
+                  ].map(item => {
+                    const isChecked = (formData as any)[item.key] !== false;
+                    return (
+                      <label
+                        key={item.key}
+                        className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 cursor-pointer text-[11px] font-bold text-stone-800 dark:text-stone-200"
+                      >
+                        <span>{item.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={e => setFormData({ ...formData, [item.key]: e.target.checked })}
+                          className="rounded text-emerald-600 focus:ring-emerald-500 h-4 w-4"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* LIVE TEACHER CARD PREVIEW (FRONT & BACK) */}
+              <div className="pt-2">
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-emerald-200 dark:border-emerald-800/40">
+                  <div className="flex items-center gap-2">
+                    <Eye className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <span className="text-xs font-black text-stone-900 dark:text-stone-100">
+                      {isEn ? `Live Faculty Card Preview (${teacherCardSide.toUpperCase()} VIEW)` : `اساتذہ شناختی کارڈ پیش نظارہ (${teacherCardSide === 'front' ? 'اگلا رُخ' : 'پچھلا رُخ'})`}
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                    Theme: {(formData.teacherCardTheme || 'navy_executive').replace('_', ' ').toUpperCase()}
+                  </span>
+                </div>
+
+                {/* Card Canvas */}
+                <div className="p-4 sm:p-6 rounded-2xl bg-stone-950/80 border border-emerald-500/20 shadow-inner flex justify-center items-center overflow-x-auto">
+                  {/* Card Container */}
+                  <div
+                    className={`preserve-dark rounded-2xl shadow-2xl text-white relative overflow-hidden transition-all border-2 ${
+                      (formData.teacherCardOrientation || 'vertical') === 'vertical'
+                        ? 'w-[280px] min-h-[430px]'
+                        : 'w-[420px] min-h-[250px]'
+                    } ${
+                      (formData.teacherCardTheme || 'navy_executive') === 'navy_executive'
+                        ? 'border-sky-400/60 bg-gradient-to-b from-slate-950 via-blue-950 to-stone-900 text-white'
+                        : formData.teacherCardTheme === 'emerald_pro'
+                        ? 'border-emerald-400/60 bg-gradient-to-b from-emerald-950 via-teal-950 to-stone-900 text-white'
+                        : formData.teacherCardTheme === 'ruby_burgundy'
+                        ? 'border-rose-400/60 bg-gradient-to-b from-stone-950 via-rose-950 to-red-950 text-white'
+                        : formData.teacherCardTheme === 'indigo_tech'
+                        ? 'border-violet-400/60 bg-gradient-to-b from-indigo-950 via-purple-950 to-stone-900 text-white'
+                        : 'border-amber-400/60 bg-gradient-to-b from-amber-950 via-stone-950 to-black text-white'
+                    }`}
+                  >
+                    {teacherCardSide === 'front' ? (
+                      /* FRONT SIDE */
+                      <div className="p-4 flex flex-col justify-between h-full relative">
+                        {/* Top Header */}
+                        <div className="text-center pb-2 border-b border-white/15 relative">
+                          <div className="flex items-center justify-center gap-1.5">
+                            {formData.logoUrl ? (
+                              <img src={formData.logoUrl} alt="Logo" className="w-8 h-8 rounded-full border border-white/30 object-contain" />
+                            ) : (
+                              <div className="w-7 h-7 rounded-full bg-emerald-500/30 text-white flex items-center justify-center text-xs font-black">
+                                🏛️
+                              </div>
+                            )}
+                            <h4 className="font-black text-xs uppercase tracking-wider text-white">
+                              {formData.schoolNameEn || formData.madrasaNameEn || 'Educational Institute'}
+                            </h4>
+                          </div>
+                          <span className="text-[8px] font-mono tracking-widest text-emerald-300 font-bold uppercase block mt-0.5">
+                            FACULTY & STAFF IDENTITY CARD
+                          </span>
+                        </div>
+
+                        {/* Chip & Photo Row */}
+                        <div className="py-2 flex items-center justify-between px-2">
+                          {formData.teacherCardShowChip !== false ? (
+                            /* Simulated Gold Smart Card Chip */
+                            <div className="w-10 h-8 rounded-md bg-gradient-to-br from-amber-200 via-amber-400 to-amber-600 border border-amber-500 shadow-sm relative overflow-hidden flex items-center justify-center">
+                              <div className="w-full h-[1px] bg-amber-800/40 absolute top-2.5" />
+                              <div className="w-full h-[1px] bg-amber-800/40 absolute bottom-2.5" />
+                              <div className="h-full w-[1px] bg-amber-800/40 absolute left-3" />
+                              <div className="h-full w-[1px] bg-amber-800/40 absolute right-3" />
+                              <span className="text-[6px] font-mono text-amber-950 font-bold">EMV</span>
+                            </div>
+                          ) : <div />}
+
+                          {/* Faculty Photo */}
+                          <div className="w-20 h-20 rounded-2xl border-2 border-emerald-400/70 p-1 bg-white/10 shadow-lg flex items-center justify-center">
+                            <div className="w-full h-full rounded-xl bg-stone-800 text-stone-300 flex items-center justify-center text-3xl font-black">
+                              👨‍🏫
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Faculty Details */}
+                        <div className="text-center space-y-1">
+                          <h5 className="font-black text-sm text-white tracking-wide">
+                            Sir Tariq Mehmood
+                          </h5>
+                          <p className="text-[11px] font-bold text-emerald-300">
+                            Senior Lecturer & Class Incharge
+                          </p>
+                          <p className="text-[9px] text-stone-400 uppercase tracking-wider">
+                            Dept: Science & Mathematics
+                          </p>
+                        </div>
+
+                        {/* Meta Grid */}
+                        <div className="w-full grid grid-cols-2 gap-1.5 text-[10px] bg-white/10 p-2 rounded-xl border border-white/10 my-1">
+                          <div className="text-start">
+                            <span className="text-stone-400 block text-[8px] uppercase">Employee ID</span>
+                            <span className="font-mono font-black text-white">FAC-104</span>
+                          </div>
+                          <div className="text-end">
+                            <span className="text-stone-400 block text-[8px] uppercase">Status</span>
+                            <span className="font-bold text-emerald-300">Permanent Faculty</span>
+                          </div>
+                          {formData.teacherCardShowBloodGroup !== false && (
+                            <div className="text-start pt-1 border-t border-white/10">
+                              <span className="text-stone-400 block text-[8px] uppercase">Blood Group</span>
+                              <span className="font-bold text-rose-400">O+ Positive</span>
+                            </div>
+                          )}
+                          <div className="text-end pt-1 border-t border-white/10">
+                            <span className="text-stone-400 block text-[8px] uppercase">Joined</span>
+                            <span className="font-bold text-stone-200">Aug 2021</span>
+                          </div>
+                        </div>
+
+                        {/* Bottom Signature Row */}
+                        <div className="pt-2 border-t border-white/15 flex items-center justify-between">
+                          <div className="text-[7px] text-stone-400 font-mono">
+                            OFFICIAL CARD • RFID SCAN
+                          </div>
+
+                          {formData.teacherCardShowSignature !== false && (
+                            <div className="text-center">
+                              <span className="font-serif italic text-[10px] text-stone-300 font-bold block">H. M. Yaseen</span>
+                              <span className="text-[7px] uppercase tracking-wider text-emerald-300 block">Authorized Signatory</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      /* BACK SIDE */
+                      <div className="p-4 flex flex-col justify-between h-full relative text-white" style={{ backgroundColor: '#1c1917', color: '#ffffff' }}>
+                        {/* Magnetic Strip */}
+                        <div className="h-7 -mx-4 -mt-4 bg-black border-b border-white/20 flex items-center px-4">
+                          <span className="text-[7px] text-stone-500 font-mono tracking-widest">FACULTY ATTENDANCE RFID STRIPE</span>
+                        </div>
+
+                        {/* Back Content */}
+                        <div className="space-y-3 py-3 text-center">
+                          <div className="flex justify-center">
+                            <div className="p-1.5 rounded-xl bg-white border border-stone-200">
+                              <QrCode className="w-14 h-14 text-stone-900" />
+                            </div>
+                          </div>
+
+                          <div className="text-[9px] text-stone-300 space-y-1">
+                            <p className="font-bold text-emerald-300 uppercase tracking-wider">Faculty Terms & Policy:</p>
+                            <p>1. This card is official property of the school administration.</p>
+                            <p>2. Must be scanned daily at biometric turnstiles for duty attendance.</p>
+                            <p>3. If lost or damaged, notify HR office immediately.</p>
+                          </div>
+
+                          <div className="p-2 rounded-xl bg-white/5 border border-white/10 text-[9px] space-y-0.5">
+                            <span className="text-stone-400 block uppercase font-bold text-[8px]">Administration &amp; Helpdesk</span>
+                            <span className="text-white font-mono">
+                              {formData.phonePrimary || 'Tel: Campus Office'}{formData.email ? ` | ${formData.email}` : ''}
+                            </span>
+                            <span className="text-stone-400 block text-[8px]">{formData.address || formData.schoolNameEn || 'Main Campus'}</span>
+                          </div>
+                        </div>
+
+                        {/* Seal & Issuing Authority */}
+                        <div className="pt-2 border-t border-white/15 text-center text-[8px] text-stone-400 font-mono">
+                          AUTHORIZED BY PRINCIPAL OFFICE • {formData.schoolNameEn || 'OXFORD GRAMMAR'}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Financial Secret PIN Security */}
+            <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 space-y-2.5">
+              <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-bold text-xs">
+                <KeyRound className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                خفیہ مالیاتی پن کوڈ (Financial Secret PIN Code)
+              </div>
+              <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
+                یہ خفیہ 4 ہندسوں والا پن کوڈ ڈیش بورڈ پر کل کیش فنڈز اور فیس ریکوری کی رقم کو چھپانے / دیکھنے (Eye Toggle) کے لیے استعمال ہوتا ہے۔
+              </p>
+              <div className="max-w-xs">
+                <input
+                  type="text"
+                  maxLength={8}
+                  value={formData.financialPin || '1234'}
+                  onChange={(e) => setFormData({ ...formData, financialPin: e.target.value })}
+                  placeholder="1234"
+                  className="w-full text-center tracking-widest font-mono text-base font-bold bg-white dark:bg-stone-900 border border-amber-300 dark:border-amber-700/60 rounded-xl px-3 py-2 text-amber-950 dark:text-amber-200 focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+            </div>
+
+            {/* Admin Username & Password Change Card */}
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-stone-50 to-amber-50/40 dark:from-stone-800/80 dark:to-amber-950/20 border border-amber-200/80 dark:border-amber-800/60 shadow-xs space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-amber-200/60 dark:border-amber-800/40">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                    <Lock className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-sm text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                      ایڈمن اکاؤنٹ لاگ ان و پاس ورڈ تبدیلی
+                      <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-mono font-bold">
+                        Admin Login
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      ایڈمن پینل، لاگ ان اسکرین اور رول سوئچنگ کے لیے نیا یوزر نیم اور پاس ورڈ سیٹ کریں
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {credSuccessMsg && (
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-2 animate-in fade-in">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                  {credSuccessMsg}
+                </div>
+              )}
+
+              {credErrorMsg && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-2 animate-in fade-in">
+                  <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                  {credErrorMsg}
+                </div>
+              )}
+
+              <div className="space-y-3">
+                {/* Admin Username */}
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    ایڈمن یوزر نیم (Admin Username) *
+                  </label>
+                  <div className="relative max-w-sm">
+                    <UserCheck className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+                    <input
+                      type="text"
+                      required
+                      value={adminUsername}
+                      onChange={(e) => setAdminUsername(e.target.value)}
+                      placeholder="admin"
+                      className="w-full text-xs font-mono font-bold bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                  <span className="text-[10px] text-stone-400 mt-1 block">
+                    موجودہ لاگ ان یوزر: <strong className="font-mono text-stone-700 dark:text-stone-300">{dataService.getAdminUser().username}</strong>
+                  </span>
+                </div>
+
+                {/* Passwords Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+                  {/* New Password */}
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                      نیا پاس ورڈ (New Password)
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+                      <input
+                        type={showAdminPassword ? 'text' : 'password'}
+                        value={newAdminPassword}
+                        onChange={(e) => setNewAdminPassword(e.target.value)}
+                        placeholder="نیا پاس ورڈ درج کریں"
+                        className="w-full text-xs font-mono bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-9 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-amber-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAdminPassword(!showAdminPassword)}
+                        className="absolute end-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 cursor-pointer"
+                        title={showAdminPassword ? 'پاس ورڈ چھپائیں' : 'پاس ورڈ دیکھیں'}
+                      >
+                        {showAdminPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                    <span className="text-[10px] text-stone-400 mt-1 block">
+                      اگر پاس ورڈ وہی رکھنا ہو تو خالی چھوڑ دیں
+                    </span>
+                  </div>
+
+                  {/* Confirm Password */}
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                      نئے پاس ورڈ کی تصدیق (Confirm Password)
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+                      <input
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        value={confirmAdminPassword}
+                        onChange={(e) => setConfirmAdminPassword(e.target.value)}
+                        placeholder="دوبارہ نیا پاس ورڈ درج کریں"
+                        disabled={!newAdminPassword}
+                        className="w-full text-xs font-mono bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-9 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-amber-500 disabled:opacity-50"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                        className="absolute end-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-300 cursor-pointer"
+                        title={showConfirmPassword ? 'پاس ورڈ چھپائیں' : 'پاس ورڈ دیکھیں'}
+                      >
+                        {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={handleUpdateAdminCredentials}
+                    disabled={isUpdatingCreds}
+                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="h-4 w-4" />
+                    {isUpdatingCreds ? 'محفوظ ہو رہا ہے...' : 'ایڈمن لاگ ان معلومات تبدیل کریں (Save Admin Login)'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Google Authenticator (2FA) Security Card */}
+            <div className="p-5 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-200/80 dark:border-stone-700">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
+                    <Smartphone className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-sm text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
+                      دو مرحلہ تصدیق (2FA - Google Authenticator)
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-semibold">
+                        100% آف لائن
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      ایڈمن لاگ ان پر Google Authenticator یا 2FAS ایپ سے 6 ہندسوں کا OTP کوڈ
+                    </p>
+                  </div>
+                </div>
+
+                {/* Main Admin 2FA Toggle */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextVal = !formData.twoFactorAdminRequired;
+                    setFormData({ ...formData, twoFactorAdminRequired: nextVal });
+                    onUpdateSettings({ twoFactorAdminRequired: nextVal });
+                  }}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs flex items-center gap-1.5 ${
+                    formData.twoFactorAdminRequired
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-stone-200 hover:bg-stone-300 dark:bg-stone-700 dark:hover:bg-stone-600 text-stone-700 dark:text-stone-300'
+                  }`}
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  {formData.twoFactorAdminRequired ? '2FA فعال ہے (Active)' : '2FA غیر فعال ہے (Disabled)'}
+                </button>
+              </div>
+
+              {/* QR & Setup Details */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                {/* QR Code Container */}
+                <div className="md:col-span-4 flex flex-col items-center justify-center p-3 bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-700 text-center">
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt="Admin 2FA QR"
+                      className="w-36 h-36 rounded-xl border border-stone-100 dark:border-stone-800 shadow-xs"
+                    />
+                  ) : (
+                    <div className="w-36 h-36 flex items-center justify-center text-xs text-stone-400">
+                      کیو آر کوڈ لوڈ ہو رہا ہے...
+                    </div>
+                  )}
+                  <span className="text-[10px] text-stone-500 mt-2 font-medium">
+                    Google Authenticator سے اسکین کریں
+                  </span>
+                </div>
+
+                {/* Key Details & Live Test */}
+                <div className="md:col-span-8 space-y-3">
+                  {/* Secret Key Box */}
+                  <div className="p-3 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] text-stone-400 block font-medium">
+                        دستی خفیہ کوڈ (Secret Key):
+                      </span>
+                      <span className="font-mono text-xs font-bold tracking-wider text-emerald-800 dark:text-emerald-300">
+                        {formatSecretForDisplay(adminSecret)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(adminSecret);
+                        setCopiedSecret(true);
+                        setTimeout(() => setCopiedSecret(false), 2000);
+                      }}
+                      className="p-1.5 rounded-lg bg-stone-100 hover:bg-emerald-50 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-600 hover:text-emerald-600 transition-colors cursor-pointer"
+                      title="کاپی کریں"
+                    >
+                      {copiedSecret ? (
+                        <Check className="h-4 w-4 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Backup Emergency Code */}
+                  <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/80 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] text-amber-800 dark:text-amber-300 font-medium block">
+                        ہنگامی بحالی کوڈ (Emergency Backup Code):
+                      </span>
+                      <span className="font-mono text-xs font-bold text-amber-950 dark:text-amber-100">
+                        {adminBackupCode}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(adminBackupCode);
+                        setCopiedBackup(true);
+                        setTimeout(() => setCopiedBackup(false), 2000);
+                      }}
+                      className="p-1.5 rounded-lg bg-white dark:bg-stone-800 text-amber-800 dark:text-amber-200 hover:text-amber-900 shadow-xs cursor-pointer"
+                      title="کاپی کریں"
+                    >
+                      {copiedBackup ? (
+                        <Check className="h-4 w-4 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Interactive Test Verifier */}
+                  <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/60 space-y-2">
+                    <span className="text-[11px] font-bold text-indigo-950 dark:text-indigo-200 block">
+                      لائیو ٹیسٹ: موبائل سے 6 ہندسوں کا کوڈ چیک کریں
+                    </span>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        maxLength={8}
+                        value={testOtp}
+                        onChange={(e) => {
+                          setTestOtp(e.target.value);
+                          setTestResult(null);
+                        }}
+                        placeholder="000000"
+                        className="w-28 text-center font-mono font-bold text-sm tracking-widest bg-white dark:bg-stone-900 border border-indigo-200 dark:border-indigo-700 rounded-lg px-2 py-1.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleTestVerify}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+                      >
+                        کوڈ کی تصدیق کریں
+                      </button>
+                    </div>
+
+                    {testResult && (
+                      <div
+                        className={`text-[11px] font-semibold flex items-center gap-1.5 pt-1 ${
+                          testResult.success
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {testResult.success ? (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        ) : (
+                          <AlertCircle className="h-3.5 w-3.5" />
+                        )}
+                        {testResult.message}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Teacher 2FA Note */}
+              <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/40 text-[11px] text-emerald-900 dark:text-emerald-200 flex items-start gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  <strong>اساتذہ کے لیے 2FA اختیاری ہے:</strong> اساتذہ پر 2FA زبردستی لاگو نہیں کیا گیا۔ اگر آپ کسی مخصوص استاد کے لیے 2FA آن کرنا چاہتے ہیں تو آپ <strong>شعبۂ اساتذہ (Teachers)</strong> میں جا کر اس استاد کے کارڈ پر موجود بٹن سے باآسانی 1-کلک میں آن یا آف کر سکتے ہیں۔
+                </p>
+              </div>
+            </div>
+
+            {/* 3-Part Bank Challan Designer */}
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-stone-50 to-blue-50/30 dark:from-stone-800/80 dark:to-cyan-950/20 border border-blue-200/80 dark:border-cyan-800/60 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-blue-200/60 dark:border-cyan-800/40">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-700 dark:text-cyan-400 border border-blue-500/20">
+                    <Receipt className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-sm text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                      3-حصص بینک چالان ڈیزائنر (3-Part Bank Challan Designer)
+                      <span className="text-[10px] px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950 text-blue-900 dark:text-cyan-200 font-mono font-bold">
+                        A4 3-Part
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      بینک، ادارہ اور طالب علم کی کاپیاں، اکاؤنٹ نمبر، فیس ڈیڈ لائن اور جرمانہ کی ترتیبات
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {challanSaved && (
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                  بینک چالان کی ترتیبات کامیابی سے محفوظ ہو گئی ہیں۔
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    بینک کا نام (Bank Name) *
+                  </label>
+                  <input
+                    type="text"
+                    value={challanConfig.bankName}
+                    onChange={(e) => setChallanConfig({ ...challanConfig, bankName: e.target.value })}
+                    className="w-full text-xs font-bold bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    کھاتے کا عنوان (Account Title) *
+                  </label>
+                  <input
+                    type="text"
+                    value={challanConfig.accountTitle}
+                    onChange={(e) => setChallanConfig({ ...challanConfig, accountTitle: e.target.value })}
+                    className="w-full text-xs font-bold bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    اکاؤنٹ نمبر / IBAN *
+                  </label>
+                  <input
+                    type="text"
+                    value={challanConfig.accountNumber}
+                    onChange={(e) => setChallanConfig({ ...challanConfig, accountNumber: e.target.value })}
+                    className="w-full text-xs font-mono font-bold bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    برانچ کوڈ (Branch Code)
+                  </label>
+                  <input
+                    type="text"
+                    value={challanConfig.branchCode}
+                    onChange={(e) => setChallanConfig({ ...challanConfig, branchCode: e.target.value })}
+                    className="w-full text-xs font-mono bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    ماہانہ آخری تاریخ (Due Day of Month)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={challanConfig.dueDayOfMonth}
+                    onChange={(e) => setChallanConfig({ ...challanConfig, dueDayOfMonth: Number(e.target.value) || 10 })}
+                    className="w-full text-xs font-mono font-bold bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    یومیہ لیٹ فیس جرمانہ (Rs. Fine per Day)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={challanConfig.lateFeeFinePerDay}
+                    onChange={(e) => setChallanConfig({ ...challanConfig, lateFeeFinePerDay: Number(e.target.value) || 0 })}
+                    className="w-full text-xs font-mono font-bold bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  چالان پر ہدایات (Urdu Instructions)
+                </label>
+                <input
+                  type="text"
+                  value={challanConfig.instructionsUrdu}
+                  onChange={(e) => setChallanConfig({ ...challanConfig, instructionsUrdu: e.target.value })}
+                  className="w-full text-xs bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              {/* 3-Part Live Preview Miniature */}
+              <div className="p-3 rounded-xl bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-700">
+                <div className="text-[10px] font-bold text-stone-500 dark:text-stone-400 mb-2 flex items-center gap-1.5">
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-blue-500" />
+                  3-حصص چالان کا لائیو خاکہ (3-Part Live Layout Preview)
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center text-[10px]">
+                  <div className="p-2 rounded-lg bg-white dark:bg-stone-800 border border-dashed border-stone-300 dark:border-stone-700">
+                    <span className="font-bold text-blue-600 dark:text-cyan-400 block mb-1">1. بینک کاپی (Bank)</span>
+                    <span className="text-[8px] text-stone-400 font-mono block truncate">{challanConfig.bankName}</span>
+                    <span className="text-[8px] text-stone-400 font-mono block truncate">{challanConfig.accountNumber}</span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-white dark:bg-stone-800 border border-dashed border-stone-300 dark:border-stone-700">
+                    <span className="font-bold text-emerald-600 dark:text-[#39FFC8] block mb-1">2. ادارہ کاپی (Institute)</span>
+                    <span className="text-[8px] text-stone-400 font-mono block truncate">Due: {challanConfig.dueDayOfMonth}th</span>
+                    <span className="text-[8px] text-stone-400 font-mono block truncate">Fine: Rs. {challanConfig.lateFeeFinePerDay}/day</span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-white dark:bg-stone-800 border border-dashed border-stone-300 dark:border-stone-700">
+                    <span className="font-bold text-purple-600 dark:text-purple-400 block mb-1">3. طالب علم کاپی (Student)</span>
+                    <span className="text-[8px] text-stone-400 font-mono block truncate">Fee + Sibling Disc</span>
+                    <span className="text-[8px] text-stone-400 font-mono block truncate">Official Stamp</span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={handleSaveChallan}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-all active:scale-95 cursor-pointer flex items-center gap-1.5"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  چالان کی ترتیبات محفوظ کریں (Save Challan Config)
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-3">
+              <button
+                type="submit"
+                className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer"
+              >
+                <Save className="h-4 w-4" />
+                تنظیمات محفوظ کریں (Save Settings)
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* Cloud & Backup Card + Mobile QR LAN Sync */}
+        <div className="lg:col-span-4 space-y-6">
+          {/* Mobile QR Code & Local Wi-Fi LAN Sync Card */}
+          <div className="glass-card p-5 rounded-3xl border border-cyan-500/30 dark:border-cyan-500/20 shadow-xl space-y-4 relative overflow-hidden">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-200/80 dark:border-emerald-950/80">
+              <div className="flex items-center gap-2">
+                <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
+                  <QrCode className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
+                    موبائل کیو آر و لوکل LAN ہم آہنگی
+                  </h3>
+                  <p className="text-[10px] text-stone-500 dark:text-stone-400">
+                    کیبل فری بغیر انٹرنیٹ موبائل رسائی
+                  </p>
+                </div>
+              </div>
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-500 shadow-[0_0_8px_#06b6d4]" />
+              </span>
+            </div>
+
+            {/* QR Code Container */}
+            <div className="flex flex-col items-center justify-center p-3 bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 text-center">
+              {lanQrDataUrl ? (
+                <img
+                  src={lanQrDataUrl}
+                  alt="Local LAN QR Code"
+                  className="w-36 h-36 rounded-xl border border-stone-100 dark:border-stone-800 shadow-sm"
+                />
+              ) : (
+                <div className="w-36 h-36 flex items-center justify-center text-xs text-stone-400">
+                  کیو آر کوڈ لوڈ ہو رہا ہے...
+                </div>
+              )}
+              <span className="text-[10px] text-stone-500 dark:text-stone-400 mt-2 font-medium">
+                موبائل کیمرے سے اسکین کریں
+              </span>
+            </div>
+
+            {/* LAN URL & PIN Details */}
+            <div className="space-y-2.5">
+              <div className="p-2.5 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 flex items-center justify-between text-xs">
+                <div className="min-w-0 flex-1">
+                  <span className="text-[9px] text-stone-400 block">لوکل وائی فائی لنک (LAN URL):</span>
+                  <span className="font-mono font-bold text-cyan-700 dark:text-cyan-300 text-[11px] truncate block">
+                    {lanUrl}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(lanUrl);
+                    setCopiedLanUrl(true);
+                    setTimeout(() => setCopiedLanUrl(false), 2000);
+                  }}
+                  className="p-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-600 hover:text-cyan-600 cursor-pointer"
+                  title="لنک کاپی کریں"
+                >
+                  {copiedLanUrl ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 flex items-center justify-between text-xs">
+                <div>
+                  <span className="text-[9px] text-amber-800 dark:text-amber-300 block">ہم آہنگی پن کوڈ (Sync PIN):</span>
+                  <span className="font-mono font-bold text-amber-950 dark:text-amber-200 text-sm tracking-widest">
+                    {formData.lanSyncPin || '786920'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(formData.lanSyncPin || '786920');
+                    setCopiedLanPin(true);
+                    setTimeout(() => setCopiedLanPin(false), 2000);
+                  }}
+                  className="p-1.5 rounded-lg bg-white dark:bg-stone-800 text-stone-600 hover:text-amber-600 cursor-pointer"
+                  title="پن کوڈ کاپی کریں"
+                >
+                  {copiedLanPin ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer"
+            >
+              <ExternalLink className="h-4 w-4" />
+              بڑا کیو آر کوڈ ڈسپلے کریں (View Full QR)
+            </button>
+          </div>
+
+          <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 p-6 shadow-xs space-y-4">
+            <div className="flex items-center gap-2 pb-2 border-b border-stone-100 dark:border-stone-800">
+              <Database className="h-5 w-5 text-emerald-600" />
+              <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                بیک اپ و ڈیٹا حفاظت
+              </h3>
+            </div>
+
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              آپ اپنے تمام طلباء، اساتذہ، فیس اور حاضری کے ریکارڈ کا مکمل ڈیٹا بیک اپ 1 کلک میں ڈاؤن لوڈ کر کے اپنے پاس محفوظ رکھ سکتے ہیں۔
+            </p>
+
+            <button
+              onClick={onExportBackup}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 font-bold text-xs transition-colors cursor-pointer"
+            >
+              <Download className="h-4 w-4 text-emerald-600" />
+              مکمل ڈیٹا بیک اپ ڈاؤن لوڈ کریں (Download .JSON)
+            </button>
+
+            <label className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 font-bold text-xs transition-colors cursor-pointer">
+              <Upload className="h-4 w-4 text-emerald-600" />
+              فائل سے ڈیٹا بحال کریں (Restore from Backup)
+              <input
+                type="file"
+                accept=".json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = (evt) => {
+                    try {
+                      const data = JSON.parse(evt.target?.result as string);
+                      if (dataService.restoreFullBackup(data)) {
+                        alert('ڈیٹا کامیابی سے بحال ہو گیا ہے! صفحہ ریفریش ہو رہا ہے۔');
+                        window.location.reload();
+                      } else {
+                        alert('بیک اپ فائل کا فارمیٹ درست نہیں ہے۔');
+                      }
+                    } catch (err: any) {
+                      alert('فائل پڑھنے میں غلطی: ' + (err?.message || 'خرابی'));
+                    }
+                  };
+                  reader.readAsText(file);
+                }}
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={async () => {
+                if (confirm(isEn
+                  ? 'Clear all sample/demo students, fees, attendance, and transactions to start fresh with 0 records?'
+                  : 'کیا آپ تمام ڈیمو طلباء، فیس، حاضری اور اکاؤنٹس کا ریکارڈ صاف کر کے نیا اسکول/مدرسہ صفر سے شروع کرنا چاہتے ہیں؟')) {
+                  await dataService.resetToFreshClient();
+                  alert(isEn ? 'Portal reset cleanly with 0 records!' : 'پورٹل صاف ہو گیا ہے! صفحہ ریفریش ہو رہا ہے۔');
+                  window.location.reload();
+                }
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-bold text-xs transition-colors cursor-pointer"
+            >
+              🧹 {isEn ? 'Start Fresh (Clear Demo Data)' : 'نیا آغاز کریں (ڈیمو ڈیٹا صاف کریں)'}
+            </button>
+          </div>
+
+          <div className="bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 rounded-2xl border border-emerald-200/60 dark:border-emerald-800/40 p-5 space-y-3">
+            <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-xs">
+              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              کلاؤڈ سیکیورٹی و انکرپشن
+            </div>
+            <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
+              ڈیٹا کلاؤڈ پر 256-bit انکرپشن کے ساتھ محفوظ ہے۔ تمام کمپیوٹرز اور موبائل فونز پر خودکار ریئل ٹائم ہم آہنگی (Real-time Sync) فعال ہے۔
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Fullscreen Mobile QR Scan Modal */}
+      {showQrModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in"
+          onClick={() => setShowQrModal(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white dark:bg-stone-900 rounded-3xl border border-cyan-500/40 p-6 shadow-2xl relative space-y-5 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-stone-200 dark:border-stone-800">
+              <div className="flex items-center gap-2 text-start">
+                <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400">
+                  <Wifi className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                    موبائل سے براہِ راست جڑیں
+                  </h3>
+                  <p className="text-[11px] text-stone-400">
+                    اسی وائی فائی سے موبائل کنیکٹ کر کے اسکین کریں
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowQrModal(false)}
+                className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer"
+              >
+                <EyeOff className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-4 bg-white rounded-2xl inline-block border-2 border-dashed border-cyan-500/40 shadow-inner">
+              {lanQrDataUrl && (
+                <img
+                  src={lanQrDataUrl}
+                  alt="LAN Sync QR Code Fullscreen"
+                  className="w-56 h-56 mx-auto rounded-xl"
+                />
+              )}
+            </div>
+
+            <div className="p-3 rounded-2xl bg-stone-50 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 text-xs space-y-1">
+              <span className="text-[10px] text-stone-400 block">لوکل ایڈریس (URL):</span>
+              <span className="font-mono font-bold text-cyan-600 dark:text-cyan-300 text-sm">
+                {lanUrl}
+              </span>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 font-bold flex items-center justify-center gap-2">
+              <span>ہم آہنگی پن کوڈ:</span>
+              <span className="font-mono text-base tracking-widest text-amber-600 dark:text-amber-400">
+                {formData.lanSyncPin || '786920'}
+              </span>
+            </div>
+
+            <button
+              onClick={() => setShowQrModal(false)}
+              className="w-full py-2.5 rounded-xl bg-stone-200 dark:bg-stone-800 hover:bg-stone-300 text-stone-800 dark:text-stone-200 text-xs font-bold transition-colors cursor-pointer"
+            >
+              بند کریں (Close)
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
