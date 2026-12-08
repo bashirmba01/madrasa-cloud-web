@@ -12,17 +12,20 @@ interface ClassesViewProps {
 }
 
 const DEPARTMENTS = [
-  { value: 'Hifz', label: 'حفظ القرآن (Hifz)' },
-  { value: 'Nazra', label: 'ناظرہ و تجوید (Nazra)' },
-  { value: 'Hadith', label: 'درسِ نظامی / حدیث (Hadith)' },
-  { value: 'Arabic', label: 'عربی زبان و گرامر (Arabic)' },
-  { value: 'General', label: 'کمپیوٹر و انگلش (General)' },
+  { value: 'School', label: 'Primary & High School (اسکول سیکشن)' },
+  { value: 'College', label: 'College / Intermediate (کالج و انٹرمیڈیٹ)' },
+  { value: 'University', label: 'University / BS-MS (یونیورسٹی ڈپارٹمنٹ)' },
+  { value: 'Science', label: 'Science & STEM (سائنس و ٹیکنالوجی)' },
+  { value: 'CS_IT', label: 'Computer Science & IT (کمپیوٹر سائنس)' },
+  { value: 'Business', label: 'Business & Commerce (کامرس و بزنس)' },
+  { value: 'Languages', label: 'Languages & Arts (زبانیں و آرٹس)' },
+  { value: 'General', label: 'General Studies (عمومی تعلیم)' },
 ];
 
 const emptyForm = {
   name: '',
   nameUrdu: '',
-  department: 'Hifz',
+  department: 'School',
   teacherId: 0,
   feeAmount: 3500,
   capacity: 30,
@@ -76,7 +79,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
     setEditForm({
       name: cls.name,
       nameUrdu: cls.nameUrdu || '',
-      department: cls.department || 'Hifz',
+      department: cls.department || 'School',
       teacherId: cls.teacherId || teachers[0]?.id || 1,
       feeAmount: cls.feeAmount,
       capacity: cls.capacity || 30,
@@ -124,7 +127,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
             required
             value={form.nameUrdu}
             onChange={(e) => setForm((p) => ({ ...p, nameUrdu: e.target.value }))}
-            placeholder="مثلاً: حفظ القرآن - اول"
+            placeholder="مثلاً: جماعت نہم / بی ایس کمپیوٹر سائنس"
             className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
           />
         </div>
@@ -137,7 +140,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
             required
             value={form.name}
             onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-            placeholder="e.g. Hifz-1"
+            placeholder="e.g. Grade 9 / BSCS-1"
             className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
           />
         </div>

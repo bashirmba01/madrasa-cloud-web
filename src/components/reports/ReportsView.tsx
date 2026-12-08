@@ -55,9 +55,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
       {/* Report Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        <div className="p-5 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs space-y-3 flex flex-col justify-between">
+        <div className="p-5 rounded-3xl bg-white dark:bg-[#0d1f1c] border border-emerald-500/20 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all space-y-3 flex flex-col justify-between">
           <div className="space-y-2">
-            <span className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 inline-block">
+            <span className="p-2.5 rounded-2xl bg-gradient-to-br from-emerald-500/15 to-lime-400/15 text-emerald-600 dark:text-lime-400 inline-block border border-emerald-500/20">
               <FileText className="h-5 w-5" />
             </span>
             <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
@@ -69,15 +69,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
           <button
             onClick={() => onNavigate('accounts')}
-            className="w-full py-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-xs font-bold text-stone-800 dark:text-stone-200 transition-colors cursor-pointer"
+            className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-lime-400/90 to-emerald-400/90 hover:from-lime-300 hover:to-emerald-300 text-xs font-black text-slate-950 transition-all cursor-pointer shadow-xs"
           >
-            مالیات کھاتہ کھولیں
+            مالیات کھاتہ کھولیں →
           </button>
         </div>
 
-        <div className="p-5 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs space-y-3 flex flex-col justify-between">
+        <div className="p-5 rounded-3xl bg-white dark:bg-[#0d1f1c] border border-sky-500/20 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all space-y-3 flex flex-col justify-between">
           <div className="space-y-2">
-            <span className="p-2 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 inline-block">
+            <span className="p-2.5 rounded-2xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 inline-block border border-sky-500/20">
               <FileText className="h-5 w-5" />
             </span>
             <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
@@ -89,15 +89,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
           <button
             onClick={() => onNavigate('fees')}
-            className="w-full py-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-xs font-bold text-stone-800 dark:text-stone-200 transition-colors cursor-pointer"
+            className="w-full py-2.5 rounded-2xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-xs font-bold text-stone-800 dark:text-stone-200 transition-colors cursor-pointer"
           >
             فیس پورٹل کھولیں
           </button>
         </div>
 
-        <div className="p-5 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs space-y-3 flex flex-col justify-between">
+        <div className="p-5 rounded-3xl bg-white dark:bg-[#0d1f1c] border border-amber-500/20 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all space-y-3 flex flex-col justify-between">
           <div className="space-y-2">
-            <span className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 inline-block">
+            <span className="p-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 inline-block border border-amber-500/20">
               <FileText className="h-5 w-5" />
             </span>
             <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
@@ -109,7 +109,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
           <button
             onClick={() => onNavigate('attendance')}
-            className="w-full py-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-xs font-bold text-stone-800 dark:text-stone-200 transition-colors cursor-pointer"
+            className="w-full py-2.5 rounded-2xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-xs font-bold text-stone-800 dark:text-stone-200 transition-colors cursor-pointer"
           >
             حاضری پورٹل کھولیں
           </button>
@@ -117,7 +117,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       </div>
 
       {/* Printable Financial Summary Sheet */}
-      <div className="p-6 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs space-y-4">
+      <div className="p-6 rounded-3xl bg-white dark:bg-[#0d1f1c] border border-stone-200/80 dark:border-emerald-950/60 shadow-xs space-y-4">
         <div className="flex justify-between items-center pb-3 border-b border-stone-100 dark:border-stone-800">
           <div>
             <h3 className="font-bold text-base text-stone-900 dark:text-stone-100">
@@ -125,37 +125,44 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </h3>
             <p className="text-xs text-stone-500">کلاؤڈ ڈیٹا بیس سے خودکار حساب کتاب</p>
           </div>
-          <span className="font-mono text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span className="font-mono text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
             Status: Balanced
           </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/60 text-center">
+          <div className="p-4 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-800/40 text-center">
             <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
               کل آمدنی (Total Inflow)
             </span>
-            <p className="text-2xl font-black text-emerald-900 dark:text-emerald-100 mt-1">
+            <p className="text-2xl font-black font-mono tabular-nums text-emerald-900 dark:text-emerald-100 mt-1">
               {formatCurrency(totalIncome)}
             </p>
           </div>
 
-          <div className="p-4 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200/60 text-center">
+          <div className="p-4 rounded-2xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-800/40 text-center">
             <span className="text-xs font-semibold text-rose-800 dark:text-rose-300">
               کل اخراجات (Total Outflow)
             </span>
-            <p className="text-2xl font-black text-rose-900 dark:text-rose-100 mt-1">
+            <p className="text-2xl font-black font-mono tabular-nums text-rose-900 dark:text-rose-100 mt-1">
               {formatCurrency(totalExpense)}
             </p>
           </div>
 
-          <div className="p-4 rounded-xl bg-teal-50/50 dark:bg-teal-950/20 border border-teal-200/60 text-center">
-            <span className="text-xs font-semibold text-teal-800 dark:text-teal-300">
+          <div className="tokari-wallet-card preserve-dark p-4 rounded-2xl border border-lime-400/35 text-center flex flex-col justify-between space-y-2">
+            <span className="text-xs font-extrabold uppercase tracking-wider opacity-85">
               خالص محفوظ کیش (Net Reserve)
             </span>
-            <p className="text-2xl font-black text-teal-900 dark:text-teal-100 mt-1">
+            <p className="text-2xl font-black font-mono tabular-nums">
               {formatCurrency(totalIncome - totalExpense)}
             </p>
+            <div className="grid gap-0.5 h-3.5 items-end" style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}>
+              {Array.from({ length: 24 }).map((_, i) => {
+                const ratio = totalIncome > 0 ? Math.max(15, Math.min(100, Math.round(((totalIncome - totalExpense) / totalIncome) * 100))) : 50;
+                const lit = i < Math.round((ratio / 100) * 24);
+                return <div key={i} className={`h-full rounded-xs ${lit ? 'bg-current opacity-95' : 'bg-current opacity-20'}`} />;
+              })}
+            </div>
           </div>
         </div>
       </div>

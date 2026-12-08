@@ -248,9 +248,9 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
 
   // Derived Institutional Names
   const schoolNameUrdu =
-    doc.instituteNameUrdu || settings.schoolNameUr || settings.madrasaNameUr || 'آکسفورڈ پبلک ہائی اسکول و جامعہ';
+    doc.instituteNameUrdu || settings.schoolNameUr || settings.madrasaNameUr || 'آکسفورڈ پبلک ہائی اسکول و یونیورسٹی';
   const schoolNameEnglish =
-    doc.instituteName || settings.schoolNameEn || settings.madrasaNameEn || 'Oxford Public School & Jamia';
+    doc.instituteName || settings.schoolNameEn || settings.madrasaNameEn || 'Oxford Public School & University';
   const addressText = doc.instituteAddress || settings.address || 'کوئٹہ، بلوچستان، پاکستان';
   const phoneText = doc.institutePhone || settings.phonePrimary || '081-2839201';
   const activeLogo = doc.logoUrl || settings.logoUrl || './assets/logo.jpg';

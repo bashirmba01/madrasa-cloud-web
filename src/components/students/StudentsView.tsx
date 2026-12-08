@@ -14,6 +14,8 @@ import {
   GraduationCap,
   History,
   CheckCircle2,
+  Download,
+  Upload,
 } from 'lucide-react';
 import { Badge } from '../common/Badge';
 import { Student, ClassItem, ConcessionReason, Role, AcademicPromotionHistory } from '../../types';
@@ -42,6 +44,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   role = 'admin',
 }) => {
   const { t, language } = useLanguage();
+  const currentSettings = dataService.getSettings();
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -100,6 +103,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     });
     setIsModalOpen(true);
   };
+
+  React.useEffect(() => {
+    const onOpenAdmission = () => handleOpenAdd();
+    window.addEventListener('school_open_new_admission', onOpenAdmission);
+    return () => window.removeEventListener('school_open_new_admission', onOpenAdmission);
+  });
 
   const handleOpenEdit = (student: Student) => {
     setEditingStudent(student);
@@ -215,6 +224,107 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   };
 
+  const handleExportCsv = () => {
+    const headers = ['admissionNo', 'fullName', 'fatherName', 'gender', 'classId', 'guardianPhone', 'monthlyFee', 'status'];
+    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = filtered.map((s) => headers.map((h) => esc((s as any)[h])).join(','));
+    const csv = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `school-students-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const handleDownloadSampleCsv = () => {
+    const sample = [
+      'admissionNo,fullName,fatherName,gender,className,guardianPhone,monthlyFee',
+      'STD-0501,Muhammad Bilal,Ahmed Raza,Male,Class 5,0300-1122334,3500',
+      'STD-0502,Ayesha Siddiqa,Tariq Mehmood,Female,Class 6,0321-4455667,4000',
+    ].join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\uFEFF' + sample], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'school-students-template.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const handleImportCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '').replace(/^\uFEFF/, '');
+      const lines = text.split(/\r?\n/).filter((l) => l.trim());
+      if (lines.length < 2) {
+        alert(language === 'en' ? 'CSV file has no data rows.' : 'CSV فائل میں کوئی ڈیٹا موجود نہیں۔');
+        return;
+      }
+      const parseLine = (line: string) => {
+        const out: string[] = [];
+        let cur = '';
+        let inQ = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+            else inQ = !inQ;
+          } else if (ch === ',' && !inQ) {
+            out.push(cur.trim());
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        out.push(cur.trim());
+        return out;
+      };
+      const hdrs = parseLine(lines[0]).map((h) => h.toLowerCase());
+      let added = 0;
+      for (let i = 1; i < lines.length; i++) {
+        const vals = parseLine(lines[i]);
+        const row: Record<string, string> = {};
+        hdrs.forEach((h, idx) => { row[h] = vals[idx] || ''; });
+        const fullName = row.fullname || row.full_name || row.name || '';
+        const fatherName = row.fathername || row.father_name || '';
+        if (!fullName) continue;
+        const clsMatch = classes.find((c) => c.name.toLowerCase() === String(row.classname || row.class || '').toLowerCase());
+        onAddStudent({
+          admissionNo: row.admissionno || row.admission_no || `STD-${String(students.length + added + 1).padStart(4, '0')}`,
+          fullName,
+          fullNameUrdu: row.fullnameurdu || '',
+          fatherName: fatherName || '—',
+          fatherNameUrdu: '',
+          dob: row.dob || '2014-01-01',
+          gender: String(row.gender || '').toLowerCase().startsWith('m') ? 'Male' : 'Female',
+          cnicFormB: row.b_form || row.cnicformb || '',
+          classId: Number(row.classid) || clsMatch?.id || classes[0]?.id || 1,
+          admissionDate: new Date().toISOString().split('T')[0],
+          address: row.address || '',
+          phone: row.phone || row.guardianphone || '',
+          guardianPhone: row.guardianphone || row.guardian_phone || row.phone || '',
+          whatsapp: row.whatsapp || row.guardianphone || '',
+          bloodGroup: 'B+',
+          monthlyFee: Number(row.monthlyfee || row.monthly_fee) || 3500,
+          feeConcessionPct: 0,
+          status: 'Regular',
+          notes: '',
+          photoPath: '',
+        });
+        added++;
+      }
+      alert(language === 'en' ? `Imported ${added} students!` : `${added} طلباء کامیابی سے شامل ہو گئے!`);
+    };
+    reader.readAsText(file, 'UTF-8');
+  };
+
   // Filter students
   const filtered = students.filter((s) => {
     const matchSearch =
@@ -245,6 +355,26 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
         {role !== 'teacher' && (
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleExportCsv}
+              className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 font-bold text-xs transition-all cursor-pointer"
+              title="Export Students CSV"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {language === 'en' ? 'Export CSV' : 'ایکسپورٹ CSV'}
+            </button>
+            <button
+              onClick={handleDownloadSampleCsv}
+              className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 font-bold text-xs transition-all cursor-pointer"
+              title="Download Sample Student CSV Template"
+            >
+              📄 {language === 'en' ? 'Template' : 'سانچہ'}
+            </button>
+            <label className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs transition-all cursor-pointer">
+              <Upload className="h-3.5 w-3.5" />
+              {language === 'en' ? 'Import CSV' : 'امپورٹ CSV'}
+              <input type="file" accept=".csv" onChange={handleImportCsv} className="hidden" />
+            </label>
             <button
               onClick={handleOpenPromotion}
               className="flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold text-xs transition-all shadow-sm active:scale-95 cursor-pointer"
@@ -331,7 +461,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       student.whatsapp,
                       `السلام علیکم ورحمۃ اللہ، محترم سرپرست! طالب علم ${
                         student.fullNameUrdu || student.fullName
-                      } (داخلہ نمبر: ${student.admissionNo}) جامعہ السلفیہ دعوۃ الحق کوئٹہ میں زیر تعلیم ہے۔`
+                      } (داخلہ نمبر: ${student.admissionNo}) ${currentSettings.schoolNameUr || currentSettings.schoolNameEn || 'ہمارے تعلیمی ادارے'} میں زیر تعلیم ہے۔`
                     )
                   : '#';
 

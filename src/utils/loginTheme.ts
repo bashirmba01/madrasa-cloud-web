@@ -42,7 +42,7 @@ export const LOGIN_THEME_PRESETS: Record<Exclude<LoginHeroPresetId, 'custom'>, L
   },
   amber_gold: {
     id: 'amber_gold',
-    labelEn: 'Islamic Gold & Amber',
+    labelEn: 'Royal Gold & Amber',
     labelUr: 'سنہری گولڈ و امبر',
     primaryHex: '#B45309',
     secondaryHex: '#231608',
@@ -84,8 +84,8 @@ export function resolveLoginTheme(settings?: Partial<MadrasaSettings> | null, is
   const titleHex = settings?.loginHeroPreset === 'custom' && customHex ? '#FFFFFF' : preset.titleColorHex;
   const glowHex = settings?.loginHeroPreset === 'custom' && customHex ? customHex : preset.glowHex;
 
-  const fallbackNameEn = settings?.schoolNameEn || settings?.madrasaNameEn || 'School & Madrasa ERP';
-  const fallbackNameUr = settings?.schoolNameUr || settings?.madrasaNameUr || 'اسکول و مدرسہ کلاؤڈ پورٹل';
+  const fallbackNameEn = settings?.schoolNameEn || settings?.madrasaNameEn || 'School & University ERP';
+  const fallbackNameUr = settings?.schoolNameUr || settings?.madrasaNameUr || 'اسکول و یونیورسٹی کلاؤڈ پورٹل';
 
   const heroTitle = isEn
     ? (settings?.loginTitleEn?.trim() || fallbackNameEn)

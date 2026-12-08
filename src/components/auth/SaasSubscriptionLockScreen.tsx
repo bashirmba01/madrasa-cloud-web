@@ -16,6 +16,7 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import { SchoolSubscriptionHealth, saasSubscriptionService } from '../../services/saasSubscriptionService';
+import { useLanguage } from '../../context/LanguageContext';
 
 interface SaasSubscriptionLockScreenProps {
   health: SchoolSubscriptionHealth;
@@ -28,6 +29,14 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
   instituteName,
   onRefresh,
 }) => {
+  const { language } = useLanguage();
+  const isEn = language === 'en';
+  function tr(enText: string, urText: string, psText?: string, arText?: string): string;
+  function tr(enText: React.ReactNode, urText: React.ReactNode, psText?: React.ReactNode, arText?: React.ReactNode): React.ReactNode;
+  function tr(enText: React.ReactNode, urText: React.ReactNode, psText?: React.ReactNode, arText?: React.ReactNode) {
+    return language === 'ur' ? urText : language === 'ps' ? (psText || urText) : language === 'ar' ? (arText || urText) : enText;
+  }
+  const fontCls = isEn ? '' : 'font-urdu';
   const [activationKey, setActivationKey] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ success?: boolean; message?: string } | null>(null);
   const [isActivating, setIsActivating] = useState(false);
@@ -44,7 +53,7 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
   }, [onRefresh]);
 
   const whatsappUrl = `https://wa.me/923037700067?text=${encodeURIComponent(
-    `Assalam-o-Alaikum MBA Software Hub, I want to activate/renew our Cloud School & Madrasa ERP Portal:\n\n` +
+    `Assalam-o-Alaikum MBA Software Hub, I want to activate/renew our Cloud School & University ERP Portal:\n\n` +
     `🌐 Portal Domain: ${health.domain}\n` +
     `🏫 Institute: ${instituteName || health.clientName}\n\n` +
     `Please activate or send our Cloud SaaS Key.`
@@ -88,40 +97,64 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
             <Lock className="w-6 h-6" />
           </div>
           <div>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-400 text-[10px] font-black uppercase border border-rose-500/30">
-              <span>{health.isRevoked ? 'Portal Revoked' : 'Subscription Required'}</span>
-              <span>•</span>
-              <span>پورٹل معطل</span>
+            <div className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-400 text-[10px] font-black uppercase border border-rose-500/30 ${fontCls}`}>
+              <span>
+                {health.isRevoked
+                  ? tr('Portal Revoked', 'پورٹل منسوخ', 'پورټل لغوه شوی', 'تم إلغاء البوابة')
+                  : tr('Subscription Required', 'سبسکرپشن درکار ہے', 'ګډون ته اړتیا ده', 'الاشتراك مطلوب')}
+              </span>
             </div>
             <h2 className="text-xl font-black text-white mt-1 flex items-center gap-2">
               <GraduationCap className="w-5 h-5 text-emerald-400" />
               <span>{instituteName || health.clientName}</span>
             </h2>
-            <p className="text-xs text-slate-400 font-mono">{health.domain} • Cloud School &amp; Madrasa SaaS</p>
+            <p className={`text-xs text-slate-400 font-mono ${fontCls}`}>
+              {health.domain} • {tr('Cloud School & University SaaS', 'کلاؤڈ اسکول و یونیورسٹی ساس', 'کلاوډ ښوونځی او پوهنتون ساس', 'سحابة المدارس والجامعات')}
+            </p>
           </div>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-emerald-950/40 border border-emerald-500/30 flex items-center gap-3 text-xs text-emerald-300">
           <Database className="w-5 h-5 text-emerald-400 shrink-0" />
-          <div>
-            <span className="font-black">ڈیٹا 100% محفوظ ہے (Data Preserved): </span>
-            <span>آپ کے تمام طلباء، فیس ریکارڈز، حاضری اور امتحانی نتائج کلاؤڈ پر محفوظ ہیں۔</span>
+          <div className={fontCls}>
+            {tr(
+              <>
+                <span className="font-black">Data 100% Preserved: </span>
+                <span>All student records, fee ledgers, attendance, and exam results remain safely preserved in the cloud.</span>
+              </>,
+              <>
+                <span className="font-black">ڈیٹا 100% محفوظ ہے: </span>
+                <span>آپ کے تمام طلباء، فیس ریکارڈز، حاضری اور امتحانی نتائج کلاؤڈ پر محفوظ ہیں۔</span>
+              </>,
+              <>
+                <span className="font-black">ډیټا ۱۰۰٪ خوندي ده: </span>
+                <span>ستاسو ټول د زده‌کوونکو، فیسونو، حاضرۍ او پایلو ریکارډونه په کلاوډ کې خوندي دي.</span>
+              </>,
+              <>
+                <span className="font-black">البيانات محفوظة 100%: </span>
+                <span>جميع سجلات الطلاب والرسوم والحضور والنتائج محفوظة بأمان في السحابة.</span>
+              </>
+            )}
           </div>
         </div>
 
         {health.isRevoked && (
           <div className="p-4 rounded-2xl bg-rose-950/80 border border-rose-500/60 flex items-start gap-3 text-xs text-rose-200">
             <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-            <div>
-              <div className="font-black text-rose-300 text-sm">لائسنس منسوخ (Revoked by MBA Software Hub)</div>
-              <p className="mt-1">{health.messageUrdu}</p>
+            <div className={fontCls}>
+              <div className="font-black text-rose-300 text-sm">
+                {tr('License Revoked by Vendor', 'لائسنس منسوخ کر دیا گیا', 'لایسنس لغوه شوی دی', 'تم إلغاء الترخيص')}
+              </div>
+              <p className="mt-1">{tr(health.messageEnglish, health.messageUrdu)}</p>
             </div>
           </div>
         )}
 
         <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs">
           <div className="min-w-0">
-            <span className="text-slate-400 block text-[10px]">Portal Domain (اسکول ویب لنک):</span>
+            <span className={`text-slate-400 block text-[10px] ${fontCls}`}>
+              {tr('Portal Domain:', 'پورٹل ڈومین:', 'د پورټل ډومین:', 'نطاق البوابة:')}
+            </span>
             <span className="font-mono font-bold text-cyan-300 flex items-center gap-1.5">
               <Globe className="w-3.5 h-3.5" />
               {health.domain}
@@ -130,36 +163,54 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
           <button
             type="button"
             onClick={handleCopyDomain}
-            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer"
+            className={`px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer ${fontCls}`}
           >
             {copiedDomain ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copiedDomain ? 'Copied' : 'Copy Domain'}</span>
+            <span>{copiedDomain ? tr('Copied', 'کاپی ہو گیا') : tr('Copy Domain', 'لنک کاپی کریں')}</span>
           </button>
         </div>
 
         {!health.isRevoked && !health.isTrial && (
           <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-950/80 to-teal-950/60 border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-black text-emerald-300">🌐 7-Day Free Web Trial (مفت ٹرائل)</div>
+            <div className={fontCls}>
+              <div className="text-xs font-black text-emerald-300">
+                🌐 {tr('1-Month (30-Day) Free Web Trial — 1 Trial / IP', '1 ماہ (30 دن) کا مفت ویب ٹرائل — 1 فی آئی پی')}
+              </div>
               <p className="text-[11px] text-slate-300 mt-0.5">
-                اسکول اور مدرسہ کلاؤڈ پورٹل 7 دن کے لیے مفت آزمائیں۔
+                {tr(
+                  'Try the complete School & University Cloud Portal free for 30 days.',
+                  'اسکول اور یونیورسٹی کلاؤڈ پورٹل 1 ماہ (30 دن) کے لیے مفت آزمائیں۔'
+                )}
               </p>
             </div>
             <button
               type="button"
               onClick={handleStartTrial}
               disabled={isActivating}
-              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shrink-0 cursor-pointer"
+              className={`px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shrink-0 cursor-pointer ${fontCls}`}
             >
-              🚀 Start 7-Day Trial
+              🚀 {tr('Start 1-Month Trial', 'مفت ٹرائل شروع کریں')}
             </button>
           </div>
         )}
 
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className={`p-3 rounded-2xl bg-slate-950/80 border border-cyan-500/30 text-center ${fontCls}`}>
+            <div className="text-[10px] font-black uppercase text-cyan-300">{tr('Monthly Cloud SaaS', 'ماہانہ کلاؤڈ پلان')}</div>
+            <div className="text-lg font-black text-white mt-0.5">$5 <span className="text-xs font-normal text-slate-400">/ {tr('month', 'ماہ')}</span></div>
+            <div className="text-[10px] text-slate-400">{tr('Full Portal · Updates & AI Ready', 'مکمل پورٹل · اپڈیٹس و اے آئی')}</div>
+          </div>
+          <div className={`p-3 rounded-2xl bg-slate-950/80 border border-amber-500/40 text-center ${fontCls}`}>
+            <div className="text-[10px] font-black uppercase text-amber-300">{tr('One-Time Lifetime', 'لائف ٹائم لائسنس')}</div>
+            <div className="text-lg font-black text-white mt-0.5">$120 <span className="text-xs font-normal text-slate-400">{tr('one-time', 'ایک بار')}</span></div>
+            <div className="text-[10px] text-slate-400">{tr('Permanent License · Zero Monthly Fee', 'مستقل لائسنس · کوئی ماہانہ فیس نہیں')}</div>
+          </div>
+        </div>
+
         <form onSubmit={handleActivate} className="space-y-3 pt-2 border-t border-slate-800">
-          <label className="block text-xs font-bold text-slate-300 flex items-center gap-1.5">
+          <label className={`block text-xs font-bold text-slate-300 flex items-center gap-1.5 ${fontCls}`}>
             <KeyRound className="w-4 h-4 text-cyan-400" />
-            <span>Enter Cloud SaaS Key (لائسنس کی درج کریں):</span>
+            <span>{tr('Enter Cloud SaaS Key:', 'کلاؤڈ لائسنس کی درج کریں:')}</span>
           </label>
           <div className="flex gap-2">
             <input
@@ -172,9 +223,9 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
             <button
               type="submit"
               disabled={isActivating}
-              className="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-black text-xs cursor-pointer"
+              className={`px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-black text-xs cursor-pointer ${fontCls}`}
             >
-              Activate
+              {tr('Activate', 'فعال کریں')}
             </button>
           </div>
           {statusMsg && (
@@ -199,16 +250,16 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
             className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
           >
             <MessageSquare className="w-4 h-4" />
-            <span>Activate / Renew via WhatsApp</span>
+            <span className={fontCls}>{tr('Activate / Renew via WhatsApp', 'واٹس ایپ کے ذریعے فعال کریں')}</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
           <button
             type="button"
             onClick={() => saasSubscriptionService.syncSaasDomainStatus().then(() => onRefresh())}
-            className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer"
+            className={`px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer ${fontCls}`}
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>Check Status</span>
+            <span>{tr('Check Status', 'اسٹیٹس چیک کریں')}</span>
           </button>
         </div>
 

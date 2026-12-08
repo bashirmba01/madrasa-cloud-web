@@ -142,7 +142,7 @@ export async function verifyTOTPCode(
  */
 export function getOtpAuthUrl(
   account: string,
-  issuer: string = 'Madrasa Taleem Portal',
+  issuer: string = 'School & University Portal',
   secret: string
 ): string {
   const cleanSecret = secret.toUpperCase().replace(/[\s-]/g, '');

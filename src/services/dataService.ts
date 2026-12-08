@@ -113,8 +113,10 @@ function buildTenantDefaults(): Record<string, any> {
   // Fresh client domain (e.g. instisedu.mbasofthub.com): clean institute profile + 0 mock students/fees/ledger clutter
   const slugLabel = tenantDomain.split('.')[0].toUpperCase();
   const isInstisedu = tenantDomain.startsWith('instisedu');
-  const instNameEn = isInstisedu ? 'Institute Of Islamic Education' : `${slugLabel} Educational Institute`;
-  const instNameUr = isInstisedu ? 'إدارة العلوم الإسلامية' : `${slugLabel} تعلیمی ادارہ`;
+  let customShop = '';
+  try { customShop = sessionStorage.getItem('mba_school_shop') || ''; } catch {}
+  const instNameEn = customShop || (isInstisedu ? 'Institute Of Islamic Education' : `${slugLabel} Educational Institute`);
+  const instNameUr = customShop || (isInstisedu ? 'إدارة العلوم الإسلامية' : `${slugLabel} تعلیمی ادارہ`);
 
   const clientSettings: MadrasaSettings = {
     ...INITIAL_SETTINGS,
@@ -129,9 +131,9 @@ function buildTenantDefaults(): Record<string, any> {
     address: 'Main Campus',
     addressUr: 'مرکزی کیمپس',
     email: `info@${tenantDomain}`,
-    instituteMode: 'hybrid',
-    enableMadrasaFeatures: true,
-    enableHifzDiary: true,
+    instituteMode: isInstisedu ? 'hybrid' : 'school',
+    enableMadrasaFeatures: isInstisedu,
+    enableHifzDiary: isInstisedu,
     twoFactorAdminRequired: false,
     dmcHeaderNote: instNameEn,
     dmcFooterNote: `Knowledge is Light • ${instNameEn}`,
@@ -418,7 +420,7 @@ class DataService {
       modified = true;
     }
     if (!s.instituteMode) {
-      s.instituteMode = defaults.instituteMode || 'hybrid';
+      s.instituteMode = defaults.instituteMode || 'school';
       modified = true;
     }
     if (s.enableDonations === undefined) {

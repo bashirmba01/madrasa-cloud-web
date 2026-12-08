@@ -656,7 +656,7 @@ export const TransportManagementView: React.FC = () => {
               {/* Header */}
               <div className="text-center border-b pb-3">
                 <h2 className="text-base font-black uppercase tracking-wider text-stone-900">
-                  {dataService.getSettings().schoolNameEn || dataService.getSettings().madrasaNameEn || 'School & Madrasa Cloud ERP'}
+                  {dataService.getSettings().schoolNameEn || dataService.getSettings().madrasaNameEn || 'School & University Cloud ERP'}
                 </h2>
                 <p className="text-[11px] text-stone-500">Transport Fleet & Student Logistics Department</p>
                 <div className="inline-block mt-2 px-3 py-1 rounded bg-stone-900 text-amber-300 font-bold text-xs uppercase tracking-wide">

@@ -75,7 +75,7 @@ function verifySaasKeyLocally(keyInput: string, domain: string): { valid: boolea
   }
   const [, , productCode, expHex, limitsHex, keyDomainHash, keySig] = parts;
   if (!['SCH', 'MAD', 'SCHOOL', 'ALL'].includes(productCode)) {
-    return { valid: false, message: `Product Mismatch: Key is for ${productCode}, not School/Madrasa (SCH).` };
+    return { valid: false, message: `Product Mismatch: Key is for ${productCode}, not School & University Portal (SCH).` };
   }
   const expectedHash = computeDomainHash8(domain);
   if (keyDomainHash !== expectedHash && keyDomainHash !== 'ANYCLOUD') {
@@ -195,7 +195,7 @@ class SchoolSaasSubscriptionService {
         daysRemaining: saas.daysRemaining || 0,
         graceDaysRemaining: saas.graceDaysRemaining || 0,
         expiryDate: saas.expiresAt || 'Unactivated',
-        messageUrdu: 'اس اسکول/مدرسہ پورٹل کو فعال کرنے کے لیے Cloud SaaS Key درج کریں یا 7 دن کا مفت ٹرائل شروع کریں۔',
+        messageUrdu: 'اس اسکول و یونیورسٹی پورٹل کو فعال کرنے کے لیے Cloud SaaS Key درج کریں یا 1 ماہ (30 دن) کا مفت ٹرائل شروع کریں۔',
         messageEnglish: `Cloud SaaS Portal (${domain}) requires activation or license key.`,
       };
     }
@@ -297,7 +297,7 @@ class SchoolSaasSubscriptionService {
         return { success: false, message: data.message || 'Trial cannot be started for this domain.' };
       }
       await this.syncSaasDomainStatus();
-      return { success: true, message: data.message || '7-Day Free Web Trial activated!' };
+      return { success: true, message: data.message || '1-Month (30-Day) Free Web Trial activated!' };
     } catch {
       return { success: false, message: 'Server unreachable. Please try again in a few seconds.' };
     }

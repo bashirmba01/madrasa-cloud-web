@@ -257,6 +257,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </div>
 
+      {/* Tokari-style Compact Campus Fee & Sync Wallet Pill */}
+      <div
+        onClick={() => onTabChange(role === 'student' ? 'fees' : 'reports')}
+        className="mx-3 mb-2 p-3 rounded-2xl bg-gradient-to-br from-[#0e1b16] to-[#08100d] border border-lime-400/25 text-white cursor-pointer hover:border-lime-400/55 transition-all shadow-lg relative z-10"
+      >
+        <div className="flex items-center justify-between text-[10px] font-mono text-stone-400">
+          <span>{isEn ? 'Campus Cloud' : 'کیمپس کلاؤڈ'}</span>
+          <span className="text-lime-400 font-bold">● Sync Active</span>
+        </div>
+        <div className="mt-1 flex items-baseline justify-between">
+          <span className="text-sm font-black tracking-tight tabular-nums">
+            {isEn ? 'Live Ledger Ready' : 'لائیو ریکارڈ فعال'}
+          </span>
+          <span className="text-[10px] font-mono text-emerald-300">{role.toUpperCase()}</span>
+        </div>
+        <div className="mt-2 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+          <div className="h-full rounded-full bg-gradient-to-r from-lime-400 to-emerald-400 w-4/5" />
+        </div>
+      </div>
+
       {/* Footer Controls: Language & Theme */}
       <div className="p-3.5 border-t border-stone-100 dark:border-emerald-950/80 space-y-3 bg-stone-50/70 dark:bg-[#040e0c]/80 relative z-10 backdrop-blur-md">
         <div className="flex items-center gap-2">

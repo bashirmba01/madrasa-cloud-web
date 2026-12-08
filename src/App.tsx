@@ -69,8 +69,8 @@ const AppContent: React.FC = () => {
   const refreshSaasHealth = () => setSaasHealth(saasSubscriptionService.getHealth());
 
   useEffect(() => {
-    const schoolName = settings.schoolNameEn || settings.madrasaNameEn || 'School & Madrasa ERP';
-    document.title = `${schoolName} — School Management & ERP System`;
+    const schoolName = settings.schoolNameEn || settings.madrasaNameEn || 'School & University ERP';
+    document.title = `${schoolName} — School & University Management ERP`;
   }, [settings.schoolNameEn, settings.madrasaNameEn]);
 
   // Reload React state automatically when IndexedDB or Cloud Tenant Sync completes
@@ -418,8 +418,8 @@ const AppContent: React.FC = () => {
         return t('Settings');
       default:
         return isEn
-          ? (settings.schoolNameEn || settings.madrasaNameEn || 'School & Madrasa Cloud ERP')
-          : (settings.schoolNameUr || settings.madrasaNameUr || 'اسکول و مدرسہ کلاؤڈ پورٹل');
+          ? (settings.schoolNameEn || settings.madrasaNameEn || 'School & University Cloud ERP')
+          : (settings.schoolNameUr || settings.madrasaNameUr || 'اسکول و یونیورسٹی کلاؤڈ پورٹل');
     }
   };
 
@@ -489,7 +489,7 @@ const AppContent: React.FC = () => {
           >
             <div className="flex items-center justify-between pb-4 border-b border-stone-100 dark:border-stone-800">
               <span className="font-bold text-sm text-stone-900 dark:text-stone-100">
-                {isEn ? 'Campus Navigation Menu' : 'مدرسہ و اسکول مینیو'}
+                {isEn ? 'Campus Navigation Menu' : 'اسکول و یونیورسٹی مینیو'}
               </span>
               <button
                 onClick={() => setMobileMenuOpen(false)}
@@ -564,7 +564,10 @@ const AppContent: React.FC = () => {
               monthlyFeeCollected={monthlyFeeCollected}
               netBalance={netBalance}
               onNavigate={setCurrentTab}
-              onNewAdmission={() => setCurrentTab('students')}
+              onNewAdmission={() => {
+                setCurrentTab('students');
+                setTimeout(() => window.dispatchEvent(new CustomEvent('school_open_new_admission')), 60);
+              }}
               onRecordFee={() => setCurrentTab('fees')}
               classes={scopedClasses}
               currentUser={currentUser}

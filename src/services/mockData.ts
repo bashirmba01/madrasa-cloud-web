@@ -552,10 +552,10 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
   {
     id: 1,
     type: 'Income',
-    category: 'Donation (Chanda)',
+    category: 'Campus Grant / Fund',
     amount: 150000,
     date: '2026-09-01',
-    description: 'جامعہ کی تعمیر و ترقی کے لیے امدادی رقم',
+    description: 'اسکول و یونیورسٹی کی تعمیر و ترقی کے لیے امدادی فنڈ',
     partyName: 'حاجی محمد اسماعیل صاحب',
     receiptNo: 'RCT-260901001',
   },
@@ -893,8 +893,8 @@ export const INITIAL_TIMETABLE_PERIODS: TimetablePeriod[] = [
 export const INITIAL_STORE_PRODUCTS: StoreProduct[] = [
   {
     id: 'sp_1',
-    name: 'School / Madrasa Uniform Shirt (سفید قمیص)',
-    nameUrdu: 'اسکول / مدرسہ یونیفارم قمیص',
+    name: 'Campus / School Uniform Shirt (سفید قمیص)',
+    nameUrdu: 'اسکول و یونیورسٹی یونیفارم قمیص',
     category: 'Uniform',
     barcode: 'UNI-SHIRT-01',
     salePrice: 1200,

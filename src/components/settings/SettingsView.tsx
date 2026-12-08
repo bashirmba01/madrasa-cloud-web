@@ -152,7 +152,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     async function loadQr() {
       const authUrl = getOtpAuthUrl(
         'admin',
-        formData.madrasaNameEn || 'Madrasa Taleem Portal',
+        formData.schoolNameEn || formData.madrasaNameEn || 'School & University Portal',
         adminSecret
       );
       const qr = await generateQrDataUrl(authUrl);
@@ -1730,7 +1730,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               </div>
                             )}
                             <h4 className="font-black text-xs uppercase tracking-wider text-white">
-                              {formData.schoolNameEn || formData.madrasaNameEn || 'Educational Institute'}
+                              {formData.schoolNameEn || formData.madrasaNameEn || 'School & University Institute'}
                             </h4>
                           </div>
                           <span className="text-[8px] font-mono tracking-widest text-amber-300 font-bold uppercase block mt-0.5">
@@ -2023,7 +2023,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               </div>
                             )}
                             <h4 className="font-black text-xs uppercase tracking-wider text-white">
-                              {formData.schoolNameEn || formData.madrasaNameEn || 'Educational Institute'}
+                              {formData.schoolNameEn || formData.madrasaNameEn || 'School & University Institute'}
                             </h4>
                           </div>
                           <span className="text-[8px] font-mono tracking-widest text-emerald-300 font-bold uppercase block mt-0.5">
@@ -2777,7 +2777,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onClick={async () => {
                 if (confirm(isEn
                   ? 'Clear all sample/demo students, fees, attendance, and transactions to start fresh with 0 records?'
-                  : 'کیا آپ تمام ڈیمو طلباء، فیس، حاضری اور اکاؤنٹس کا ریکارڈ صاف کر کے نیا اسکول/مدرسہ صفر سے شروع کرنا چاہتے ہیں؟')) {
+                  : 'کیا آپ تمام ڈیمو طلباء، فیس، حاضری اور اکاؤنٹس کا ریکارڈ صاف کر کے نیا اسکول / یونیورسٹی پورٹل صفر سے شروع کرنا چاہتے ہیں؟')) {
                   await dataService.resetToFreshClient();
                   alert(isEn ? 'Portal reset cleanly with 0 records!' : 'پورٹل صاف ہو گیا ہے! صفحہ ریفریش ہو رہا ہے۔');
                   window.location.reload();

@@ -22,6 +22,7 @@ import { saasSubscriptionService } from '../../services/saasSubscriptionService'
 import { verifyTOTPCode } from '../../utils/totp';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { Language } from '../../i18n/translations';
 import { resolveLoginTheme } from '../../utils/loginTheme';
 
 interface LoginViewProps {
@@ -31,8 +32,11 @@ interface LoginViewProps {
 
 export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }) => {
   const { isDark, toggleTheme } = useTheme();
-  const { language, setLanguage, t } = useLanguage();
+  const { language, setLanguage } = useLanguage();
   const isEn = language === 'en';
+  const tr = (enText: string, urText: string, psText?: string, arText?: string) =>
+    language === 'ur' ? urText : language === 'ps' ? (psText || urText) : language === 'ar' ? (arText || urText) : enText;
+  const fontCls = isEn ? '' : 'font-urdu';
 
   const [selectedRole, setSelectedRole] = useState<Role>('admin');
   const [username, setUsername] = useState('');
@@ -96,9 +100,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
       setRecoveryBusy(false);
       setRecoveryMsg({
         ok: false,
-        text: isEn
-          ? 'Please enter your Portal Cloud License Key (MBA-SAAS-SCH-...) to reset Admin password.'
-          : 'ایڈمن پاس ورڈ ری سیٹ کرنے کے لیے اپنا کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) درج کریں۔',
+        text: tr(
+          'Please enter your Portal Cloud License Key (MBA-SAAS-SCH-...) to reset Admin password.',
+          'ایڈمن پاس ورڈ ری سیٹ کرنے کے لیے اپنا کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) درج کریں۔',
+          'د اډمن پټنوم بدلولو لپاره خپل کلاوډ لایسنس کی (MBA-SAAS-SCH-...) داخل کړئ.',
+          'يرجى إدخال مفتاح الترخيص السحابي (MBA-SAAS-SCH-...) لإعادة تعيين كلمة مرور المدير.'
+        ),
       });
       return;
     }
@@ -110,13 +117,24 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     setRecoveryBusy(false);
     if (matched) {
       setRecoveryVerified(true);
-      setRecoveryMsg({ ok: true, text: isEn ? 'Registered organization contact verified! Set a new Admin password below.' : 'رجسٹرڈ فون/ای میل تصدیق ہو گئی! اب نیا پاس ورڈ سیٹ کریں۔' });
+      setRecoveryMsg({
+        ok: true,
+        text: tr(
+          'Registered organization contact verified! Set a new Admin password below.',
+          'رجسٹرڈ فون/ای میل تصدیق ہو گئی! اب نیا پاس ورڈ سیٹ کریں۔',
+          'ثبت شوی تلیفون یا برېښنالیک تایید شو! لاندې نوی پټنوم وټاکئ.',
+          'تم التحقق من بيانات الاتصال المسجلة! قم بتعيين كلمة مرور جديدة أدناه.'
+        ),
+      });
     } else {
       setRecoveryMsg({
         ok: false,
-        text: isEn
-          ? 'Invalid Cloud Key or registered Phone/Email. Contact MBA SoftHub support if needed.'
-          : 'غلط لائسنس کی یا رجسٹرڈ فون/ای میل۔ مدد کے لیے MBA SoftHub سپورٹ سے رابطہ کریں۔',
+        text: tr(
+          'Invalid Cloud Key or registered Phone/Email. Contact MBA SoftHub support if needed.',
+          'غلط لائسنس کی یا رجسٹرڈ فون/ای میل۔ مدد کے لیے MBA SoftHub سپورٹ سے رابطہ کریں۔',
+          'ناسم لایسنس کی یا ثبت شوی تلیفون/برېښنالیک. د مرستې لپاره له MBA SoftHub سره اړیکه ونیسئ.',
+          'مفتاح ترخيص أو هاتف/بريد إلكتروني غير صالح. تواصل مع دعم MBA SoftHub عند الحاجة.'
+        ),
       });
     }
   };
@@ -243,8 +261,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     }
   };
 
-  const instituteNameEn = settings.schoolNameEn || settings.madrasaNameEn || 'School & Madrasa Cloud ERP';
-  const instituteNameUr = settings.schoolNameUr || settings.madrasaNameUr || 'اسکول و مدرسہ کلاؤڈ پورٹل';
+  const instituteNameEn = settings.schoolNameEn || settings.madrasaNameEn || 'School & University Cloud ERP';
+  const instituteNameUr = settings.schoolNameUr || settings.madrasaNameUr || 'اسکول و یونیورسٹی کلاؤڈ پورٹل';
   const instituteAddress = isEn
     ? (settings.address || 'Main Campus')
     : (settings.addressUr || settings.address || 'مرکزی کیمپس');
@@ -287,11 +305,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               )}
             </div>
             <div className="min-w-0">
-              <h2 className="text-lg sm:text-xl font-black text-[#F2C75C] tracking-wide leading-tight drop-shadow-md">
+              <h2 className={`text-lg sm:text-xl font-black text-[#F2C75C] tracking-wide leading-tight drop-shadow-md ${fontCls}`}>
                 {isEn ? instituteNameEn : instituteNameUr}
               </h2>
-              <p className="text-[12px] font-bold text-white/95 tracking-wide mt-0.5 font-sans">
-                {isEn ? instituteNameUr : instituteNameEn}
+              <p className={`text-[12px] font-bold text-white/95 tracking-wide mt-0.5 ${fontCls}`}>
+                {tr(
+                  'School & University Cloud ERP',
+                  'اسکول و یونیورسٹی کلاؤڈ ای آر پی',
+                  'د ښوونځي او پوهنتون کلاوډ سیستم',
+                  'نظام إدارة المدارس والجامعات السحابي'
+                )}
               </p>
             </div>
           </div>
@@ -328,8 +351,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                 <div className="text-sm font-bold text-white tracking-wide">{isEn ? instituteNameEn : instituteNameUr}</div>
                 <div className="text-xs text-white/80 mt-1">{instituteAddress}</div>
                 <div className="mt-2.5 flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/40 border border-white/25 text-white/90">
-                    {isEn ? `Academic Session ${settings.academicYear || '2025/2026'}` : `تعلیمی سال ${settings.academicYear || '2025/2026'}`}
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/40 border border-white/25 text-white/90 ${fontCls}`}>
+                    {tr(
+                      `Academic Session ${settings.academicYear || '2025/2026'}`,
+                      `تعلیمی سال ${settings.academicYear || '2025/2026'}`,
+                      `تعلیمي کال ${settings.academicYear || '2025/2026'}`,
+                      `العام الدراسي ${settings.academicYear || '2025/2026'}`
+                    )}
                   </span>
                 </div>
               </div>
@@ -338,12 +366,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
 
           {/* Bottom Hero Footer */}
           <div className="relative z-10 flex items-center justify-between text-xs pt-3 border-t border-white/15 text-white/80 font-sans">
-            <span className="font-bold flex items-center gap-1.5">
+            <span className={`font-bold flex items-center gap-1.5 ${fontCls}`}>
               <ShieldCheck className="h-4 w-4" style={{ color: theme.glowHex }} />
-              {instituteAddress.split(',')[0] || 'Main Campus'}
+              {instituteAddress.split(',')[0] || tr('Main Campus', 'مرکزی کیمپس', 'مرکزي څانګه', 'الحرم الرئيسي')}
             </span>
-            <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-black/35 border border-white/20">
-              v3.0 Cloud SaaS • Multi-Tenant Secured
+            <span className={`font-mono text-[10px] px-2 py-0.5 rounded-full bg-black/35 border border-white/20 ${fontCls}`}>
+              {tr('v3.0 Cloud SaaS • Multi-Tenant Secured', 'کلاؤڈ ساس v3.0 • محفوظ پورٹل', 'کلاوډ ساس v3.0 • خوندي پورټل', 'سحابي v3.0 • بوابة محمية')}
             </span>
           </div>
         </div>
@@ -351,36 +379,62 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
         {/* Right Form Panel */}
         <div className="md:w-5/12 p-6 sm:p-8 flex flex-col justify-between bg-white dark:bg-stone-900">
           <div>
+            {(() => {
+              const qp = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+              const customShop = qp?.get('shop');
+              const isTrialLink = qp?.get('trial') === '1' || Boolean(customShop);
+              if (!isTrialLink) return null;
+              return (
+                <div dir={isEn ? 'ltr' : 'rtl'} className="mb-3.5 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-lime-400/20 to-emerald-500/15 border border-emerald-500/35 text-xs flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className={`text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-lime-300 ${fontCls}`}>
+                      ⚡ {tr('1-Month Campus Trial Workspace', '1 ماہ کا کیمپس ٹرائل ورک اسپیس', 'د ۱ میاشتې ازمایښتي کیمپس', 'مساحة تجربة الحرم لمدة شهر')}
+                    </div>
+                    <div className="font-bold text-stone-900 dark:text-white truncate">
+                      {customShop || (isEn ? instituteNameEn : instituteNameUr)}
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 dark:bg-lime-400 text-white dark:text-slate-950 font-black text-[10px] shrink-0">
+                    {tr('30D ACTIVE', '30 دن فعال', '۳۰ ورځې فعال', '30 يوماً نشط')}
+                  </span>
+                </div>
+              );
+            })()}
             {/* Header with Dark Mode & Language Switcher */}
             <div className="flex items-start justify-between gap-2 pb-2">
               <div className="space-y-1">
-                <h2 className="text-2xl font-black text-stone-900 dark:text-stone-100">
-                  {isEn ? 'System Login' : 'سسٹم لاگ ان'}
+                <h2 className={`text-2xl font-black text-stone-900 dark:text-stone-100 ${fontCls}`}>
+                  {tr('System Login', 'سسٹم لاگ ان', 'سیسټم ته ننوتل', 'تسجيل الدخول')}
                 </h2>
-                <p className="text-xs text-stone-500 dark:text-stone-400">
+                <p className={`text-xs text-stone-500 dark:text-stone-400 ${fontCls}`}>
                   {step === 'credentials'
-                    ? (isEn ? 'Select your role and enter credentials' : 'اپنا رول منتخب کریں اور یوزر آئی ڈی و پاس ورڈ درج کریں۔')
-                    : (isEn ? 'Step 2: Enter 2-Factor Authentication Code' : 'مرحلہ 2: دو رخی تصدیقی کوڈ (2FA Code) داخل کریں۔')}
+                    ? tr('Select your role and enter credentials', 'اپنا رول منتخب کریں اور یوزر آئی ڈی و پاس ورڈ درج کریں۔', 'خپل رول وټاکئ او کارن نوم و پټنوم داخل کړئ.', 'اختر دورك وأدخل بيانات الاعتماد الخاصة بك.')
+                    : tr('Step 2: Enter 2-Factor Authentication Code', 'مرحلہ 2: دو رخی تصدیقی کوڈ درج کریں۔', '۲ پړاو: د دوه اړخیز تایید کوډ داخل کړئ.', 'الخطوة 2: أدخل رمز التحقق الثنائي.')}
                 </p>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {/* 1-Click Language Switcher */}
-                <button
-                  type="button"
-                  onClick={() => setLanguage(isEn ? 'ur' : 'en')}
-                  title={isEn ? 'Switch to Urdu' : 'انگریزی میں تبدیل کریں'}
-                  className="px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 text-xs font-bold font-mono border border-stone-200 dark:border-stone-700 transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
-                >
-                  <Languages className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>{isEn ? 'اردو' : 'English'}</span>
-                </button>
+                {/* Language Switcher supporting EN / UR / PS / AR */}
+                <label className="relative flex items-center gap-1 px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 text-xs font-bold border border-stone-200 dark:border-stone-700 transition-colors cursor-pointer shadow-2xs">
+                  <Languages className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <select
+                    aria-label={tr('Select Language', 'زبان منتخب کریں', 'ژبه وټاکئ', 'اختر اللغة')}
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value as Language)}
+                    className="bg-transparent text-xs font-bold outline-none cursor-pointer"
+                  >
+                    <option value="en" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-white">English</option>
+                    <option value="ur" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-white">اردو</option>
+                    <option value="ps" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-white">پښتو</option>
+                    <option value="ar" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-white">العربية</option>
+                  </select>
+                </label>
 
                 {/* Theme Switcher */}
                 <button
                   type="button"
                   onClick={toggleTheme}
-                  title={isDark ? 'Switch to Light Mode' : 'ڈارک موڈ آن کریں'}
+                  title={isDark ? tr('Switch to Light Mode', 'روشن موڈ آن کریں', 'روښانه بڼه فعاله کړئ', 'الوضع الفاتح') : tr('Switch to Dark Mode', 'ڈارک موڈ آن کریں', 'تیاره بڼه فعاله کړئ', 'الوضع الداكن')}
                   className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 transition-colors cursor-pointer shrink-0 shadow-xs"
                 >
                   {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-indigo-500" />}
@@ -402,7 +456,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                   }`}
                 >
                   <Crown className="h-3.5 w-3.5" />
-                  <span>{isEn ? 'Admin' : 'ایڈمن'}</span>
+                  <span className={fontCls}>{tr('Admin', 'ایڈمن', 'اډمن', 'المدير')}</span>
                 </button>
 
                 <button
@@ -416,7 +470,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                   }`}
                 >
                   <GraduationCap className="h-3.5 w-3.5" />
-                  <span>{isEn ? 'Teacher' : 'استاد'}</span>
+                  <span className={fontCls}>{tr('Faculty', 'اساتذہ', 'استاذان', 'المعلم')}</span>
                 </button>
 
                 <button
@@ -430,7 +484,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                   }`}
                 >
                   <BookOpen className="h-3.5 w-3.5" />
-                  <span>{isEn ? 'Student' : 'طالب علم'}</span>
+                  <span className={fontCls}>{tr('Student', 'طالب علم', 'زده‌کوونکی', 'الطالب')}</span>
                 </button>
               </div>
             )}
@@ -466,10 +520,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
             {step === 'credentials' ? (
               <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                  <label className={`block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1 ${fontCls}`}>
                     {selectedRole === 'student'
-                      ? (isEn ? 'Admission No / Roll No *' : 'داخلہ نمبر / رول نمبر *')
-                      : (isEn ? 'Username / User ID *' : 'یوزر آئی ڈی (Username) *')}
+                      ? tr('Admission No / Roll No *', 'داخلہ نمبر / رول نمبر *', 'د داخلې شمیره *', 'رقم القبول / الطالب *')
+                      : tr('Username / User ID *', 'یوزر آئی ڈی *', 'کارن نوم *', 'اسم المستخدم *')}
                   </label>
                   <div className="relative">
                     <UserIcon className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
@@ -491,17 +545,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-bold text-stone-700 dark:text-stone-300">
+                    <label className={`block text-xs font-bold text-stone-700 dark:text-stone-300 ${fontCls}`}>
                       {selectedRole === 'student'
-                        ? (isEn ? 'Student PIN / Password *' : 'طالب علم پن کوڈ / پاس ورڈ *')
-                        : (isEn ? 'Password *' : 'پاس ورڈ (Password) *')}
+                        ? tr('Student PIN / Password *', 'طالب علم پن کوڈ / پاس ورڈ *', 'د زده‌کوونکي پټنوم *', 'رمز الطالب *')
+                        : tr('Password *', 'پاس ورڈ *', 'پټنوم *', 'كلمة المرور *')}
                     </label>
                     <button
                       type="button"
                       onClick={handleOpenRecovery}
-                      className="text-[11px] font-bold text-[#0A6B63] dark:text-emerald-400 hover:underline cursor-pointer"
+                      className={`text-[11px] font-bold text-[#0A6B63] dark:text-emerald-400 hover:underline cursor-pointer ${fontCls}`}
                     >
-                      {isEn ? 'Forgot ID / Password?' : 'یوزر آئی ڈی یا پاس ورڈ بھول گئے؟'}
+                      {tr('Forgot ID / Password?', 'یوزر آئی ڈی یا پاس ورڈ بھول گئے؟', 'آی ډي / پټنوم مو هیر شوی؟', 'نسيت كلمة المرور؟')}
                     </button>
                   </div>
                   <div className="relative">
@@ -557,9 +611,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                 <button
                   type="submit"
                   style={theme.buttonStyle}
-                  className="w-full py-3 rounded-xl hover:brightness-110 text-white font-bold text-xs shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer mt-2"
+                  className={`w-full py-3 rounded-xl hover:brightness-110 text-white font-bold text-xs shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer mt-2 ${fontCls}`}
                 >
-                  <span>{isEn ? 'Sign In to Portal' : 'ڈیش بورڈ میں داخل ہوں (Sign In)'}</span>
+                  <span>{tr('Sign In to Portal', 'پورٹل میں لاگ ان کریں', 'سیسټم ته ننوځئ', 'تسجيل الدخول')}</span>
                   <ArrowRight className="h-4 w-4 rtl:rotate-180" />
                 </button>
               </form>
@@ -571,8 +625,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                     <Smartphone className="h-5 w-5" />
                   </div>
                   <div>
-                    <h3 className="font-bold text-sm text-emerald-900 dark:text-emerald-200">
-                      {isEn ? '2-Factor Authentication (2FA)' : 'ٹو فیکٹر تصدیقی کوڈ (2FA)'}
+                    <h3 className={`font-bold text-sm text-emerald-900 dark:text-emerald-200 ${fontCls}`}>
+                      {tr('2-Factor Authentication (2FA)', 'دو رخی تصدیقی کوڈ', 'دوه اړخیزه تاییدي', 'المصادقة الثنائية')}
                     </h3>
                     <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-0.5">
                       {isEn
@@ -651,9 +705,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
           {/* Institutional + MBA SoftHub Promotional Support Footer */}
           <div className="pt-3 mt-3 border-t border-stone-100 dark:border-stone-800 text-center space-y-1.5">
             {settings.loginShowFooterContact !== false && (
-              <div className="text-center text-[10px] text-stone-400 font-sans">
+              <div className={`text-center text-[10px] text-stone-400 ${fontCls}`}>
                 {isEn ? instituteNameEn : instituteNameUr} • {instituteAddress}
-                {settings.phonePrimary ? ` • Tel: ${settings.phonePrimary}` : ''}
+                {settings.phonePrimary ? ` • ${tr('Tel', 'فون', 'تلیفون', 'هاتف')}: ${settings.phonePrimary}` : ''}
               </div>
             )}
             <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[10px] text-stone-500 dark:text-stone-400 font-sans" dir="ltr">
@@ -749,9 +803,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               </div>
             )}
 
-            <div className="pt-2 border-t border-stone-200 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2 text-[10px] text-stone-500">
-              <span>MBA SoftHub Helpdesk:</span>
-              <div className="flex items-center gap-2 font-bold">
+            <div className={`pt-2 border-t border-stone-200 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2 text-[10px] text-stone-500 ${fontCls}`}>
+              <span>{tr('MBA SoftHub Helpdesk:', 'ایم بی اے سافٹ ہب ہیلپ ڈیسک:', 'د MBA SoftHub مرسته:', 'دعم MBA SoftHub:')}</span>
+              <div className="flex items-center gap-2 font-bold" dir="ltr">
                 <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-600 dark:text-emerald-400 hover:underline">WhatsApp +92 303 7700067</a>
                 <a href="mailto:support@mbasofthub.com" className="text-sky-600 dark:text-sky-400 hover:underline">support@mbasofthub.com</a>
               </div>

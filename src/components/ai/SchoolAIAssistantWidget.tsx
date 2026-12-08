@@ -242,6 +242,13 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
     };
   }, [isOpen, statsTick]);
 
+  // Keep AI live metrics strip & context synced whenever DB changes locally or via Cloud pull
+  useEffect(() => {
+    const onDbChanged = () => setStatsTick((t) => t + 1);
+    window.addEventListener('madrasa_db_ready', onDbChanged);
+    return () => window.removeEventListener('madrasa_db_ready', onDbChanged);
+  }, []);
+
   // Role-specific initial greeting
   const initialGreeting = useMemo(() => {
     const role = currentUser?.role || 'admin';
@@ -499,6 +506,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
   const speakText = (text: string, forceLang?: 'ur' | 'en' | 'roman', emotionHint?: string, forcePlay = false) => {
     if (!forcePlay && !ttsEnabled) return;
     if (!text || !text.trim()) return;
+    if (forcePlay) unlockSaasAudio();
     void speakSaasNeuralVoice({
       product: 'school',
       text,
@@ -566,8 +574,8 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
     if (isHowTo) return null;
 
     const isAddStudent =
-      /(?:add student|طالب علم داخل|داخل طالب علم|طالب علم ایڈ|نیا داخلہ|student add|admission add|داخلہ کرو|نئے طلباء|student dakhil|naya dakhla|admission kardo|student add kardo)/i.test(query) ||
-      (query.toLowerCase().includes('student') && query.toLowerCase().includes('fee') && (query.toLowerCase().includes('class') || query.toLowerCase().includes('father'))) ||
+      /(?:add student|enroll student|admit student|naya student|student add|admission add|طالب علم داخل|داخل طالب علم|طالب علم ایڈ|نیا داخلہ|داخلہ کرو|نئے طلباء|student dakhil|naya dakhla|dakhla karo|admission kardo|student add kardo|student add kro)/i.test(query) ||
+      (query.toLowerCase().includes('student') && /(?:add|admit|enroll|dakhil|dakhla|shamil|karo|kro|kardo)/i.test(query) && (query.toLowerCase().includes('fee') || query.toLowerCase().includes('class') || query.toLowerCase().includes('father') || query.toLowerCase().includes('naam') || query.toLowerCase().includes('name'))) ||
       (query.includes('\n') && (query.includes('father') || query.includes('ولد') || query.includes('class') || query.includes('کلاس')) && (query.includes('fee') || query.includes('فیس')));
 
     if (!isAddStudent) return null;
@@ -685,7 +693,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
       isAgentAction: true,
       actions: [
         { label: lang === 'roman_urdu' ? '🚀 Students List Mein Dekhein' : lang === 'ur_script' ? '🚀 طلباء لسٹ میں دیکھیں' : '🚀 View in Students List', tab: 'students' },
-        { label: lang === 'roman_urdu' ? '💳 Fee Ledger Kholo' : lang === 'ur_script' ? '💳 فیس ماڈیول کھولیں' : '💳 View Fee Ledger', tab: 'fee' },
+        { label: lang === 'roman_urdu' ? '💳 Fee Ledger Kholo' : lang === 'ur_script' ? '💳 فیس ماڈیول کھولیں' : '💳 View Fee Ledger', tab: 'fees' },
       ]
     };
   };
@@ -805,7 +813,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
       isAgentAction: true,
       actions: [
         { label: lang === 'roman_urdu' ? '🚀 Students List Mein Dekhein' : lang === 'ur_script' ? '🚀 طلباء لسٹ میں دیکھیں' : '🚀 View in Students', tab: 'students' },
-        { label: lang === 'roman_urdu' ? '💳 Fee Ledger' : lang === 'ur_script' ? '💳 فیس ماڈیول' : 'Fee Ledger', tab: 'fee' },
+        { label: lang === 'roman_urdu' ? '💳 Fee Ledger' : lang === 'ur_script' ? '💳 فیس ماڈیول' : 'Fee Ledger', tab: 'fees' },
       ]
     };
   };
@@ -824,6 +832,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
       return {
         detectedLang,
         text: addStudentResult.text,
+        speechText: addStudentResult.speechText,
         actions: addStudentResult.actions,
         isAgentAction: true,
       };
@@ -1043,10 +1052,10 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
       q === 'مدد'
     ) {
       let text = '';
-      const aiSchoolNameEn = settings?.schoolNameEn || settings?.madrasaNameEn || 'School & Madrasa ERP';
-      const aiSchoolNameUr = settings?.schoolNameUr || settings?.madrasaNameUr || 'اسکول و مدرسہ ای آر پی';
+      const aiSchoolNameEn = settings?.schoolNameEn || settings?.madrasaNameEn || 'School & University ERP';
+      const aiSchoolNameUr = settings?.schoolNameUr || settings?.madrasaNameUr || 'اسکول و یونیورسٹی ای آر پی';
       if (isRoman) {
-        text = `🏛️ **${aiSchoolNameEn} - Mukammal Modules Aur Sahuliyat:**\n\nYe software school aur madrasa ki daily operations ko 100% digital aur asaan banane ke liye tayyar kiya gaya hai:\n\n1. 🎓 **Students Hub & Admissions:** Online dakhla form, barcode admission slip (3-copies), student directory, concessions.\n2. 📋 **Daily Attendance Register:** Class-wise hazri, 1-click 'Mark All Present', absentees ledger aur percentage.\n3. 💰 **Fees & 3-Copy Bank Challan:** Automated monthly vouchers, 3-copy bank challans (School, Bank, Student copies), concession discounts, aur pending dues recovery.\n4. 📝 **Exams & DMC Luxury Cards:** Marks entry, automatic grading (A+, A, B, C), position computing, verified printed DMC report cards.\n5. 📢 **Communications Center (Diary, SMS & Notices):** Class-wise daily homework diary, 1-click absent & fee reminder SMS/WhatsApp alerts, digital notice board.\n6. 📜 **SLC, Character Certificates & Datesheet:** School Leaving Certificate (SLC), Character Sanad, exam datesheets aur class timetables.\n7. 👨‍👩‍👧‍👦 **Family Accounts:** Sibling consolidated khata, joint fee vouchers aur family discounts.\n8. 🏬 **Campus Store & POS:** Books, uniform, stationery stock inventory aur billing receipts.\n9. 💵 **Faculty & Salaries:** Teachers directory, monthly payroll aur verified salary pay slips.\n10. 💾 **100% Offline/Cloud Security & Backup:** Encrypted 1-click JSON backup, multi-role portals (Admin, Teacher, Student).\n\nAap kisi bhi module ke baray mein sawal pooch saktay hain ya neeche diye gaye buttons se direct visit karein!`;
+        text = `🏛️ **${aiSchoolNameEn} - Mukammal Modules Aur Sahuliyat:**\n\nYe software school, college aur university ki daily operations ko 100% digital aur asaan banane ke liye tayyar kiya gaya hai:\n\n1. 🎓 **Students Hub & Admissions:** Online dakhla form, barcode admission slip (3-copies), student directory, concessions.\n2. 📋 **Daily Attendance Register:** Class-wise hazri, 1-click 'Mark All Present', absentees ledger aur percentage.\n3. 💰 **Fees & 3-Copy Bank Challan:** Automated monthly vouchers, 3-copy bank challans (School, Bank, Student copies), concession discounts, aur pending dues recovery.\n4. 📝 **Exams & DMC Luxury Cards:** Marks entry, automatic grading (A+, A, B, C), position computing, verified printed DMC report cards.\n5. 📢 **Communications Center (Diary, SMS & Notices):** Class-wise daily homework diary, 1-click absent & fee reminder SMS/WhatsApp alerts, digital notice board.\n6. 📜 **SLC, Character Certificates & Datesheet:** School Leaving Certificate (SLC), Character Sanad, exam datesheets aur class timetables.\n7. 👨‍👩‍👧‍👦 **Family Accounts:** Sibling consolidated khata, joint fee vouchers aur family discounts.\n8. 🏬 **Campus Store & POS:** Books, uniform, stationery stock inventory aur billing receipts.\n9. 💵 **Faculty & Salaries:** Teachers directory, monthly payroll aur verified salary pay slips.\n10. 💾 **100% Offline/Cloud Security & Backup:** Encrypted 1-click JSON backup, multi-role portals (Admin, Teacher, Student).\n\nAap kisi bhi module ke baray mein sawal pooch saktay hain ya neeche diye gaye buttons se direct visit karein!`;
       } else if (respondInUrdu) {
         text = `🏛️ **${aiSchoolNameUr} - تمام ماڈیولز اور سہولیات کی تفصیل:**\n\nیہ مکمل اسکول و اکیڈمک مینجمنٹ سسٹم ہے جس میں درج ذیل بنیادی سہولیات موجود ہیں:\n\n1. 🎓 **طلباء و داخلہ جات (Students & Admissions):** نیا داخلہ فارم، بارکوڈ داخلہ سلپ، طلباء لسٹ اور یتیم/مستحق رعایت۔\n2. 📋 **روزانہ حاضری رجسٹر (Daily Attendance):** کلاس و سیکشن حاضری، 1-کلک میں سب حاضر، غیر حاضر لسٹ اور ماہانہ حاضری شرح۔\n3. 💰 **فیس چالان و وصولی (Fees & Bank Challans):** 3 کاپی بینک چالان (اسکول، بینک، اسٹوڈنٹ کاپی)، تھرمل رسید، بقایا جات ٹریکر۔\n4. 📝 **امتحانات و DMC رزلٹ کارڈز (Exams & DMC):** نمبرات کا اندراج، خودکار پوزیشن اور اے پلس گریڈنگ، خوبصورت تعلیمی رزلٹ کارڈز۔\n5. 📢 **کمیونیکیشن سنٹر (ڈائری، ایس ایم ایس و نوٹس):** روزانہ ہوم ورک ڈائری، 1-کلک پر والدین کو غیر حاضری اور فیس یاد دہانی SMS/WhatsApp، ڈیجیٹل نوٹس بورڈ۔\n6. 📜 **اسکول سرٹیفکیٹس و ٹائم ٹیبل:** اسکول چھوڑنے کا سرٹیفکیٹ (SLC)، کیریکٹر سند، ڈیٹ شیٹ اور کلاس پیریڈ ٹائم ٹیبل۔\n7. 👨‍👩‍👧‍👦 **فیملی اکاؤنٹس:** ایک ہی خاندان کے تمام بہن بھائیوں کے مشترکہ کھاتہ جات اور فیس واؤچرز۔\n8. 🏬 **کیمپس اسٹور و پی او ایس:** کتب، یونیفارم اور اسٹیشنری اسٹاک و بلنگ کاؤنٹر۔\n9. 💵 **اساتذہ و تنخواہیں (Staff & Salaries):** اساتذہ کا ریکارڈ اور ماہانہ سیلری پے سلپس۔\n10. 💾 **بیک اپ و ڈیٹا سیکیورٹی:** 1-کلک انکرپٹڈ بیک اپ اور محفوظ پورٹل سوئچنگ۔\n\nآپ کسی بھی فیچر کا مزید طریقہ کار پوچھ سکتے ہیں یا نیچے دیے گئے بٹن پر کلک کریں!`;
       } else {
@@ -1459,16 +1468,16 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
     }
 
     // Default Intelligence
-    const schoolDisplayName = settings?.schoolNameEn || settings?.madrasaNameEn || 'School & Madrasa Cloud ERP';
-    const schoolDisplayNameUr = settings?.schoolNameUr || settings?.madrasaNameUr || 'اسکول و مدرسہ ای آر پی';
+    const schoolDisplayName = settings?.schoolNameEn || settings?.madrasaNameEn || 'School & University Cloud ERP';
+    const schoolDisplayNameUr = settings?.schoolNameUr || settings?.madrasaNameUr || 'اسکول و یونیورسٹی ای آر پی';
 
     let defaultText = '';
     if (isRoman) {
-      defaultText = `Maine aapka sawal analyze karliya hai. **${schoolDisplayName}** ka ERP system real-time operational hai.\n\nAap mujhse admissions, daily attendance ratios, fee collections, Quran Hifz diary, teacher payroll ya exams ke baray mein Roman Urdu, Urdu ya English mein pooch saktay hain!`;
+      defaultText = `Maine aapka sawal analyze karliya hai. **${schoolDisplayName}** ka ERP system real-time operational hai.\n\nAap mujhse admissions, daily attendance ratios, fee collections, academic progress diary, teacher payroll ya exams ke baray mein Roman Urdu, Urdu ya English mein pooch saktay hain!`;
     } else if (respondInUrdu) {
-      defaultText = `میں نے آپ کے سوال کا تجزیہ کیا ہے۔ **${schoolDisplayNameUr}** کا ای آر پی سسٹم ریئل ٹائم کام کر رہا ہے۔\n\nآپ مجھ سے طلباء کے داخلے، حاضری تناسب، فیس چالان، حفظ سبق ڈائری، اساتذہ تنخواہیں، امتحانات یا بیک اپ کا طریقہ پوچھ سکتے ہیں!`;
+      defaultText = `میں نے آپ کے سوال کا تجزیہ کیا ہے۔ **${schoolDisplayNameUr}** کا ای آر پی سسٹم ریئل ٹائم کام کر رہا ہے۔\n\nآپ مجھ سے طلباء کے داخلے، حاضری تناسب، فیس چالان، روزانہ تعلیمی ڈائری، اساتذہ تنخواہیں، امتحانات یا بیک اپ کا طریقہ پوچھ سکتے ہیں!`;
     } else {
-      defaultText = `I have analyzed your query. **${schoolDisplayName}** ERP is fully operational.\n\nYou can ask about admissions, daily attendance ratios, fee collections, Quran Hifz diary, teacher payroll, or exams!`;
+      defaultText = `I have analyzed your query. **${schoolDisplayName}** ERP is fully operational.\n\nYou can ask about admissions, daily attendance ratios, fee collections, daily academic diary, teacher payroll, or exams!`;
     }
 
     return {
@@ -1564,7 +1573,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
             const created = dataService.addStudent({
               admissionNo: act.admissionNo ? String(act.admissionNo) : `ADM-${Math.floor(1000 + Math.random() * 9000)}`,
               fullName: String(act.fullName).trim(),
-              fatherName: String(act.fatherName || 'Guardian').trim(),
+              fatherName: !act.fatherName || /^[?.…\-]+$/.test(String(act.fatherName).trim()) ? 'Guardian' : String(act.fatherName).trim(),
               classId: matchedClass ? matchedClass.id : 1,
               className: matchedClass ? matchedClass.name : String(act.className || 'Class 1'),
               rollNumber: act.rollNo ? String(act.rollNo).trim() : undefined,
@@ -1597,6 +1606,112 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
               executedCloudAction = true;
               replyText = `${replyText}\n\n✅ **Database Updated:** **${target.fullName}** fee set to Rs. ${feeNum}.`;
               actionButtons = [{ label: '🎓 Students List Mein Dekhein', tab: 'students' }];
+            }
+          } else if (act.type === 'collect_fee' && act.fullName) {
+            const students = dataService.getStudents();
+            const target = students.find((s) =>
+              s.fullName.toLowerCase().includes(String(act.fullName).toLowerCase().trim())
+            );
+            const amount = Number(String(act.amount || target?.monthlyFee || 2000).replace(/[^0-9.]/g, '')) || 2000;
+            const now = new Date();
+            const savedFee = dataService.addFee({
+              studentId: target?.id || 0,
+              studentName: target ? target.fullName : String(act.fullName).trim(),
+              admissionNo: target?.admissionNo || `ADM-${Math.floor(1000 + Math.random() * 9000)}`,
+              periodYear: now.getFullYear(),
+              periodMonth: now.getMonth() + 1,
+              monthlyFee: target?.monthlyFee || amount,
+              concessionPct: target?.feeConcessionPct || 0,
+              amountPaid: amount,
+              paymentDate: now.toISOString().split('T')[0],
+              paymentMethod: 'Cash',
+              receiptNo: `FEE-${Date.now().toString().slice(-6)}`,
+              notes: String(act.month || 'Monthly Tuition Fee'),
+            });
+            window.dispatchEvent(new Event('madrasa_db_ready'));
+            setStatsTick((t) => t + 1);
+            executedCloudAction = true;
+            replyText = `${replyText}\n\n✅ **Fee Receipt Saved:** **${savedFee.studentName}** — **Rs. ${savedFee.amountPaid}** (${savedFee.receiptNo}).`;
+            actionButtons = [{ label: '💰 View Fees Ledger', tab: 'fees' }];
+          } else if (act.type === 'mark_attendance') {
+            const classes = dataService.getClasses();
+            const wantClass = String(act.className || '').toLowerCase().trim();
+            const matchedClass = wantClass
+              ? classes.find((c) => c.name.toLowerCase().includes(wantClass) || wantClass.includes(c.name.toLowerCase()))
+              : undefined;
+            const allStudents = dataService.getStudents();
+            const wantStudent = String(act.studentName || '').toLowerCase().trim();
+            const statusVal = (['Present', 'Absent', 'Late', 'Leave'].includes(String(act.status || '')) ? String(act.status) : 'Present') as 'Present' | 'Absent' | 'Late' | 'Leave';
+            const targets = wantStudent
+              ? allStudents.filter((s) => s.fullName.toLowerCase().includes(wantStudent))
+              : matchedClass
+                ? allStudents.filter((s) => s.classId === matchedClass.id)
+                : allStudents;
+            if (targets.length > 0) {
+              const today = new Date().toISOString().split('T')[0];
+              dataService.saveAttendance(
+                targets.map((s) => ({
+                  id: 0,
+                  studentId: s.id,
+                  classId: s.classId || matchedClass?.id || 1,
+                  date: today,
+                  status: statusVal,
+                  markedBy: currentUser?.id,
+                  markedByName: currentUser?.fullName || 'AI Copilot',
+                }))
+              );
+              window.dispatchEvent(new Event('madrasa_db_ready'));
+              setStatsTick((t) => t + 1);
+              executedCloudAction = true;
+              replyText = `${replyText}\n\n✅ **Attendance Saved:** Marked **${targets.length}** student(s) as **${statusVal}** for today.`;
+              actionButtons = [{ label: '📋 View Attendance Register', tab: 'attendance' }];
+            }
+          } else if (act.type === 'add_teacher' && act.fullName) {
+            const salaryNum = Number(String(act.salary || '25000').replace(/[^0-9.]/g, '')) || 25000;
+            const tCreated = dataService.addTeacher({
+              userId: 0,
+              employeeNo: `TCH-${Math.floor(1000 + Math.random() * 9000)}`,
+              fullName: String(act.fullName).trim(),
+              designation: String(act.subject || 'Teacher').trim(),
+              subjectSpecialty: String(act.subject || 'General').trim(),
+              joiningDate: new Date().toISOString().split('T')[0],
+              monthlySalary: salaryNum,
+              phone: act.phone ? String(act.phone).trim() : '0300-0000000',
+              status: 'Active',
+            });
+            window.dispatchEvent(new Event('madrasa_db_ready'));
+            setStatsTick((t) => t + 1);
+            executedCloudAction = true;
+            replyText = `${replyText}\n\n✅ **Teacher Added:** **${tCreated.fullName}** (${tCreated.employeeNo}) — Salary Rs. ${tCreated.monthlySalary}.`;
+            actionButtons = [{ label: '👨‍🏫 Open Teachers Hub', tab: 'teachers' }];
+          } else if (act.type === 'delete_student' && act.fullName) {
+            const students = dataService.getStudents();
+            const target = students.find((s) =>
+              s.fullName.toLowerCase().includes(String(act.fullName).toLowerCase().trim())
+            );
+            if (target) {
+              dataService.deleteStudent(target.id);
+              window.dispatchEvent(new Event('madrasa_db_ready'));
+              setStatsTick((t) => t + 1);
+              executedCloudAction = true;
+              replyText = `${replyText}\n\n🗑️ **Student Removed:** **${target.fullName}** (${target.admissionNo}) deleted from directory.`;
+              actionButtons = [{ label: '🎓 Open Students Directory', tab: 'students' }];
+            }
+          } else if (act.type === 'add_expense' && act.amount) {
+            const amt = Number(String(act.amount).replace(/[^0-9.]/g, '')) || 0;
+            if (amt > 0) {
+              dataService.addTransaction({
+                type: 'Expense',
+                category: 'Campus Expense',
+                amount: amt,
+                date: new Date().toISOString().split('T')[0],
+                description: String(act.title || 'School Expense').trim(),
+              });
+              window.dispatchEvent(new Event('madrasa_db_ready'));
+              setStatsTick((t) => t + 1);
+              executedCloudAction = true;
+              replyText = `${replyText}\n\n✅ **Expense Saved:** Rs. ${amt} (${String(act.title || 'Campus Expense')}).`;
+              actionButtons = [{ label: '📒 View Accounts', tab: 'accounts' }];
             }
           } else if (act.type === 'add_store_product' && act.name) {
             dataService.saveStoreProduct({

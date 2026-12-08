@@ -121,7 +121,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           <p className="text-xs text-stone-500 dark:text-stone-400">
             {isEn
               ? 'Campus income, fees, vouchers, bills, operational expenses, and cash ledger records'
-              : 'جامعہ کی تمام تر مالیاتی لین دین، عطیات، زکوٰۃ، بلز اور یومیہ اخراجات کا ریکارڈ'}
+              : 'اسکول و یونیورسٹی کی تمام تر مالیاتی لین دین، فیس، فنڈز، بلز اور یومیہ اخراجات کا ریکارڈ'}
           </p>
         </div>
 

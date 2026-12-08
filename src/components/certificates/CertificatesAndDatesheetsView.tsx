@@ -96,7 +96,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     paperOrientation: 'portrait',
     watermarkOpacity: 5,
     instituteName: settings.schoolNameEn || settings.madrasaNameEn || 'Oxford Public High School',
-    instituteNameUrdu: settings.schoolNameUr || settings.madrasaNameUr || 'آکسفورڈ پبلک ہائی اسکول و جامعہ',
+    instituteNameUrdu: settings.schoolNameUr || settings.madrasaNameUr || 'آکسفورڈ پبلک ہائی اسکول و یونیورسٹی',
     instituteAddress: settings.address || 'کوئٹہ، بلوچستان، پاکستان',
     institutePhone: settings.phonePrimary || '081-2839201',
     logoUrl: settings.logoUrl || './assets/logo.jpg',
@@ -368,7 +368,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
       phone = prompted;
     }
 
-    const schoolName = doc.instituteNameUrdu || doc.instituteName || settings.schoolNameUr || settings.schoolNameEn || 'جامعہ و اسکول';
+    const schoolName = doc.instituteNameUrdu || doc.instituteName || settings.schoolNameUr || settings.schoolNameEn || 'اسکول و یونیورسٹی';
     const sName = doc.studentNameUrdu || doc.studentName;
     const fName = doc.fatherNameUrdu || doc.fatherName;
 

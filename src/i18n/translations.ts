@@ -157,7 +157,7 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
 
   // Views & Dashboards
   WelcomeTitle: { ur: 'خوش آمدید! السلام علیکم ورحمۃ اللہ', ps: 'ښه راغلاست! السلام علیکم ورحمة الله', ar: 'أهلاً وسهلاً! السلام عليكم ورحمة الله', en: 'Welcome! Peace & Blessings' },
-  AdminSubtitle: { ur: 'مدرسہ کا تمام تر تعلیمی و مالی ریکارڈ کلاؤڈ پر ریئل ٹائم اپڈیٹ ہو رہا ہے۔', ps: 'د مدرسې ټول تعلیمي او مالي ریکارډ په ریښتیني وخت کې په کلاوډ کې ثبت کیږي.', ar: 'يتم تحديث جميع السجلات التعليمية والمالية سحابياً بشكل فوري.', en: 'All educational and financial records are synchronized live in the cloud.' },
+  AdminSubtitle: { ur: 'ادارے (اسکول و یونیورسٹی) کا تمام تر تعلیمی و مالی ریکارڈ کلاؤڈ پر ریئل ٹائم اپڈیٹ ہو رہا ہے۔', ps: 'د ادارې ټول تعلیمي او مالي ریکارډ په ریښتیني وخت کې په کلاوډ کې ثبت کیږي.', ar: 'يتم تحديث جميع السجلات التعليمية والمالية سحابياً بشكل فوري.', en: 'All educational and financial records are synchronized live in the cloud.' },
   TeacherSubtitle: { ur: 'آپ کے زیرِ نگرانی تفویض کردہ درجات اور طلباء کی روزمرہ تعلیمی کارکردگی۔', ps: 'ستاسو تر څارنې لاندې د سپارل شویو ټولګیو او زده‌کوونکو ورځنی تعلیمي فعالیت.', ar: 'الصفوف والطلاب المكلف بهم ومتابعة الأداء اليومي.', en: 'Your assigned classes, students, and daily academic progress.' },
   NewAdmissionBtn: { ur: '+ نیا داخلہ', ps: '+ نوی داخله', ar: '+ قبول جديد', en: '+ New Admission' },
   TodayAttendanceBtn: { ur: 'آج کی حاضری', ps: 'د نن ورځې حاضري', ar: 'حضور اليوم', en: "Today's Attendance" },

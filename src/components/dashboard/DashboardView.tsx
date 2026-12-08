@@ -219,6 +219,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // 6. Interactive 7-Day Fee & Expense Chart
   const [hoveredPointIndex, setHoveredPointIndex] = useState<number | null>(null);
+  const [chartVisual, setChartVisual] = useState<'capsules' | 'spline'>('capsules');
   const chartDays = React.useMemo(() => {
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'];
     const baseFee = [28000, 45000, 32000, 68000, 82000, 115000, 42000];
@@ -536,7 +537,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* ─── ADMIN MASTER FINANCIAL & KHATA SCORECARD (مکمل اسکول و مدرسہ کھاتہ) ─── */}
+      {/* ─── ADMIN MASTER FINANCIAL & KHATA SCORECARD (مکمل اسکول و یونیورسٹی کھاتہ) ─── */}
       {role === 'admin' && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -728,15 +729,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-3 text-xs font-mono">
-                  <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-xs shadow-emerald-500" />
-                    <span>{isUrdu ? 'فیس وصولی' : 'Fee Inflow'}</span>
-                  </span>
-                  <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-bold">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shadow-xs shadow-amber-500" />
-                    <span>{isUrdu ? 'اخراجات' : 'Expenses'}</span>
-                  </span>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <div className="inline-flex p-0.5 rounded-xl bg-stone-100 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700/80">
+                    <button
+                      type="button"
+                      onClick={() => setChartVisual('capsules')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                        chartVisual === 'capsules'
+                          ? 'bg-stone-900 dark:bg-lime-400 text-white dark:text-stone-950 shadow-xs'
+                          : 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                      }`}
+                    >
+                      Capsules
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChartVisual('spline')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer ${
+                        chartVisual === 'spline'
+                          ? 'bg-stone-900 dark:bg-lime-400 text-white dark:text-stone-950 shadow-xs'
+                          : 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                      }`}
+                    >
+                      Spline
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-xs font-mono">
+                    <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-xs shadow-emerald-500" />
+                      <span>{isUrdu ? 'فیس وصولی' : 'Fee Inflow'}</span>
+                    </span>
+                    <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-bold">
+                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shadow-xs shadow-amber-500" />
+                      <span>{isUrdu ? 'اخراجات' : 'Expenses'}</span>
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -764,11 +792,69 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     );
                   })}
 
-                  {/* Shaded Area Fill */}
-                  <path d={chartAreaD} fill="url(#schoolFeeGrad)" />
+                  {chartVisual === 'spline' ? (
+                    <>
+                      {/* Shaded Area Fill */}
+                      <path d={chartAreaD} fill="url(#schoolFeeGrad)" />
 
-                  {/* Glowing Outline Curve */}
-                  <path d={chartPathD} fill="none" stroke="#10B981" strokeWidth="3" strokeLinecap="round" />
+                      {/* Glowing Outline Curve */}
+                      <path d={chartPathD} fill="none" stroke="#10B981" strokeWidth="3" strokeLinecap="round" />
+                    </>
+                  ) : (
+                    <g>
+                      <defs>
+                        <linearGradient id="schoolCapGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#bdf246" />
+                          <stop offset="100%" stopColor="#10b981" />
+                        </linearGradient>
+                      </defs>
+                      {chartPoints.map((pt, idx) => {
+                        const capW = Math.max(16, Math.min(30, (plotW / Math.max(1, chartPoints.length)) * 0.44));
+                        const rx = pt.x - capW / 2;
+                        const feeH = pt.fees > 0 ? Math.max(capW, (pt.fees / maxChartVal) * plotH) : 10;
+                        const expH = pt.expenses > 0 ? Math.max(10, (pt.expenses / maxChartVal) * plotH) : 0;
+                        return (
+                          <g
+                            key={`sc-cap-${idx}`}
+                            className="cursor-pointer"
+                            onMouseEnter={() => setHoveredPointIndex(idx)}
+                            onMouseLeave={() => setHoveredPointIndex(null)}
+                          >
+                            <rect
+                              x={rx}
+                              y={padT}
+                              width={capW}
+                              height={plotH}
+                              rx={capW / 2}
+                              fill="currentColor"
+                              className="text-stone-200/80 dark:text-stone-800/75"
+                            />
+                            <rect
+                              x={rx}
+                              y={padT + plotH - feeH}
+                              width={capW}
+                              height={feeH}
+                              rx={capW / 2}
+                              fill="url(#schoolCapGrad)"
+                              className="bento-capsule-bar"
+                            />
+                            {expH > 0 && (
+                              <rect
+                                x={rx + 3}
+                                y={padT + plotH - expH}
+                                width={Math.max(8, capW - 6)}
+                                height={expH}
+                                rx={Math.max(4, (capW - 6) / 2)}
+                                fill="#0c1512"
+                                fillOpacity={0.76}
+                                className="bento-capsule-bar"
+                              />
+                            )}
+                          </g>
+                        );
+                      })}
+                    </g>
+                  )}
 
                   {/* Interactive Points */}
                   {chartPoints.map((pt, idx) => {
@@ -841,8 +927,83 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
 
-            {/* Right: Institutional Performance & Live Radar (4 or 5 Cols - Just like Pharma) */}
-            <div className="lg:col-span-5 xl:col-span-4 p-5 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-sm flex flex-col justify-between space-y-3.5">
+            {/* Right: Radiant Campus Treasury Hero Wallet + Performance Radar */}
+            <div className="lg:col-span-5 xl:col-span-4 space-y-4 flex flex-col">
+              {/* Signature Tokari Campus Wallet Hero */}
+              <div className="tokari-wallet-card rounded-3xl p-5 border border-lime-400/35 space-y-3.5 relative overflow-hidden">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold uppercase tracking-wider opacity-85">
+                      {isUrdu ? 'کیمپس فیس والٹ' : 'Campus Treasury'}
+                    </p>
+                    <p className="text-[11px] opacity-75">
+                      {isUrdu ? 'ماہانہ فیس وصولی و بچت میٹر' : 'Fee Collection & Attendance Pulse'}
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-black/20 border border-white/15">
+                    {attendanceRate}% Att
+                  </span>
+                </div>
+
+                <div>
+                  <div className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums font-mono">
+                    {isAmountsVisible ? formatCurrency(monthlyFeeCollected || 0) : '••••••'}
+                  </div>
+                  <p className="text-[11px] opacity-85 mt-0.5 font-mono">
+                    {students.length} {isUrdu ? 'طلباء' : 'Students'} · {teachers.length} {isUrdu ? 'اساتذہ' : 'Staff'}
+                  </p>
+                </div>
+
+                {/* 24-Bar Segmented Attendance / Recovery Meter */}
+                <div className="grid gap-1 h-5 items-end" style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}>
+                  {Array.from({ length: 24 }).map((_, i) => {
+                    const pctVal = Math.max(10, Math.min(100, Number(attendanceRate || 82)));
+                    const lit = i < Math.round((pctVal / 100) * 24);
+                    return (
+                      <div
+                        key={i}
+                        className={`h-full rounded-sm transition-all duration-300 ${lit ? 'bg-current opacity-95' : 'bg-current opacity-20'}`}
+                      />
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={onNewAdmission}
+                    className="w-8 h-8 rounded-full bg-stone-950 text-white hover:scale-105 transition grid place-items-center text-xs font-black cursor-pointer"
+                    title={isUrdu ? 'نیا داخلہ' : 'New Admission'}
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onRecordFee}
+                    className="w-8 h-8 rounded-full bg-stone-950/85 text-white hover:scale-105 transition grid place-items-center text-xs font-black cursor-pointer"
+                    title={isUrdu ? 'فیس جمع کریں' : 'Collect Fee'}
+                  >
+                    $
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('reports')}
+                    className="w-8 h-8 rounded-full bg-stone-950/85 text-white hover:scale-105 transition grid place-items-center text-xs font-black cursor-pointer"
+                    title={isUrdu ? 'مالی رپورٹس' : 'Reports'}
+                  >
+                    ↗
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleAmounts}
+                    className="ms-auto px-2.5 py-1 rounded-full bg-black/20 hover:bg-black/30 text-[10px] font-bold cursor-pointer"
+                  >
+                    {isAmountsVisible ? (isUrdu ? 'چھپائیں' : 'Hide') : (isUrdu ? 'رقم دیکھیں' : 'Unlock')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-sm flex flex-col justify-between space-y-3.5 flex-1">
               {/* Radar Header & Interactive Pill Switcher */}
               <div>
                 <div className="flex items-center justify-between pb-2.5 border-b border-stone-100 dark:border-stone-800">
@@ -1234,6 +1395,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
                 <ChevronRight className="w-4 h-4 text-emerald-600 dark:text-emerald-400 group-hover:translate-x-1 rtl:group-hover:-translate-x-1 transition-transform" />
               </button>
+            </div>
             </div>
           </div>
         </div>

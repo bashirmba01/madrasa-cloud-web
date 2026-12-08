@@ -4,10 +4,20 @@ export function getTenantDomain(): string {
   if (typeof window === 'undefined') return 'school.mbasofthub.com';
   try {
     const params = new URLSearchParams(window.location.search);
+    const paramShop = params.get('shop');
+    if (paramShop && paramShop.trim()) {
+      try { sessionStorage.setItem('mba_school_shop', paramShop.trim()); } catch {}
+    }
     const paramTenant = params.get('tenant');
     if (paramTenant && paramTenant.trim()) {
-      return paramTenant.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+      const clean = paramTenant.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+      try { sessionStorage.setItem('mba_school_tenant', clean); } catch {}
+      return clean;
     }
+    try {
+      const stored = sessionStorage.getItem('mba_school_tenant');
+      if (stored && stored.trim()) return stored.trim();
+    } catch {}
     const host = (window.location.hostname || '').toLowerCase().trim();
     if (!host || host === 'localhost' || host === '127.0.0.1') {
       return 'school.mbasofthub.com';
@@ -35,7 +45,7 @@ export function getApiBaseUrl(): string {
   if (isElectronApp()) return '';
   try {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('tenant')) return CLOUD_BACKEND_URL;
+    if (params.get('tenant') || sessionStorage.getItem('mba_school_tenant')) return CLOUD_BACKEND_URL;
   } catch {}
   const host = window.location.hostname;
   if (host === 'localhost' || host === '127.0.0.1') {

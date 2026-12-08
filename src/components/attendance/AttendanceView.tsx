@@ -217,8 +217,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
 
   const settings = dataService.getSettings();
   const instName = language === 'en' 
-    ? (settings.schoolNameEn || settings.madrasaNameEn || 'School & Madrasa')
-    : (settings.schoolNameUr || settings.madrasaNameUr || 'جامعہ / اسکول');
+    ? (settings.schoolNameEn || settings.madrasaNameEn || 'School & University')
+    : (settings.schoolNameUr || settings.madrasaNameUr || 'اسکول / یونیورسٹی');
 
   const getStudentPhone = (student: Student) => {
     return student.whatsapp || student.guardianPhone || student.phone || '';
