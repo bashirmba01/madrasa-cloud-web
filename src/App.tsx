@@ -88,7 +88,11 @@ const AppContent: React.FC = () => {
       setSalaries(dataService.getSalaries());
     };
     window.addEventListener('madrasa_db_ready', syncUiFromDb);
-    return () => window.removeEventListener('madrasa_db_ready', syncUiFromDb);
+    window.addEventListener('madrasa_data_updated', syncUiFromDb);
+    return () => {
+      window.removeEventListener('madrasa_db_ready', syncUiFromDb);
+      window.removeEventListener('madrasa_data_updated', syncUiFromDb);
+    };
   }, []);
 
   // Multi-Tenant Cloud SaaS Subscription Sync & Revocation Watchdog

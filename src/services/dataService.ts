@@ -392,6 +392,9 @@ class DataService {
     } else {
       localStorage.setItem(`${PREFIX}${key}`, JSON.stringify(data));
     }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('madrasa_data_updated', { detail: { key } }));
+    }
   }
 
   // Settings (Respect user's saved school/madrasa name & mode — never overwrite!)

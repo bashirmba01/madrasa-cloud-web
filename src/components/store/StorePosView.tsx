@@ -60,7 +60,71 @@ export const StorePosView: React.FC = () => {
 
   const cartTotal = Math.max(0, cartSubtotal - discountAmount);
 
+  // Add / Restock Product Modal State
+  const [productModalOpen, setProductModalOpen] = useState(false);
+  const [newProdForm, setNewProdForm] = useState({
+    name: '',
+    category: 'Books' as StoreProduct['category'],
+    barcode: '',
+    salePrice: 500,
+    costPrice: 350,
+    stockQty: 20,
+  });
+  const [storeNotice, setStoreNotice] = useState<string | null>(null);
+
+  const handleSaveNewProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newProdForm.name.trim()) return;
+    const prod: StoreProduct = {
+      id: `stp_${Date.now()}`,
+      name: newProdForm.name.trim(),
+      category: newProdForm.category,
+      barcode: newProdForm.barcode.trim() || `ST-${Math.floor(1000 + Math.random() * 9000)}`,
+      salePrice: Number(newProdForm.salePrice) || 0,
+      costPrice: Number(newProdForm.costPrice) || 0,
+      stockQty: Math.max(0, Number(newProdForm.stockQty) || 0),
+    };
+    dataService.saveStoreProduct(prod);
+    if (prod.stockQty > 0 && prod.costPrice > 0) {
+      dataService.addTransaction({
+        type: 'Expense',
+        category: 'Campus Store Purchase',
+        amount: Math.round(prod.stockQty * prod.costPrice),
+        date: new Date().toISOString().split('T')[0],
+        description: `Store Stock Purchase: ${prod.name} (x${prod.stockQty})`,
+        partyName: 'Store Supplier',
+      });
+    }
+    setProducts(dataService.getStoreProducts());
+    setProductModalOpen(false);
+    setNewProdForm({ name: '', category: 'Books', barcode: '', salePrice: 500, costPrice: 350, stockQty: 20 });
+    setStoreNotice(`Added "${prod.name}" with ${prod.stockQty} units in stock.`);
+    setTimeout(() => setStoreNotice(null), 3000);
+  };
+
+  const handleQuickRestock = (p: StoreProduct, addQty: number = 10) => {
+    dataService.saveStoreProduct({ ...p, stockQty: (p.stockQty || 0) + addQty });
+    if (p.costPrice > 0) {
+      dataService.addTransaction({
+        type: 'Expense',
+        category: 'Campus Store Purchase',
+        amount: Math.round(addQty * p.costPrice),
+        date: new Date().toISOString().split('T')[0],
+        description: `Restock: ${p.name} (+${addQty})`,
+        partyName: 'Store Supplier',
+      });
+    }
+    setProducts(dataService.getStoreProducts());
+    setStoreNotice(`Restocked +${addQty} units of "${p.name}".`);
+    setTimeout(() => setStoreNotice(null), 2500);
+  };
+
   const handleAddToCart = (product: StoreProduct, variant?: { size?: string; color?: string; price?: number }) => {
+    if ((product.stockQty || 0) <= 0) {
+      setStoreNotice(`"${product.name}" is Out of Stock! Click +10 Restock first.`);
+      setTimeout(() => setStoreNotice(null), 3000);
+      return;
+    }
     if (product.variants && product.variants.length > 0 && !variant) {
       setSelectedProductForVariant(product);
       return;
@@ -72,6 +136,12 @@ export const StorePosView: React.FC = () => {
         item.product.id === product.id && 
         ((item.selectedVariant?.size || 'default') === variantKey)
       );
+      const inCartTotalForProd = prev.filter(i => i.product.id === product.id).reduce((s, i) => s + i.qty, 0);
+      if (inCartTotalForProd >= product.stockQty) {
+        setStoreNotice(`Only ${product.stockQty} units of "${product.name}" available in stock.`);
+        setTimeout(() => setStoreNotice(null), 2500);
+        return prev;
+      }
 
       if (existingIdx >= 0) {
         const updated = [...prev];
@@ -90,9 +160,16 @@ export const StorePosView: React.FC = () => {
   const handleUpdateQty = (idx: number, delta: number) => {
     setCart(prev => {
       const updated = [...prev];
-      const newQty = updated[idx].qty + delta;
+      const item = updated[idx];
+      if (!item) return prev;
+      const newQty = item.qty + delta;
       if (newQty <= 0) {
         return updated.filter((_, i) => i !== idx);
+      }
+      if (newQty > (item.product.stockQty || 0)) {
+        setStoreNotice(`Max available stock for "${item.product.name}" is ${item.product.stockQty}.`);
+        setTimeout(() => setStoreNotice(null), 2500);
+        return prev;
       }
       updated[idx].qty = newQty;
       return updated;
@@ -156,12 +233,26 @@ export const StorePosView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setProductModalOpen(true)}
+            className="px-3.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{isUrdu ? 'نئی چیز شامل کریں' : 'Add Product'}</span>
+          </button>
           <div className="px-3 py-1.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-black flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5" />
             <span>Instant Cart Sync</span>
           </div>
         </div>
       </div>
+
+      {storeNotice && (
+        <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-xs font-bold">
+          {storeNotice}
+        </div>
+      )}
 
       {/* Main Grid: Left Catalog (2 Cols), Right Cart (1 Col) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -263,14 +354,25 @@ export const StorePosView: React.FC = () => {
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleAddToCart(p)}
-                    className="w-full py-2 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer mt-2"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{hasVariants ? 'Choose Size & Add' : 'Add to Cart / شامل کریں'}</span>
-                  </button>
+                  <div className="flex items-center gap-2 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => handleAddToCart(p)}
+                      disabled={(p.stockQty || 0) <= 0}
+                      className="flex-1 py-2 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{(p.stockQty || 0) <= 0 ? 'Out of Stock' : hasVariants ? 'Choose Size & Add' : 'Add to Cart / شامل کریں'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickRestock(p, 10)}
+                      title="Restock +10 units"
+                      className="px-2.5 py-2 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-500 hover:text-black text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-[11px] font-black cursor-pointer shrink-0"
+                    >
+                      +10
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -507,8 +609,8 @@ export const StorePosView: React.FC = () => {
 
       {/* --- RECEIPT PRINT MODAL --- */}
       {activeReceipt && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 print-modal-container">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4 print-sheet-root">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 no-print">
               <h3 className="font-black text-slate-900 dark:text-white text-base flex items-center gap-2">
                 <Receipt className="w-4 h-4 text-emerald-500" />
@@ -530,7 +632,7 @@ export const StorePosView: React.FC = () => {
             </div>
 
             {/* Printable Receipt Body */}
-            <div className={`p-4 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs space-y-3 font-mono ${receiptFormat === '80mm' ? 'max-w-[80mm] mx-auto' : ''}`}>
+            <div className={`print-area p-4 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs space-y-3 font-mono ${receiptFormat === '80mm' ? 'max-w-[80mm] mx-auto' : ''}`}>
               <div className="text-center space-y-1 pb-2 border-b border-dashed border-slate-300 dark:border-slate-700">
                 <h2 className="font-black text-sm text-slate-900 dark:text-white">{settings.schoolNameEn || settings.madrasaNameEn}</h2>
                 <p className="text-[10px] text-slate-500">{settings.address || settings.addressUr}</p>
@@ -590,6 +692,90 @@ export const StorePosView: React.FC = () => {
                 <span>Print Receipt (پرنٹ کریں)</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- ADD STORE PRODUCT MODAL --- */}
+      {productModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="font-black text-slate-900 dark:text-white text-base">
+                {isUrdu ? 'نیا اسٹور آئٹم شامل کریں' : 'Add Store Product & Opening Stock'}
+              </h3>
+              <button onClick={() => setProductModalOpen(false)} className="text-slate-400 hover:text-slate-900 dark:hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveNewProduct} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Product Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={newProdForm.name}
+                  onChange={e => setNewProdForm({ ...newProdForm, name: e.target.value })}
+                  placeholder="e.g. Grade 5 Syllabus Bundle"
+                  className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Category</label>
+                  <select
+                    value={newProdForm.category}
+                    onChange={e => setNewProdForm({ ...newProdForm, category: e.target.value as any })}
+                    className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold"
+                  >
+                    <option value="Books">Books</option>
+                    <option value="Syllabus">Syllabus</option>
+                    <option value="Uniform">Uniform</option>
+                    <option value="Stationery">Stationery</option>
+                    <option value="Canteen">Canteen</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Opening Stock *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={newProdForm.stockQty}
+                    onChange={e => setNewProdForm({ ...newProdForm, stockQty: Number(e.target.value) })}
+                    className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Purchase Cost</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={newProdForm.costPrice}
+                    onChange={e => setNewProdForm({ ...newProdForm, costPrice: Number(e.target.value) })}
+                    className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Sale Price *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={newProdForm.salePrice}
+                    onChange={e => setNewProdForm({ ...newProdForm, salePrice: Number(e.target.value) })}
+                    className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-mono font-bold"
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button type="button" onClick={() => setProductModalOpen(false)} className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold text-slate-600 dark:text-slate-300">Cancel</button>
+                <button type="submit" className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black">Save Product</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

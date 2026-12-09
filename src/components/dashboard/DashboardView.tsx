@@ -182,22 +182,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const totalPendingAmount = pendingFees.reduce((sum, f) => sum + f.amountPaid, 0);
 
-  // Master School Financial Metrics
-  const allFees = React.useMemo(() => dataService.getFees(), []);
-  const allSalaries = React.useMemo(() => dataService.getSalaries(), []);
-  const storeProducts = React.useMemo(() => dataService.getStoreProducts(), []);
+  // Master School Financial Metrics (100% Real-Time Ledger & Enrolled Faculty)
+  const allFees = React.useMemo(() => dataService.getFees(), [students, monthlyFeeCollected, transactions]);
+  const allSalaries = React.useMemo(() => dataService.getSalaries(), [teachers, transactions]);
+  const storeProducts = React.useMemo(() => dataService.getStoreProducts(), [transactions]);
 
   // 1. Fee Arrears / Receivables (باقی فیسیں)
   const debtorStudents = React.useMemo(() => students.filter(s => s.status === 'FeeDue'), [students]);
   const totalFeeArrears = React.useMemo(() => {
-    const calc = debtorStudents.reduce((sum, s) => sum + (Number(s.monthlyFee || 0) * 1.5), 0);
-    return calc > 0 ? Math.round(calc) : 92500;
+    return Math.round(debtorStudents.reduce((sum, s) => sum + Number(s.monthlyFee || 0), 0));
   }, [debtorStudents]);
 
-  // 2. Staff Salaries & Vendor Bills Payable (اساتذہ تنخواہیں و واجبات)
+  // 2. Staff Salaries Due / Monthly Payroll (اساتذہ تنخواہیں و واجبات)
   const totalSalariesPayable = React.useMemo(() => {
     const unpaid = allSalaries.reduce((sum, s) => sum + (Number(s.netAmount || 0)), 0);
-    return unpaid > 0 ? unpaid : Math.max(120000, teachers.length * 28000);
+    if (unpaid > 0) return unpaid;
+    return teachers.reduce((sum, t) => sum + Number(t.monthlySalary || 0), 0);
   }, [allSalaries, teachers]);
 
   // 3. Store, Uniform & Book Asset Value
@@ -207,31 +207,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // 4. Operating Expenses
   const totalOperatingExpenses = React.useMemo(() => {
-    const exps = transactions.filter(t => t.type === 'Expense');
-    const sum = exps.reduce((acc, t) => acc + (Number(t.amount || 0)), 0);
-    return sum > 0 ? sum : 76500;
+    return transactions
+      .filter(t => t.type === 'Expense')
+      .reduce((acc, t) => acc + (Number(t.amount || 0)), 0);
   }, [transactions]);
 
   // 5. Net Surplus / Savings
   const netSurplus = React.useMemo(() => {
-    return Math.max(0, (monthlyFeeCollected || 185000) - totalOperatingExpenses);
+    return Math.max(0, monthlyFeeCollected - totalOperatingExpenses);
   }, [monthlyFeeCollected, totalOperatingExpenses]);
 
-  // 6. Interactive 7-Day Fee & Expense Chart
+  // 6. Interactive 7-Day Fee & Expense Chart (Computed from real Fee & Transaction dates)
   const [hoveredPointIndex, setHoveredPointIndex] = useState<number | null>(null);
   const [chartVisual, setChartVisual] = useState<'capsules' | 'spline'>('capsules');
   const chartDays = React.useMemo(() => {
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'];
-    const baseFee = [28000, 45000, 32000, 68000, 82000, 115000, 42000];
-    const baseExp = [12000, 15000, 8000, 22000, 31000, 18000, 9500];
-    return days.map((d, i) => ({
-      day: d,
-      fees: baseFee[i],
-      expenses: baseExp[i],
-      net: baseFee[i] - baseExp[i],
-      peak: i === 5 ? 'Saturday Peak ⚡' : i === 4 ? 'Friday Rush' : undefined,
-    }));
-  }, []);
+    const result: Array<{ day: string; fees: number; expenses: number; net: number; peak?: string }> = [];
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date();
+      d.setDate(d.getDate() - offset);
+      const dayKey = d.toISOString().split('T')[0];
+      const label = offset === 0 ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short' });
+      const dayFees = allFees
+        .filter(f => f.paymentDate?.startsWith(dayKey))
+        .reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0);
+      const dayExp = transactions
+        .filter(t => t.type === 'Expense' && t.date?.startsWith(dayKey))
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+      result.push({
+        day: label,
+        fees: dayFees,
+        expenses: dayExp,
+        net: dayFees - dayExp,
+        peak: dayFees > 0 && offset === 0 ? 'Live Today ⚡' : undefined,
+      });
+    }
+    return result;
+  }, [allFees, transactions]);
 
   const chartW = 740;
   const chartH = 190;
@@ -241,7 +252,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const padB = 30;
   const plotW = chartW - padL - padR;
   const plotH = chartH - padT - padB;
-  const maxChartVal = 130000;
+  const maxChartVal = Math.max(1000, ...chartDays.map(d => Math.max(d.fees, d.expenses))) * 1.15;
 
   const chartPoints = chartDays.map((d, i) => {
     const x = padL + (i / (chartDays.length - 1)) * plotW;
@@ -258,7 +269,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const chartAreaD = `${chartPathD} L ${chartPoints[chartPoints.length - 1].x},${padT + plotH} L ${chartPoints[0].x},${padT + plotH} Z`;
 
-  // 7. Right-Side Performance Radar Analytics State & Calculations (Just like Pharma)
+  // 7. Right-Side Performance Radar Analytics State & Calculations (100% live)
   const [radarTab, setRadarTab] = useState<'attendance' | 'fees' | 'exams'>('attendance');
 
   // Today Attendance stats calculation
@@ -269,32 +280,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       : dataService.getAttendance(todayDateStr);
   }, [attendanceRecords, todayDateStr]);
 
-  const radarPresentCount = todayRecords.filter((a) => a.status === 'Present').length || Math.max(1, Math.round(students.length * (attendanceRate / 100 || 0.75)));
-  const radarAbsentCount = todayRecords.filter((a) => a.status === 'Absent').length || Math.max(0, students.length - radarPresentCount);
-  const radarLateCount = todayRecords.filter((a) => a.status === 'Late').length || 0;
-  const radarLeaveCount = todayRecords.filter((a) => a.status === 'Leave').length || 0;
+  const radarPresentCount = todayRecords.filter((a) => a.status === 'Present').length;
+  const radarAbsentCount = todayRecords.filter((a) => a.status === 'Absent').length;
+  const radarLateCount = todayRecords.filter((a) => a.status === 'Late').length;
+  const radarLeaveCount = todayRecords.filter((a) => a.status === 'Leave').length;
   const radarTotalAtt = Math.max(1, radarPresentCount + radarAbsentCount + radarLateCount + radarLeaveCount);
 
-  const radarPresentPct = Math.round((radarPresentCount / radarTotalAtt) * 100);
-  const radarAbsentPct = Math.round((radarAbsentCount / radarTotalAtt) * 100);
-  const radarLatePct = Math.round((radarLateCount / radarTotalAtt) * 100);
-  const radarLeavePct = Math.max(0, 100 - radarPresentPct - radarAbsentPct - radarLatePct);
+  const radarPresentPct = todayRecords.length > 0 ? Math.round((radarPresentCount / radarTotalAtt) * 100) : 0;
+  const radarAbsentPct = todayRecords.length > 0 ? Math.round((radarAbsentCount / radarTotalAtt) * 100) : 0;
+  const radarLatePct = todayRecords.length > 0 ? Math.round((radarLateCount / radarTotalAtt) * 100) : 0;
+  const radarLeavePct = todayRecords.length > 0 ? Math.max(0, 100 - radarPresentPct - radarAbsentPct - radarLatePct) : 0;
 
   // Monthly Fees stats calculation
   const activeStudents = React.useMemo(() => students.filter((s) => s.status !== 'Graduated'), [students]);
   const radarExpectedGrossFee = React.useMemo(() => {
-    return activeStudents.reduce((sum, s) => sum + (s.monthlyFee || 0), 0) || 28500;
+    return activeStudents.reduce((sum, s) => sum + (s.monthlyFee || 0), 0);
   }, [activeStudents]);
 
   const radarConcessionsTotal = React.useMemo(() => {
-    return activeStudents.reduce((sum, s) => sum + ((s.monthlyFee || 0) * (s.feeConcessionPct || 0)) / 100, 0) || 2500;
+    return activeStudents.reduce((sum, s) => sum + ((s.monthlyFee || 0) * (s.feeConcessionPct || 0)) / 100, 0);
   }, [activeStudents]);
 
   const radarNetExpectedFee = Math.max(1, radarExpectedGrossFee - radarConcessionsTotal);
-  const radarFeeCollected = monthlyFeeCollected > 0 ? monthlyFeeCollected : 21000;
-  const radarFeeDue = Math.max(0, radarNetExpectedFee - radarFeeCollected);
-  const radarFeeCollectedPct = Math.min(100, Math.round((radarFeeCollected / radarNetExpectedFee) * 100));
-  const radarFeeDuePct = Math.max(0, 100 - radarFeeCollectedPct);
+  const radarFeeCollected = monthlyFeeCollected;
+  const radarFeeDue = Math.max(0, (radarExpectedGrossFee - radarConcessionsTotal) - radarFeeCollected);
+  const radarFeeCollectedPct = radarExpectedGrossFee > 0 ? Math.min(100, Math.round((radarFeeCollected / radarNetExpectedFee) * 100)) : 0;
+  const radarFeeDuePct = radarExpectedGrossFee > 0 ? Math.max(0, 100 - radarFeeCollectedPct) : 0;
 
   // Exam Results stats calculation
   const examStats = React.useMemo(() => {
@@ -588,7 +599,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {isAmountsVisible ? formatCurrency(totalFeeArrears) : '••••••••'}
               </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
-                <span>{debtorStudents.length || 18} {isUrdu ? 'طلباء کے ذمہ واجبات' : 'Students with dues'}</span>
+                <span>{debtorStudents.length} {isUrdu ? 'طلباء کے ذمہ واجبات' : 'Students with dues'}</span>
                 <span className="font-bold text-emerald-600 dark:text-emerald-400 group-hover:underline">{isUrdu ? 'فیس وصولی ←' : 'Collect →'}</span>
               </div>
             </div>
@@ -633,7 +644,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               </div>
               <div className="text-2xl font-black font-mono text-blue-700 dark:text-blue-400 group-hover:scale-[1.02] transition-transform relative z-10">
-                {isAmountsVisible ? formatCurrency(totalStoreValuation > 0 ? totalStoreValuation : 68400) : '••••••••'}
+                {isAmountsVisible ? formatCurrency(totalStoreValuation) : '••••••••'}
               </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'کتب، یونیفارم و اسٹیشنری' : 'Uniform, books & stock'}</span>
@@ -677,7 +688,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <span>{isUrdu ? 'اسکول اخراجات' : 'Expenses'}</span>
                 </span>
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
-                  {transactions.filter(t => t.type === 'Expense').length || 8} {isUrdu ? 'اندراج' : 'Entries'}
+                  {transactions.filter(t => t.type === 'Expense').length} {isUrdu ? 'اندراج' : 'Entries'}
                 </span>
               </div>
               <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-400 group-hover:scale-[1.02] transition-transform relative z-10">
@@ -780,13 +791,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </defs>
 
                   {/* Horizontal Guidelines */}
-                  {[30000, 60000, 90000, 120000].map((val) => {
+                  {[Math.round(maxChartVal * 0.25), Math.round(maxChartVal * 0.5), Math.round(maxChartVal * 0.75), Math.round(maxChartVal * 0.95)].map((val, idx) => {
                     const y = padT + plotH - (val / maxChartVal) * plotH;
                     return (
-                      <g key={val}>
+                      <g key={`${val}-${idx}`}>
                         <line x1={padL} y1={y} x2={chartW - padR} y2={y} stroke="currentColor" className="text-stone-200 dark:text-stone-800" strokeDasharray="4 4" />
                         <text x={padL - 8} y={y + 3} fill="#78716c" fontSize="10" fontFamily="monospace" textAnchor="end">
-                          {`${Math.round(val / 1000)}k`}
+                          {val >= 1000 ? `${Math.round(val / 1000)}k` : val}
                         </text>
                       </g>
                     );

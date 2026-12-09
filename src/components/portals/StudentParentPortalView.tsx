@@ -1,7 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
-import { Student, StudentFee, AttendanceRecord, Result, StudentProgress, ChallanConfig, Exam, SchoolNotice, TimetablePeriod, HomeworkDiaryEntry, ExamDatesheetItem } from '../../types';
+import { Student, StudentFee, AttendanceRecord, Result, StudentProgress, ChallanConfig, Exam, SchoolNotice, TimetablePeriod, HomeworkDiaryEntry, ExamDatesheetItem, SyllabusTopic } from '../../types';
 import { DmcCertificateModal } from '../print/DmcCertificateModal';
 import { formatCurrency } from '../../utils/formatters';
 import { 
@@ -16,6 +16,16 @@ const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'S
 export const StudentParentPortalView: React.FC = () => {
   const { language, t } = useLanguage();
   const isEn = language === 'en';
+  const [refreshTick, setRefreshTick] = useState(0);
+  useEffect(() => {
+    const sync = () => setRefreshTick(v => v + 1);
+    window.addEventListener('madrasa_db_ready', sync);
+    window.addEventListener('madrasa_data_updated', sync);
+    return () => {
+      window.removeEventListener('madrasa_db_ready', sync);
+      window.removeEventListener('madrasa_data_updated', sync);
+    };
+  }, []);
   const settings = dataService.getSettings();
   const students = dataService.getStudents();
   const classes = dataService.getClasses();
@@ -40,56 +50,61 @@ export const StudentParentPortalView: React.FC = () => {
   }, [classes, activeStudent]);
 
   // Tabs: default is 'timetable' as requested by user
-  const [activePortalTab, setActivePortalTab] = useState<'timetable' | 'diary' | 'datesheet' | 'overview' | 'exams' | 'dmc' | 'fees' | 'notices'>('timetable');
+  const [activePortalTab, setActivePortalTab] = useState<'timetable' | 'syllabus' | 'diary' | 'datesheet' | 'overview' | 'exams' | 'dmc' | 'fees' | 'notices'>('timetable');
 
   // Student Attendance
   const studentAttendance = useMemo(() => {
     return dataService.getAttendance().filter(a => a.studentId === activeStudent?.id);
-  }, [activeStudent]);
+  }, [activeStudent, refreshTick]);
 
   const attendanceStats = useMemo(() => {
-    const total = studentAttendance.length || 1;
+    const total = studentAttendance.length;
     const present = studentAttendance.filter(a => a.status === 'Present').length;
     const absent = studentAttendance.filter(a => a.status === 'Absent').length;
     const leave = studentAttendance.filter(a => a.status === 'Leave').length;
     const late = studentAttendance.filter(a => a.status === 'Late').length;
-    const pct = Math.round((present / total) * 100);
+    const pct = total > 0 ? Math.round((present / total) * 100) : 0;
     return { total, present, absent, leave, late, pct };
   }, [studentAttendance]);
 
   // Student Fees
   const studentFees = useMemo(() => {
     return dataService.getFees().filter(f => f.studentId === activeStudent?.id);
-  }, [activeStudent]);
+  }, [activeStudent, refreshTick]);
 
   // Student Exam Results & Scheduled Exams
   const studentResults = useMemo(() => {
     return dataService.getResults().filter(r => r.studentId === activeStudent?.id);
-  }, [activeStudent]);
+  }, [activeStudent, refreshTick]);
 
   const scheduledExams = useMemo(() => {
     return dataService.getExams().filter(e => !e.classId || e.classId === activeStudent?.classId);
-  }, [activeStudent]);
+  }, [activeStudent, refreshTick]);
 
   // School Notices
   const schoolNotices = useMemo(() => {
     return dataService.getSchoolNotices();
-  }, []);
+  }, [refreshTick]);
 
   // Class Timetable
   const timetablePeriods = useMemo(() => {
     return dataService.getTimetablePeriods().filter(p => !p.classId || p.classId === activeStudent?.classId);
-  }, [activeStudent]);
+  }, [activeStudent, refreshTick]);
 
   // Homework Diary
   const homeworkList = useMemo(() => {
     return dataService.getHomeworkDiary().filter(h => !h.classId || h.classId === activeStudent?.classId);
-  }, [activeStudent]);
+  }, [activeStudent, refreshTick]);
+
+  // Syllabus & Curriculum Topics for active class
+  const syllabusList: SyllabusTopic[] = useMemo(() => {
+    return dataService.getSyllabusTopics(activeStudent?.classId);
+  }, [activeStudent, refreshTick]);
 
   // Exam Datesheet
   const datesheetList = useMemo(() => {
     return dataService.getDatesheetItems(undefined, activeStudent?.classId);
-  }, [activeStudent]);
+  }, [activeStudent, refreshTick]);
 
   // Modals
   const [activeChallan, setActiveChallan] = useState<StudentFee | null>(null);
@@ -205,6 +220,7 @@ export const StudentParentPortalView: React.FC = () => {
       <div className="flex gap-2 overflow-x-auto pb-1">
         {[
           { id: 'timetable', label: isEn ? '⏰ Class Timetable' : '⏰ کلاس ٹائم ٹیبل', icon: Clock },
+          { id: 'syllabus', label: isEn ? '📚 Class Syllabus' : '📚 نصاب و ابواب', icon: BookOpen },
           { id: 'diary', label: isEn ? '📖 Homework Diary' : '📖 ہوم ورک ڈائری', icon: BookOpen },
           { id: 'datesheet', label: isEn ? '📅 Exam Datesheet' : '📅 امتحانی ڈیٹ شیٹ', icon: CalendarDays },
           { id: 'overview', label: isEn ? '📊 Attendance & Summary' : '📊 حاضری و جائزہ', icon: CheckSquare },
@@ -226,6 +242,80 @@ export const StudentParentPortalView: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {/* TAB: CLASS SYLLABUS & CURRICULUM */}
+      {activePortalTab === 'syllabus' && (
+        <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
+            <div>
+              <h3 className="font-bold text-stone-900 dark:text-stone-100 text-base flex items-center gap-2">
+                <BookOpen className="h-5 w-5 text-emerald-600" />
+                <span>{isEn ? 'Class Syllabus & Curriculum Coverage' : 'کلاس کا نصاب اور مکمل شدہ اسباق'}</span>
+              </h3>
+              <p className="text-xs text-stone-500">
+                {isEn ? 'Subject-wise chapters, completed lectures, and target schedule for your class' : 'آپ کی کلاس کے مضامین، ابواب اور لیکچرز کی موجودہ پیش رفت'}
+              </p>
+            </div>
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-mono">
+              {syllabusList.length} {isEn ? 'Topics' : 'موضوعات'}
+            </span>
+          </div>
+
+          {syllabusList.length === 0 ? (
+            <p className="text-center py-8 text-stone-400 text-xs italic">
+              {isEn ? 'No syllabus topics uploaded for this class yet.' : 'اس کلاس کے لیے ابھی کوئی نصاب شامل نہیں کیا گیا۔'}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {syllabusList.map((topic) => {
+                const total = topic.totalLectures || 10;
+                const comp = topic.completedLectures || 0;
+                const pct = Math.min(100, Math.round((comp / Math.max(1, total)) * 100));
+                return (
+                  <div
+                    key={topic.id}
+                    className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 flex flex-col justify-between space-y-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                          {topic.subject} • {topic.chapterNo}
+                        </span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          topic.status === 'Completed'
+                            ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                        }`}>
+                          {topic.status}
+                        </span>
+                      </div>
+                      <h4 className="font-bold text-stone-900 dark:text-stone-100 text-sm">
+                        {topic.title}
+                      </h4>
+                      {topic.notes && (
+                        <p className="text-[11px] text-stone-500 dark:text-stone-400 italic">"{topic.notes}"</p>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-[11px] text-stone-500 font-mono">
+                        <span>Lectures: {comp}/{total}</span>
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400">{pct}%</span>
+                      </div>
+                      <div className="w-full bg-stone-200 dark:bg-stone-700 h-2 rounded-full overflow-hidden">
+                        <div className="bg-emerald-500 h-full rounded-full transition-all" style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="pt-1 flex justify-between text-[10px] text-stone-400">
+                        <span>{topic.teacherName ? `Teacher: ${topic.teacherName}` : ''}</span>
+                        <span>Target: {topic.targetCompletionDate || 'Open'}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* TAB: HOMEWORK DIARY */}
       {activePortalTab === 'diary' && (

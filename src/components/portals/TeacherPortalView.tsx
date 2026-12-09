@@ -59,6 +59,7 @@ export const TeacherPortalView: React.FC = () => {
   }, [currentUser, teachers]);
 
   const [activeTeacherId, setActiveTeacherId] = useState<number>(initialTeacherId);
+  const [refreshTick, setRefreshTick] = useState(0);
   const effectiveTeacherId = isTeacherRole && currentUser?.teacherId ? currentUser.teacherId : activeTeacherId;
   const activeTeacher = useMemo(
     () => teachers.find((t) => t.id === effectiveTeacherId) || teachers[0],
@@ -128,6 +129,7 @@ export const TeacherPortalView: React.FC = () => {
     }));
 
     dataService.saveAttendance(records);
+    setRefreshTick(v => v + 1);
     setAttendanceSaved(true);
     setTimeout(() => setAttendanceSaved(false), 3000);
   };
@@ -196,7 +198,10 @@ export const TeacherPortalView: React.FC = () => {
   };
 
   // ===================== TAB 3: SYLLABUS TRACKER =====================
-  const syllabusTopics = dataService.getSyllabusTopics(undefined, activeTeacher?.id);
+  const syllabusTopics = useMemo(
+    () => dataService.getSyllabusTopics(undefined, activeTeacher?.id),
+    [activeTeacher?.id, refreshTick]
+  );
   const [isAddTopicOpen, setIsAddTopicOpen] = useState(false);
   const [topicForm, setTopicForm] = useState({
     subject: 'General Science',
@@ -234,6 +239,7 @@ export const TeacherPortalView: React.FC = () => {
       notes: topicForm.notes,
     });
 
+    setRefreshTick(v => v + 1);
     setIsAddTopicOpen(false);
     setTopicForm({
       subject: 'General Science',
@@ -255,6 +261,12 @@ export const TeacherPortalView: React.FC = () => {
       completedLectures: next,
       status,
     });
+    setRefreshTick(v => v + 1);
+  };
+
+  const handleDeleteTopic = (id: string) => {
+    dataService.deleteSyllabusTopic(id);
+    setRefreshTick(v => v + 1);
   };
 
   // ===================== TAB 4: FEE COLLECTION & HANDOVER =====================
@@ -826,6 +838,14 @@ export const TeacherPortalView: React.FC = () => {
                       className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] transition-all cursor-pointer disabled:opacity-40"
                     >
                       +1 Lecture Done
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTopic(topic.id)}
+                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-500/15 transition-colors cursor-pointer"
+                      title={isUrdu ? 'حذف کریں' : 'Delete topic'}
+                    >
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
