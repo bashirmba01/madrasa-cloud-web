@@ -403,7 +403,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                       {customShop || (isEn ? instituteNameEn : instituteNameUr)}
                     </div>
                     <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 mt-0.5">
-                      {isEn ? 'Use the Admin credentials created on your trial signup link' : 'اپنے ٹرائل لنک کے وقت سیٹ کیا گیا ایڈمن پاس ورڈ استعمال کریں'}
+                      {isEn
+                        ? 'Default Admin: admin / madrasa@123 (or signup password · Change in Settings)'
+                        : 'ڈیفالٹ ایڈمن: admin / madrasa@123 (یا ٹرائل پاس ورڈ · سیٹنگز سے تبدیل کریں)'}
                     </div>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-emerald-600 dark:bg-lime-400 text-white dark:text-slate-950 font-black text-[10px] shrink-0">
