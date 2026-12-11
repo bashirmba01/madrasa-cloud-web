@@ -318,8 +318,16 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                     <p className="font-bold text-sm text-stone-900">{data.studentName}</p>
                   </div>
                   <div>
+                    <span className="text-stone-500">{t('FatherName')}:</span>
+                    <p className="font-bold text-sm text-stone-900">{data.fatherName || '—'}</p>
+                  </div>
+                  <div>
                     <span className="text-stone-500">{t('AdmissionNo')}:</span>
                     <p className="font-bold font-mono text-stone-800">{data.admissionNo}</p>
+                  </div>
+                  <div>
+                    <span className="text-stone-500">{isEnglish ? 'Class' : 'کلاس'}:</span>
+                    <p className="font-bold text-stone-800">{data.className || '—'}</p>
                   </div>
                 </div>
 
@@ -386,6 +394,8 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                 <span className="text-stone-500 font-sans">
                   {type === 'result'
                     ? (isEnglish ? 'Controller of Exams' : 'ناظمِ امتحانات')
+                    : type === 'admission'
+                    ? (isEnglish ? 'Admission Incharge' : 'داخلہ انچارج')
                     : t('SignCashier')}
                 </span>
               </div>

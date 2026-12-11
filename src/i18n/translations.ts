@@ -36,7 +36,7 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   SwitchTeacher: { ur: 'استاد پر جائیں', ps: 'استاذ ته اوښتل', ar: 'التبديل إلى المعلم', en: 'Switch to Teacher' },
   SwitchAdmin: { ur: 'ایڈمن پر جائیں', ps: 'اډمن ته اوښتل', ar: 'التبديل إلى المدير', en: 'Switch to Admin' },
   CloudSyncActive: { ur: 'کلاؤڈ ہم آہنگ ہے', ps: 'کلاوډ همغږی دی', ar: 'المزامنة السحابية نشطة', en: 'Cloud Sync Active' },
-  ProVersion: { ur: 'ورژن 2.0 پرو', ps: 'نسخه ۲.۰ پرو', ar: 'الإصدار 2.0 برو', en: 'v2.0 Pro' },
+  ProVersion: { ur: 'ورژن 3.0 کلاؤڈ ساس', ps: 'نسخه ۳.۰ کلاوډ', ar: 'الإصدار 3.0 السحابي', en: 'v3.0 Cloud SaaS' },
 
   // Teacher Workspace
   MyDashboard: { ur: 'میرا ڈیش بورڈ', ps: 'زما ډشبورډ', ar: 'لوحتي', en: 'My Dashboard' },
@@ -146,7 +146,7 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
     ur: 'یہ رسید کمپیوٹر سے تیار کردہ ہے اور ادارے کی تصدیق کے بعد قابلِ قبول ہے۔',
     ps: 'دا رسید د کمپیوټر لخوا جوړ شوی او د ادارې تر تایید وروسته د اعتبار وړ دی.',
     ar: 'هذا السند صادر آلياً من النظام ومعتمد بختم الإدارة.',
-    en: 'This is a computer-generated voucher and is valid upon official verification.',
+    en: 'This is a computer-generated document and is valid upon official verification.',
   },
   ContactLabel: { ur: 'رابطہ:', ps: 'اړیکه:', ar: 'للتواصل:', en: 'Contact:' },
 

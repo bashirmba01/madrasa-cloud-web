@@ -488,8 +488,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {isUrdu
                 ? 'موبائل یا ٹیبلٹ پر کھولنے کے لیے وائی فائی سے کنیکٹ کر کے براؤزر میں درج کریں: '
                 : 'To access from mobile or tablet on the same Wi-Fi, open in browser: '}
-              <strong className="font-mono text-cyan-600 dark:text-cyan-300">{lanUrl}</strong> • {isUrdu ? 'پن کوڈ: ' : 'PIN: '}
-              <strong className="font-mono text-amber-600 dark:text-amber-400">{settings.lanSyncPin || '7860'}</strong>
+              <strong className="font-mono text-cyan-600 dark:text-cyan-300">{lanUrl}</strong> •{' '}
+              <span className="text-stone-400">{isUrdu ? 'پِن: سیٹنگز میں دیکھیں' : 'PIN: Managed in Settings'}</span>
             </p>
           </div>
         </div>

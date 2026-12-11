@@ -15,6 +15,8 @@ export function getTenantDomain(): string {
       ['email', 'mba_school_email'],
       ['exp', 'mba_school_exp'],
       ['trial', 'mba_school_trial'],
+      ['user', 'mba_school_admin_user'],
+      ['pass', 'mba_school_admin_pass'],
     ];
     metaPairs.forEach(([qpKey, ssKey]) => {
       const val = params.get(qpKey);

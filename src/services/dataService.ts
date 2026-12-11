@@ -120,12 +120,16 @@ function buildTenantDefaults(): Record<string, any> {
   let trialPhone = '';
   let trialCity = '';
   let trialEmail = '';
+  let trialAdminUser = '';
+  let trialAdminPass = '';
   try {
     customShop = sessionStorage.getItem('mba_school_shop') || '';
     trialOwner = sessionStorage.getItem('mba_school_owner') || '';
     trialPhone = sessionStorage.getItem('mba_school_phone') || '';
     trialCity = sessionStorage.getItem('mba_school_city') || '';
     trialEmail = sessionStorage.getItem('mba_school_email') || '';
+    trialAdminUser = sessionStorage.getItem('mba_school_admin_user') || '';
+    trialAdminPass = sessionStorage.getItem('mba_school_admin_pass') || '';
   } catch {}
   const instNameEn = customShop || (isInstisedu ? 'Institute Of Islamic Education' : `${slugLabel} Educational Institute`);
   const instNameUr = customShop || (isInstisedu ? 'إدارة العلوم الإسلامية' : `${slugLabel} تعلیمی ادارہ`);
@@ -162,6 +166,8 @@ function buildTenantDefaults(): Record<string, any> {
 
   const clientAdminUser = {
     ...INITIAL_USERS[0],
+    username: trialAdminUser || INITIAL_USERS[0].username,
+    password: trialAdminPass || INITIAL_USERS[0].password,
     fullName: trialOwner || 'School Administrator',
     phone: trialPhone || '',
     twoFactorEnabled: false,
@@ -928,9 +934,19 @@ class DataService {
       this.setStorage('users', [...users, newUser]);
     }
 
-    // If a class was assigned, link it
-    if (teacher.assignedClassId) {
-      this.assignClassToTeacher(teacher.assignedClassId, newId, teacher.fullNameUrdu || teacher.fullName);
+    // Sync assigned classes cleanly (atomic single source of truth)
+    const targetIds = Array.isArray(teacher.assignedClassIds)
+      ? teacher.assignedClassIds
+      : teacher.assignedClassId
+      ? [teacher.assignedClassId]
+      : [];
+    if (targetIds.length > 0) {
+      const clsList = this.getClasses().map((c) =>
+        targetIds.includes(c.id)
+          ? { ...c, teacherId: newId, teacherName: teacher.fullNameUrdu || teacher.fullName }
+          : c
+      );
+      this.setStorage('classes', clsList);
     }
 
     return newTeacher;
@@ -959,8 +975,20 @@ class DataService {
       this.setStorage('users', users);
     }
 
-    // If assignedClassId changed, update class
-    if (teacher.assignedClassId) {
+    // Sync assigned classes cleanly when editing (unassign deselected classes too)
+    if (Array.isArray(teacher.assignedClassIds)) {
+      const tName = list[index].fullNameUrdu || list[index].fullName;
+      const clsList = this.getClasses().map((c) => {
+        if (teacher.assignedClassIds!.includes(c.id)) {
+          return { ...c, teacherId: id, teacherName: tName };
+        }
+        if (c.teacherId === id) {
+          return { ...c, teacherId: undefined, teacherName: undefined };
+        }
+        return c;
+      });
+      this.setStorage('classes', clsList);
+    } else if (teacher.assignedClassId) {
       this.assignClassToTeacher(teacher.assignedClassId, id, teacher.fullNameUrdu || teacher.fullName);
     }
 

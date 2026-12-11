@@ -249,6 +249,15 @@ export const TransportManagementView: React.FC = () => {
 
       {/* 1. ROUTES TAB */}
       {activeTab === 'routes' && (
+        filteredRoutes.length === 0 ? (
+          <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-10 text-center text-xs text-stone-500">
+            <Bus className="w-8 h-8 mx-auto mb-2 text-amber-500/60" />
+            <p className="font-bold text-stone-700 dark:text-stone-300">
+              {isEn ? 'No transport routes added yet.' : 'ابھی کوئی ٹرانسپورٹ روٹ شامل نہیں کیا گیا۔'}
+            </p>
+            <p className="mt-1">{isEn ? 'Click "+ Add Route / Van" above to register school vans, drivers & monthly fees.' : 'اسکول وین، ڈرائیور اور ماہانہ کرایہ درج کرنے کے لیے "+ Add Route / Van" پر کلک کریں۔'}</p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredRoutes.map((r) => {
             const enrolledInRoute = enrollments.filter(e => e.routeId === r.id && e.isActive);
@@ -354,10 +363,20 @@ export const TransportManagementView: React.FC = () => {
             );
           })}
         </div>
+        )
       )}
 
       {/* 2. STUDENTS TAB */}
       {activeTab === 'students' && (
+        enrollments.length === 0 ? (
+          <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-10 text-center text-xs text-stone-500">
+            <Users className="w-8 h-8 mx-auto mb-2 text-emerald-500/60" />
+            <p className="font-bold text-stone-700 dark:text-stone-300">
+              {isEn ? 'No students enrolled in transport yet.' : 'ابھی کوئی طالب علم ٹرانسپورٹ میں رجسٹرڈ نہیں ہے۔'}
+            </p>
+            <p className="mt-1">{isEn ? 'Click "Enroll Student" to assign a pickup route and monthly transport fee.' : 'کسی طالب علم کو وین روٹ پر لگانے کے لیے "Enroll Student" دبائیں۔'}</p>
+          </div>
+        ) : (
         <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs">
@@ -422,6 +441,7 @@ export const TransportManagementView: React.FC = () => {
             </table>
           </div>
         </div>
+        )
       )}
 
       {/* MODAL: ADD ROUTE */}

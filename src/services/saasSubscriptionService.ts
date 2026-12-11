@@ -400,6 +400,46 @@ class SchoolSaasSubscriptionService {
       return { verified: localCheck.valid, message: localCheck.valid ? 'License key verified! Set a new password below.' : localCheck.message };
     }
   }
+
+  public async requestRecoveryOtp(emailInput: string): Promise<{ sent: boolean; message: string }> {
+    const domain = getTenantDomain();
+    const email = emailInput.trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      return { sent: false, message: 'Enter your registered admin email address or Portal Cloud License Key (MBA-SAAS-SCH-...).' };
+    }
+    try {
+      const res = await fetch(apiUrl('/api/saas/request-recovery-otp'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain, email, productCode: 'SCH' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok) {
+        return { sent: true, message: data.message || '6-digit verification OTP sent to your registered email.' };
+      }
+      return { sent: false, message: data?.message || 'Registered email could not be verified. Use your Cloud License Key (MBA-SAAS-SCH-...) or contact support.' };
+    } catch {
+      return { sent: false, message: 'Server unreachable for OTP delivery. Use your Cloud License Key (MBA-SAAS-SCH-...).' };
+    }
+  }
+
+  public async verifyRecoveryOtp(emailInput: string, otpInput: string): Promise<{ verified: boolean; message: string }> {
+    const domain = getTenantDomain();
+    try {
+      const res = await fetch(apiUrl('/api/saas/verify-recovery-otp'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain, email: emailInput.trim().toLowerCase(), otp: otpInput.trim(), productCode: 'SCH' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return {
+        verified: Boolean(res.ok && data?.verified),
+        message: data?.message || (res.ok && data?.verified ? 'OTP verified! Set your new Admin password below.' : 'Invalid or expired OTP code.'),
+      };
+    } catch {
+      return { verified: false, message: 'Unable to verify OTP offline.' };
+    }
+  }
 }
 
 export const saasSubscriptionService = new SchoolSaasSubscriptionService();

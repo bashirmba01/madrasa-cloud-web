@@ -86,6 +86,15 @@ export const HifzProgressView: React.FC<HifzProgressViewProps> = ({
       )}
 
       {/* Main Grid: Entry Form (Left) & Student Progress History (Right) */}
+      {students.length === 0 ? (
+        <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 p-10 text-center text-xs text-stone-500">
+          <BookOpenCheck className="h-8 w-8 mx-auto mb-2 text-emerald-500/60" />
+          <p className="font-bold text-stone-700 dark:text-stone-300">
+            ابھی کوئی طالب علم داخل نہیں ہے۔ (No students admitted yet)
+          </p>
+          <p className="mt-1">روزانہ سبق اور ڈائری درج کرنے کے لیے پہلے Students Hub میں طلباء کا داخلہ کریں۔</p>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Entry Form */}
         <div className="lg:col-span-7 bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 p-6 shadow-xs">
@@ -292,6 +301,7 @@ export const HifzProgressView: React.FC<HifzProgressViewProps> = ({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 };

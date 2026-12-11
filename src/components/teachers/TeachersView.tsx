@@ -82,6 +82,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     username: '',
     password: '',
     assignedClassId: classes[0]?.id || 1,
+    assignedClassIds: [] as number[],
     twoFactorEnabled: false,
     twoFactorSecret: 'JBSWY3DPEHPK3PXP',
     twoFactorBackupCode: '87654321',
@@ -106,6 +107,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       username: `teacher${nextNum}`,
       password: 'teacher@123',
       assignedClassId: classes[0]?.id || 1,
+      assignedClassIds: classes[0]?.id ? [classes[0].id] : [],
       twoFactorEnabled: false,
       twoFactorSecret: 'JBSWY3DPEHPK3PXP',
       twoFactorBackupCode: '87654321',
@@ -115,7 +117,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
   const handleOpenEdit = (teacher: Teacher) => {
     setEditingTeacher(teacher);
-    const assignedClass = classes.find((c) => c.teacherId === teacher.id);
+    const assignedList = classes.filter((c) => c.teacherId === teacher.id || teacher.assignedClassIds?.includes(c.id));
+    const firstAssigned = assignedList[0];
     setFormData({
       employeeNo: teacher.employeeNo,
       fullName: teacher.fullName || '',
@@ -131,7 +134,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       status: teacher.status,
       username: teacher.username || '',
       password: teacher.password || '',
-      assignedClassId: assignedClass?.id || classes[0]?.id || 1,
+      assignedClassId: firstAssigned?.id || 0,
+      assignedClassIds: assignedList.map((c) => c.id),
       twoFactorEnabled: teacher.twoFactorEnabled || false,
       twoFactorSecret: teacher.twoFactorSecret || 'JBSWY3DPEHPK3PXP',
       twoFactorBackupCode: teacher.twoFactorBackupCode || '87654321',
@@ -161,7 +165,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
         status: formData.status,
         username: formData.username,
         password: formData.password,
-        assignedClassId: formData.assignedClassId,
+        assignedClassId: formData.assignedClassIds[0] || formData.assignedClassId || undefined,
+        assignedClassIds: formData.assignedClassIds,
         twoFactorEnabled: formData.twoFactorEnabled,
         twoFactorSecret: formData.twoFactorSecret,
         twoFactorBackupCode: formData.twoFactorBackupCode,
@@ -183,7 +188,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
         status: formData.status,
         username: formData.username,
         password: formData.password,
-        assignedClassId: formData.assignedClassId,
+        assignedClassId: formData.assignedClassIds[0] || formData.assignedClassId || undefined,
+        assignedClassIds: formData.assignedClassIds,
         twoFactorEnabled: formData.twoFactorEnabled,
         twoFactorSecret: formData.twoFactorSecret,
         twoFactorBackupCode: formData.twoFactorBackupCode,
@@ -780,23 +786,46 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 </div>
               </div>
 
-              {/* Assigned Class Selection */}
+              {/* Assigned Classes Selection (Single Source of Truth synced with Class Directory) */}
               <div>
-                <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                  {isEn ? 'Assigned Class' : 'اسائن کردہ درجہ / کلاس (Assigned Class)'}
+                <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1.5">
+                  {isEn ? 'Assigned Classes' : 'اسائن کردہ درجات / کلاسز'} ({formData.assignedClassIds.length})
                 </label>
-                <select
-                  value={formData.assignedClassId || ''}
-                  onChange={(e) => setFormData({ ...formData, assignedClassId: Number(e.target.value) })}
-                  className="w-full font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-                >
-                  <option value="">{isEn ? '-- Select Class --' : '-- کلاس منتخب کریں --'}</option>
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {isEn ? c.name : (c.nameUrdu || c.name)} ({c.department || 'Primary/Secondary'})
-                    </option>
-                  ))}
-                </select>
+                {classes.length === 0 ? (
+                  <p className="text-[11px] text-stone-400 italic">{isEn ? 'No classes created yet.' : 'ابھی کوئی کلاس نہیں بنی۔'}</p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-32 overflow-y-auto p-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700">
+                    {classes.map((c) => {
+                      const checked = formData.assignedClassIds.includes(c.id);
+                      return (
+                        <label
+                          key={c.id}
+                          className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-bold cursor-pointer border transition ${
+                            checked
+                              ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              setFormData((prev) => {
+                                const exists = prev.assignedClassIds.includes(c.id);
+                                const nextIds = exists
+                                  ? prev.assignedClassIds.filter((x) => x !== c.id)
+                                  : [...prev.assignedClassIds, c.id];
+                                return { ...prev, assignedClassIds: nextIds, assignedClassId: nextIds[0] || 0 };
+                              });
+                            }}
+                            className="rounded border-stone-400 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span className="truncate">{isEn ? c.name : (c.nameUrdu || c.name)}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Login Credentials Box */}

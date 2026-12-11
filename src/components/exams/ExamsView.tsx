@@ -228,7 +228,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
     else if (pct >= 50) grade = 'مقبول (C)';
     else grade = 'راسب (F)';
 
-    const finalRemark = remarks.trim() || (pct >= 50 ? (language === 'en' ? 'Passed' : 'کامیاب') : (language === 'en' ? 'Needs Improvement' : 'مزید محنت کی ضرورت ہے'));
+    const finalRemark = remarks.trim() || (pct >= 50 ? (language === 'en' ? 'Passed' : 'کامیاب') : (language === 'en' ? 'Failed — Needs Improvement' : 'ناکام — محنت کی ضرورت ہے'));
 
     dataService.saveResult({
       examId: selectedExam.id,
@@ -412,9 +412,13 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                     <td className="py-3 px-3 text-center">
                       {onPrintResult && (
                         <button
-                          onClick={() =>
+                          onClick={() => {
+                            const stu = students.find((s) => s.id === res.studentId);
+                            const cls = classes.find((c) => c.id === (stu?.classId || selectedExam?.classId));
                             onPrintResult({
                               ...res,
+                              fatherName: stu?.fatherNameUrdu || stu?.fatherName || '—',
+                              className: cls?.name || selectedExam?.className || '—',
                               percentage: res.computedPct,
                               position: res.computedPosition,
                               examName: selectedExam?.name,
@@ -422,8 +426,8 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                               examDate: selectedExam?.examDate,
                               oralMax: selectedExam?.oralMax,
                               writtenMax: selectedExam?.writtenMax,
-                            })
-                          }
+                            });
+                          }}
                           className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900 text-emerald-800 dark:text-emerald-300 transition-colors inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer"
                           title={t('Print')}
                         >

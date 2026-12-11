@@ -63,6 +63,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
   const [showRecovery, setShowRecovery] = useState(false);
   const [recoveryInput, setRecoveryInput] = useState('');
   const [recoveryVerified, setRecoveryVerified] = useState(false);
+  const [recoveryOtpSent, setRecoveryOtpSent] = useState(false);
+  const [recoveryOtpCode, setRecoveryOtpCode] = useState('');
   const [recoveryNewPwd, setRecoveryNewPwd] = useState('');
   const [recoveryMsg, setRecoveryMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
@@ -71,6 +73,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     setShowRecovery(true);
     setRecoveryInput('');
     setRecoveryVerified(false);
+    setRecoveryOtpSent(false);
+    setRecoveryOtpCode('');
     setRecoveryNewPwd('');
     setRecoveryMsg(null);
   };
@@ -94,48 +98,37 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
       return;
     }
 
-    const saas = saasSubscriptionService.getSaasCache();
-    const hasPaidKeyOnDomain = Boolean(saas && saas.licenseKey && !saas.isTrial && !saas.isLocked);
-    if (hasPaidKeyOnDomain) {
+    if (recoveryOtpSent) {
+      const res = await saasSubscriptionService.verifyRecoveryOtp(val, recoveryOtpCode);
+      setRecoveryBusy(false);
+      if (res.verified) {
+        setRecoveryVerified(true);
+        setRecoveryMsg({ ok: true, text: res.message });
+      } else {
+        setRecoveryMsg({ ok: false, text: res.message });
+      }
+      return;
+    }
+
+    if (!val.includes('@')) {
       setRecoveryBusy(false);
       setRecoveryMsg({
         ok: false,
         text: tr(
-          'Please enter your Portal Cloud License Key (MBA-SAAS-SCH-...) to reset Admin password.',
-          'ایڈمن پاس ورڈ ری سیٹ کرنے کے لیے اپنا کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) درج کریں۔',
-          'د اډمن پټنوم بدلولو لپاره خپل کلاوډ لایسنس کی (MBA-SAAS-SCH-...) داخل کړئ.',
-          'يرجى إدخال مفتاح الترخيص السحابي (MBA-SAAS-SCH-...) لإعادة تعيين كلمة مرور المدير.'
+          'Phone-only reset is disabled for security. Enter your registered Email (for OTP) or Cloud License Key (MBA-SAAS-SCH-...).',
+          'سیکیورٹی کے لیے صرف فون نمبر سے پاس ورڈ ری سیٹ بند ہے۔ رجسٹرڈ ای میل (OTP کے لیے) یا کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) درج کریں۔'
         ),
       });
       return;
     }
 
-    const normVal = val.replace(/[\s-]/g, '').toLowerCase();
-    const regPhone = (settings.phonePrimary || '').replace(/[\s-]/g, '').toLowerCase();
-    const regEmail = (settings.email || '').trim().toLowerCase();
-    const matched = (regPhone.length >= 6 && normVal === regPhone) || (regEmail.length >= 5 && val.toLowerCase() === regEmail);
+    const otpRes = await saasSubscriptionService.requestRecoveryOtp(val);
     setRecoveryBusy(false);
-    if (matched) {
-      setRecoveryVerified(true);
-      setRecoveryMsg({
-        ok: true,
-        text: tr(
-          'Registered organization contact verified! Set a new Admin password below.',
-          'رجسٹرڈ فون/ای میل تصدیق ہو گئی! اب نیا پاس ورڈ سیٹ کریں۔',
-          'ثبت شوی تلیفون یا برېښنالیک تایید شو! لاندې نوی پټنوم وټاکئ.',
-          'تم التحقق من بيانات الاتصال المسجلة! قم بتعيين كلمة مرور جديدة أدناه.'
-        ),
-      });
+    if (otpRes.sent) {
+      setRecoveryOtpSent(true);
+      setRecoveryMsg({ ok: true, text: otpRes.message });
     } else {
-      setRecoveryMsg({
-        ok: false,
-        text: tr(
-          'Invalid Cloud Key or registered Phone/Email. Contact MBA SoftHub support if needed.',
-          'غلط لائسنس کی یا رجسٹرڈ فون/ای میل۔ مدد کے لیے MBA SoftHub سپورٹ سے رابطہ کریں۔',
-          'ناسم لایسنس کی یا ثبت شوی تلیفون/برېښنالیک. د مرستې لپاره له MBA SoftHub سره اړیکه ونیسئ.',
-          'مفتاح ترخيص أو هاتف/بريد إلكتروني غير صالح. تواصل مع دعم MBA SoftHub عند الحاجة.'
-        ),
-      });
+      setRecoveryMsg({ ok: false, text: otpRes.message });
     }
   };
 
@@ -394,7 +387,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                       {customShop || (isEn ? instituteNameEn : instituteNameUr)}
                     </div>
                     <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 mt-0.5">
-                      Default Trial Login: <strong>admin</strong> / <strong>madrasa@123</strong>
+                      {isEn ? 'Use the Admin credentials created on your trial signup link' : 'اپنے ٹرائل لنک کے وقت سیٹ کیا گیا ایڈمن پاس ورڈ استعمال کریں'}
                     </div>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-emerald-600 dark:bg-lime-400 text-white dark:text-slate-950 font-black text-[10px] shrink-0">
@@ -492,8 +485,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               </div>
             )}
 
-            {/* Demo Fill Helper Pill (On localhost dev or 1-Month Trial portals) */}
-            {step === 'credentials' && typeof window !== 'undefined' && (isLocalDev || new URLSearchParams(window.location.search).get('trial') === '1' || Boolean(sessionStorage.getItem('mba_school_trial'))) && (
+            {/* Demo Fill Helper Pill (On localhost dev ONLY — never publish live credentials in cloud portals) */}
+            {step === 'credentials' && isLocalDev && (
               <div className="mt-2 text-center">
                 <button
                   type="button"
@@ -752,8 +745,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
 
             <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
               {isEn
-                ? 'Admin / Owner: Verify your Portal Cloud Key (MBA-SAAS-SCH-...) or registered Phone/Email to view your Admin User ID and set a new password. Teachers & Students should ask their school Admin to reset from Teachers / Students Management.'
-                : 'ایڈمن / اونر: اپنا یوزر آئی ڈی دیکھنے اور نیا پاس ورڈ لگانے کے لیے کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) یا رجسٹرڈ فون/ای میل درج کریں۔ اساتذہ و طلباء اپنے اسکول ایڈمن سے رابطہ کریں۔'}
+                ? 'Admin / Owner: Enter your Portal Cloud License Key (MBA-SAAS-SCH-...) OR your registered Admin Email to receive a 6-digit verification OTP.'
+                : 'ایڈمن / اونر: پاس ورڈ ری سیٹ کے لیے اپنا کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) یا رجسٹرڈ ای میل درج کر کے 6 ہندسوں کا OTP حاصل کریں۔'}
             </p>
 
             {!recoveryVerified ? (
@@ -761,18 +754,33 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                 <input
                   type="text"
                   required
+                  disabled={recoveryOtpSent}
                   value={recoveryInput}
                   onChange={(e) => setRecoveryInput(e.target.value)}
-                  placeholder={isEn ? 'Enter MBA-SAAS-SCH-... key or registered Phone/Email' : 'MBA-SAAS-SCH-... یا رجسٹرڈ فون / ای میل'}
+                  placeholder={isEn ? 'Enter MBA-SAAS-SCH-... key or registered Email' : 'MBA-SAAS-SCH-... یا رجسٹرڈ ای میل'}
                   className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono"
                 />
+                {recoveryOtpSent && (
+                  <input
+                    type="text"
+                    required
+                    value={recoveryOtpCode}
+                    onChange={(e) => setRecoveryOtpCode(e.target.value)}
+                    placeholder={isEn ? 'Enter 6-digit OTP code from Email' : 'ای میل سے موصول 6 ہندسوں کا OTP کوڈ درج کریں'}
+                    className="w-full bg-stone-50 dark:bg-stone-800 border border-emerald-500 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono font-bold text-center tracking-widest"
+                  />
+                )}
                 <button
                   type="submit"
-                  disabled={recoveryBusy || !recoveryInput.trim()}
+                  disabled={recoveryBusy || !recoveryInput.trim() || (recoveryOtpSent && recoveryOtpCode.trim().length < 4)}
                   style={theme.buttonStyle}
                   className="w-full py-2.5 rounded-xl text-white font-bold cursor-pointer disabled:opacity-50"
                 >
-                  {recoveryBusy ? (isEn ? 'Verifying...' : 'تصدیق جاری ہے...') : (isEn ? 'Verify & Continue' : 'تصدیق کریں')}
+                  {recoveryBusy
+                    ? (isEn ? 'Verifying...' : 'تصدیق جاری ہے...')
+                    : recoveryOtpSent
+                    ? (isEn ? 'Verify OTP Code' : 'OTP کوڈ کی تصدیق کریں')
+                    : (isEn ? 'Verify Key / Send Email OTP' : 'تصدیق کریں / OTP بھیجیں')}
                 </button>
               </form>
             ) : (
