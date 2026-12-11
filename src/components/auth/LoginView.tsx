@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { getTenantDomain, CLOUD_BACKEND_URL } from '../../utils/apiConfig';
 import {
   Lock,
   User as UserIcon,
@@ -191,6 +192,21 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
         }
       } else {
         user = dataService.authenticate(username.trim(), password.trim());
+        if (!user && selectedRole === 'admin') {
+          try {
+            const r = await fetch(`${CLOUD_BACKEND_URL}/api/saas/verify-tenant-login`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ domain: getTenantDomain(), username: username.trim(), password: password.trim() }),
+            });
+            const d = await r.json().catch(() => null);
+            if (r.ok && d?.authenticated) {
+              const adm = dataService.getAdminUser();
+              dataService.updateAdminCredentials(username.trim() || adm.username, password.trim());
+              user = dataService.authenticate(username.trim() || adm.username, password.trim());
+            }
+          } catch {}
+        }
       }
 
       if (!user) {
