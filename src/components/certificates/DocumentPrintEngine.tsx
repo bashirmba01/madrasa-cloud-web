@@ -543,7 +543,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                   </div>
                   <div>
                     <span className="text-stone-400 text-[8px]">{isUrdu ? 'گروپ:' : 'Blood:'} </span>
-                    <strong className="text-rose-700 font-bold">{doc.bloodGroup || 'B+'}</strong>
+                    <strong className="text-rose-700 font-bold">{doc.bloodGroup || '—'}</strong>
                   </div>
                 </div>
                 <div>
@@ -601,22 +601,15 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
   // SUB-RENDERER: DMC (DETAILED MARKS CERTIFICATE)
   // =========================================================================
   if (doc.type === 'DMC') {
-    const marks = doc.marksData && doc.marksData.length > 0 ? doc.marksData : [
-      { subject: 'Holy Quran & Tajweed', subjectUrdu: 'قرآن کریم و تجوید', totalMarks: 100, obtainedMarks: 96, grade: 'A+' },
-      { subject: 'Islamic Studies / Fiqh', subjectUrdu: 'اسلامیات و فقہ', totalMarks: 100, obtainedMarks: 91, grade: 'A+' },
-      { subject: 'Urdu Literature', subjectUrdu: 'اردو ادب و انشا', totalMarks: 100, obtainedMarks: 88, grade: 'A' },
-      { subject: 'English Language', subjectUrdu: 'انگریزی زبان و گرامر', totalMarks: 100, obtainedMarks: 84, grade: 'A' },
-      { subject: 'Mathematics', subjectUrdu: 'ریاضی / حساب', totalMarks: 100, obtainedMarks: 94, grade: 'A+' },
-      { subject: 'General Science', subjectUrdu: 'جنرل سائنس', totalMarks: 100, obtainedMarks: 89, grade: 'A' },
-      { subject: 'Social Studies & Pak Studies', subjectUrdu: 'مطالعہ پاکستان و معاشرتی علوم', totalMarks: 100, obtainedMarks: 85, grade: 'A' },
-    ];
+    const marks = doc.marksData && doc.marksData.length > 0 ? doc.marksData : [];
 
-    const computedTotal = marks.reduce((acc, m) => acc + (m.totalMarks || 100), 0);
+    const computedTotal = marks.reduce((acc, m) => acc + (m.totalMarks || 0), 0);
     const computedObtained = marks.reduce((acc, m) => acc + (m.obtainedMarks || 0), 0);
-    const computedPct = computedTotal > 0 ? Math.round((computedObtained / computedTotal) * 100) : 89;
+    const computedPct = computedTotal > 0 ? Math.round((computedObtained / computedTotal) * 100) : 0;
 
-    let computedGrade = 'A+';
-    if (computedPct >= 85) computedGrade = 'A+';
+    let computedGrade = '—';
+    if (marks.length === 0) computedGrade = '—';
+    else if (computedPct >= 85) computedGrade = 'A+';
     else if (computedPct >= 75) computedGrade = 'A';
     else if (computedPct >= 65) computedGrade = 'B';
     else if (computedPct >= 50) computedGrade = 'C';

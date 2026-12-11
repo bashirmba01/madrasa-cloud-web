@@ -113,6 +113,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [newAdminPassword, setNewAdminPassword] = useState('');
   const [confirmAdminPassword, setConfirmAdminPassword] = useState('');
   const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [showFinancialPin, setShowFinancialPin] = useState(false);
+  const [show2faSecrets, setShow2faSecrets] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [credSuccessMsg, setCredSuccessMsg] = useState('');
   const [credErrorMsg, setCredErrorMsg] = useState('');
@@ -1386,10 +1388,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         )}
                         <div>
                           <h3 className="font-black text-base tracking-wide uppercase text-stone-900">
-                            {formData.schoolNameEn || 'Oxford Grammar Public School'}
+                            {formData.schoolNameEn || formData.madrasaNameEn || 'School Cloud Portal'}
                           </h3>
                           <p className="text-[10px] text-stone-500 font-serif italic">
-                            {formData.dmcHeaderNote || 'Affiliated with Board of Intermediate & Secondary Education'}
+                            {formData.dmcHeaderNote || 'Official Academic Transcript Preview'}
                           </p>
                         </div>
                       </div>
@@ -1402,19 +1404,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] py-3 border-b border-stone-200">
                       <div>
                         <span className="text-stone-400 block text-[9px] uppercase font-bold">Candidate Name</span>
-                        <span className="font-bold text-stone-900">Muhammad Abdullah</span>
+                        <span className="font-bold text-stone-900">Sample Student</span>
                       </div>
                       <div>
                         <span className="text-stone-400 block text-[9px] uppercase font-bold">Roll Number</span>
-                        <span className="font-mono font-bold text-stone-900">OG-2025-0104</span>
+                        <span className="font-mono font-bold text-stone-900">STD-0001</span>
                       </div>
                       <div>
                         <span className="text-stone-400 block text-[9px] uppercase font-bold">Class & Section</span>
-                        <span className="font-bold text-stone-900">Grade 10 (Science)</span>
+                        <span className="font-bold text-stone-900">Sample Class</span>
                       </div>
                       <div>
                         <span className="text-stone-400 block text-[9px] uppercase font-bold">Academic Session</span>
-                        <span className="font-bold text-stone-900">Annual 2025-26</span>
+                        <span className="font-bold text-stone-900">{formData.studentCardValiditySession || '2026-2027'}</span>
                       </div>
                     </div>
 
@@ -1754,29 +1756,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                           <div>
                             <h5 className="font-black text-sm text-white tracking-wide">
-                              Muhammad Abdullah
+                              Sample Student
                             </h5>
-                            <p className="text-[10px] text-amber-300 font-urdu font-bold">محمد عبداللہ</p>
+                            <p className="text-[10px] text-amber-300 font-urdu font-bold">طالب علم کا نام</p>
                           </div>
 
                           <div className="w-full grid grid-cols-2 gap-1.5 text-[10px] bg-white/10 p-2 rounded-xl border border-white/10">
                             <div className="text-start">
                               <span className="text-stone-400 block text-[8px] uppercase">Roll No</span>
-                              <span className="font-mono font-black text-white">STD-2025-0104</span>
+                              <span className="font-mono font-black text-white">STD-0001</span>
                             </div>
                             <div className="text-end">
                               <span className="text-stone-400 block text-[8px] uppercase">Class</span>
-                              <span className="font-bold text-white">Grade 10 (Sci)</span>
+                              <span className="font-bold text-white">Sample Class</span>
                             </div>
                             {formData.studentCardShowBloodGroup !== false && (
                               <div className="text-start pt-1 border-t border-white/10">
                                 <span className="text-stone-400 block text-[8px] uppercase">Blood Group</span>
-                                <span className="font-bold text-rose-400">B+ Positive</span>
+                                <span className="font-bold text-rose-400">—</span>
                               </div>
                             )}
                             <div className="text-end pt-1 border-t border-white/10">
                               <span className="text-stone-400 block text-[8px] uppercase">Session</span>
-                              <span className="font-bold text-amber-300">{formData.studentCardValiditySession || '2025-2026'}</span>
+                              <span className="font-bold text-amber-300">{formData.studentCardValiditySession || '2026-2027'}</span>
                             </div>
                           </div>
                         </div>
@@ -1786,13 +1788,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           {formData.studentCardShowBarcode !== false ? (
                             <div className="space-y-0.5">
                               <div className="font-mono text-[8px] tracking-widest text-stone-400">||| | | || ||| || |||</div>
-                              <span className="text-[7px] text-stone-400 font-mono">0104-2025-OGP</span>
+                              <span className="text-[7px] text-stone-400 font-mono">STD-0001</span>
                             </div>
                           ) : <div />}
 
                           {formData.studentCardShowSignature !== false && (
                             <div className="text-center">
-                              <span className="font-serif italic text-[10px] text-stone-300 font-bold block">H. M. Yaseen</span>
+                              <span className="font-serif italic text-[10px] text-stone-300 font-bold block">{formData.principalNameEn || 'Principal'}</span>
                               <span className="text-[7px] uppercase tracking-wider text-amber-300 block">Principal Signature</span>
                             </div>
                           )}
@@ -1823,14 +1825,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                           <div className="p-2 rounded-xl bg-white/5 border border-white/10 text-[9px] space-y-0.5">
                             <span className="text-stone-400 block uppercase font-bold text-[8px]">Campus Helpline & Return</span>
-                            <span className="text-white font-mono">{formData.studentCardEmergencyText || 'Call: 0300-1234567 | info@oxford.edu.pk'}</span>
-                            <span className="text-stone-400 block text-[8px]">{formData.studentCardReturnAddress || formData.address || 'Oxford Grammar Public School, Main Campus'}</span>
+                            <span className="text-white font-mono">{formData.studentCardEmergencyText || formData.phonePrimary || 'Contact School Office'}</span>
+                            <span className="text-stone-400 block text-[8px]">{formData.studentCardReturnAddress || formData.address || 'Main Campus'}</span>
                           </div>
                         </div>
 
                         {/* Seal & Issuing Authority */}
                         <div className="pt-2 border-t border-white/15 text-center text-[8px] text-stone-400 font-mono">
-                          ISSUED BY OXFORD GRAMMAR ERP • VALID TILL {formData.studentCardValiditySession || '2026'}
+                          ISSUED BY {(formData.schoolNameEn || formData.madrasaNameEn || 'SCHOOL ERP').toUpperCase()} • VALID TILL {formData.studentCardValiditySession || '2027'}
                         </div>
                       </div>
                     )}
@@ -2153,15 +2155,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
                 یہ خفیہ 4 ہندسوں والا پن کوڈ ڈیش بورڈ پر کل کیش فنڈز اور فیس ریکوری کی رقم کو چھپانے / دیکھنے (Eye Toggle) کے لیے استعمال ہوتا ہے۔
               </p>
-              <div className="max-w-xs">
+              <div className="max-w-xs relative">
                 <input
-                  type="text"
+                  type={showFinancialPin ? 'text' : 'password'}
                   maxLength={8}
                   value={formData.financialPin || '1234'}
                   onChange={(e) => setFormData({ ...formData, financialPin: e.target.value })}
-                  placeholder="1234"
-                  className="w-full text-center tracking-widest font-mono text-base font-bold bg-white dark:bg-stone-900 border border-amber-300 dark:border-amber-700/60 rounded-xl px-3 py-2 text-amber-950 dark:text-amber-200 focus:ring-2 focus:ring-amber-500"
+                  placeholder="••••"
+                  className="w-full text-center tracking-widest font-mono text-base font-bold bg-white dark:bg-stone-900 border border-amber-300 dark:border-amber-700/60 rounded-xl px-3 pe-14 py-2 text-amber-950 dark:text-amber-200 focus:ring-2 focus:ring-amber-500"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowFinancialPin(v => !v)}
+                  className="absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-amber-700 dark:text-amber-300 px-2 py-1 rounded hover:bg-amber-100 dark:hover:bg-amber-900/40 cursor-pointer"
+                >
+                  {showFinancialPin ? 'Hide' : 'Show'}
+                </button>
               </div>
             </div>
 
@@ -2355,31 +2364,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {/* Key Details & Live Test */}
                 <div className="md:col-span-8 space-y-3">
                   {/* Secret Key Box */}
-                  <div className="p-3 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 flex items-center justify-between">
+                  <div className="p-3 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 flex items-center justify-between gap-2">
                     <div>
                       <span className="text-[10px] text-stone-400 block font-medium">
                         دستی خفیہ کوڈ (Secret Key):
                       </span>
                       <span className="font-mono text-xs font-bold tracking-wider text-emerald-800 dark:text-emerald-300">
-                        {formatSecretForDisplay(adminSecret)}
+                        {show2faSecrets ? formatSecretForDisplay(adminSecret) : '•••• •••• •••• ••••'}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(adminSecret);
-                        setCopiedSecret(true);
-                        setTimeout(() => setCopiedSecret(false), 2000);
-                      }}
-                      className="p-1.5 rounded-lg bg-stone-100 hover:bg-emerald-50 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-600 hover:text-emerald-600 transition-colors cursor-pointer"
-                      title="کاپی کریں"
-                    >
-                      {copiedSecret ? (
-                        <Check className="h-4 w-4 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-4 w-4" />
-                      )}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShow2faSecrets(v => !v)}
+                        className="px-2 py-1 rounded-lg bg-stone-100 dark:bg-stone-800 text-[10px] font-bold text-stone-700 dark:text-stone-300 cursor-pointer"
+                      >
+                        {show2faSecrets ? 'Hide' : 'Reveal'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(adminSecret);
+                          setCopiedSecret(true);
+                          setTimeout(() => setCopiedSecret(false), 2000);
+                        }}
+                        className="p-1.5 rounded-lg bg-stone-100 hover:bg-emerald-50 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-600 hover:text-emerald-600 transition-colors cursor-pointer"
+                        title="کاپی کریں"
+                      >
+                        {copiedSecret ? (
+                          <Check className="h-4 w-4 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Backup Emergency Code */}
@@ -2389,7 +2407,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         ہنگامی بحالی کوڈ (Emergency Backup Code):
                       </span>
                       <span className="font-mono text-xs font-bold text-amber-950 dark:text-amber-100">
-                        {adminBackupCode}
+                        {show2faSecrets ? adminBackupCode : '••••••••'}
                       </span>
                     </div>
                     <button

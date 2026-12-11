@@ -224,7 +224,7 @@ export const StorePosView: React.FC = () => {
             <ShoppingBag className="w-6 h-6 text-emerald-500" />
             <span>{isUrdu ? 'کیمپس اسٹور و کتب خانہ' : 'Campus Store & POS'}</span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-bold">
-              Candela & Oscar Speed
+              Fast Barcode Checkout
             </span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">

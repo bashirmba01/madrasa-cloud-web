@@ -20,7 +20,7 @@ import {
 import { Student, ClassItem, AttendanceRecord, AttendanceStatus, Role, Teacher, User } from '../../types';
 import { dataService } from '../../services/dataService';
 import { toAssetUrl } from '../../utils/assets';
-import { createWhatsAppLink } from '../../utils/formatters';
+import { createWhatsAppLink, getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 
 export interface AttendanceViewProps {
@@ -55,7 +55,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const [viewMode, setViewMode] = useState<'summary' | 'sheet'>(isAdmin ? 'summary' : 'sheet');
   const [selectedClassId, setSelectedClassId] = useState<number>(classes[0]?.id || 1);
   const [selectedDate, setSelectedDate] = useState<string>(
-    new Date().toISOString().split('T')[0]
+    getLocalTodayIso()
   );
   const [teacherSearch, setTeacherSearch] = useState<string>('');
   const [savedSuccess, setSavedSuccess] = useState(false);

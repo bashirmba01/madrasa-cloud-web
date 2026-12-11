@@ -133,6 +133,9 @@ export interface StudentFee {
   monthlyFee: number;
   concessionPct: number;
   concessionReason?: string;
+  netDue?: number;
+  previouslyPaid?: number;
+  remainingBalance?: number;
   amountPaid: number;
   dueDate?: string;
   paymentDate?: string;
@@ -175,6 +178,18 @@ export interface Salary {
   notes?: string;
 }
 
+export interface SubjectDefinition {
+  name: string;
+  nameUrdu?: string;
+  maxMarks: number;
+}
+
+export interface SubjectMark {
+  subject: string;
+  obtained: number;
+  maxMarks: number;
+}
+
 export interface Exam {
   id: number;
   name: string;
@@ -182,6 +197,8 @@ export interface Exam {
   classId?: number;
   className?: string;
   examType: 'Monthly' | 'MidTerm' | 'Final' | 'Surprise';
+  examMode?: 'oral_written' | 'subject_based';
+  subjects?: SubjectDefinition[];
   oralMax: number;
   writtenMax: number;
   totalMax: number;
@@ -198,8 +215,19 @@ export interface Result {
   oralMarks: number;
   writtenMarks: number;
   totalMarks: number;
+  percentage?: number;
+  position?: number;
+  subjectMarks?: SubjectMark[];
   grade: string;
   remarks?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  details: string;
+  actor?: string;
 }
 
 export interface MadrasaSettings {
@@ -297,6 +325,7 @@ export interface MadrasaSettings {
   aiRoleAccessAdmin?: boolean;
   aiRoleAccessTeacher?: boolean;
   aiRoleAccessStudent?: boolean;
+  setupCompleted?: boolean;
 }
 
 export interface SchoolNotice {

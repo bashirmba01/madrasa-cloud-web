@@ -190,6 +190,11 @@ export const FamilyAccountsView: React.FC = () => {
 
       {/* Family Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {filteredFamilies.length === 0 && (
+          <div className="md:col-span-2 lg:col-span-3 p-10 rounded-3xl bg-white dark:bg-stone-900 border border-dashed border-stone-300 dark:border-stone-700 text-center text-sm font-bold text-stone-500 dark:text-stone-400">
+            No family groups found matching this filter (کوئی فیملی اکاؤنٹ نہیں ملا).
+          </div>
+        )}
         {filteredFamilies.map((family) => {
           const hasMultiple = family.students.length > 1;
           return (
@@ -526,7 +531,7 @@ export const FamilyAccountsView: React.FC = () => {
                 <div className="border-t border-stone-400 pt-1 font-bold">Principal / Director</div>
               </div>
               <div>
-                <div className="border-t border-stone-400 pt-1 font-bold">Bank Stamp / Cashier</div>
+                <div className="border-t border-stone-400 pt-1 font-bold">Accounts Officer / Bank Stamp</div>
               </div>
             </div>
           </div>

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 import { TimetablePeriod } from '../../types';
@@ -88,6 +89,11 @@ export const TimetableScheduleView: React.FC = () => {
   });
 
   const [clashError, setClashError] = useState<string | null>(null);
+  const [ttToast, setTtToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const showTtToast = (type: 'success' | 'error', text: string) => {
+    setTtToast({ type, text });
+    setTimeout(() => setTtToast(null), 4000);
+  };
 
   // Role-Isolated Filtered Periods
   const filteredPeriods = useMemo(() => {
@@ -158,26 +164,49 @@ export const TimetableScheduleView: React.FC = () => {
     e.preventDefault();
     if (isStudent) return;
 
+    const cls = classes.find(c => c.id === Number(formData.classId));
+    const tch = isTeacher && activeTeacherId
+      ? (teachers.find(t => t.id === activeTeacherId) || currentTeacher)
+      : teachers.find(t => t.id === Number(formData.teacherId));
+
+    if (!cls) {
+      setClashError(isUrdu ? 'براہ کرم پہلے کوئی کلاس بنائیں یا منتخب کریں۔' : 'Please create or select a valid Class before saving a timetable period.');
+      return;
+    }
+    if (!tch) {
+      setClashError(isUrdu ? 'براہ کرم پہلے کوئی استاد شامل کریں یا منتخب کریں۔' : 'Please create or select an active Teacher before saving a timetable period.');
+      return;
+    }
+    if (!String(formData.subjectName || '').trim()) {
+      setClashError(isUrdu ? 'براہ کرم مضمون کا نام درج کریں۔' : 'Subject name is required.');
+      return;
+    }
+
+    const normalizedForm = {
+      ...formData,
+      classId: cls.id,
+      className: cls.section ? `${cls.name} - ${cls.section}` : cls.name,
+      teacherId: tch.id,
+      teacherName: tch.fullName,
+      subjectName: formData.subjectName.trim(),
+    };
+
     // Check clash
-    const clash = dataService.checkTimetableClash(formData, editingPeriodId || undefined);
+    const clash = dataService.checkTimetableClash(normalizedForm, editingPeriodId || undefined);
     if (clash.hasClash) {
       setClashError(clash.reason || 'Schedule conflict detected!');
       return;
     }
 
-    const cls = classes.find(c => c.id === Number(formData.classId));
-    const tch = teachers.find(t => t.id === Number(formData.teacherId));
-
     const periodToSave: TimetablePeriod = {
-      ...formData,
+      ...normalizedForm,
       id: editingPeriodId || `tp_${Date.now()}`,
-      className: cls?.name || formData.className,
-      teacherName: tch?.fullName || formData.teacherName
     };
 
     dataService.saveTimetablePeriod(periodToSave);
     setPeriods(dataService.getTimetablePeriods());
     setModalOpen(false);
+    showTtToast('success', isUrdu ? 'ٹائم ٹیبل پیریڈ محفوظ ہو گیا۔' : `Saved ${normalizedForm.subjectName} (${formData.dayOfWeek} P${formData.periodNumber}).`);
   };
 
   const handleDelete = (id: string) => {
@@ -185,6 +214,7 @@ export const TimetableScheduleView: React.FC = () => {
     if (window.confirm(isUrdu ? 'کیا آپ یہ پیریڈ حذف کرنا چاہتے ہیں؟' : 'Are you sure you want to delete this timetable period?')) {
       dataService.deleteTimetablePeriod(id);
       setPeriods(dataService.getTimetablePeriods());
+      showTtToast('success', isUrdu ? 'پیریڈ حذف کر دیا گیا۔' : 'Timetable period deleted.');
     }
   };
 
@@ -286,6 +316,14 @@ export const TimetableScheduleView: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Save/Delete Confirmation Toast */}
+      {ttToast && (
+        <div className={`p-3 rounded-2xl border text-xs font-bold flex items-center justify-between ${ttToast.type === 'error' ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'}`}>
+          <span>{ttToast.text}</span>
+          <button type="button" onClick={() => setTtToast(null)} className="px-2 py-0.5 rounded bg-black/10 dark:bg-white/10">×</button>
+        </div>
+      )}
 
       {/* Filter Bar / Role Identification Banner */}
       {isStudent ? (
@@ -509,6 +547,9 @@ export const TimetableScheduleView: React.FC = () => {
                     }}
                     className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold"
                   >
+                    {classes.length === 0 && (
+                      <option value={0}>{isUrdu ? 'پہلے کلاس بنائیں' : '— No classes created yet —'}</option>
+                    )}
                     {classes.map(c => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
@@ -535,6 +576,9 @@ export const TimetableScheduleView: React.FC = () => {
                       }}
                       className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold"
                     >
+                      {teachers.length === 0 && (
+                        <option value={0}>{isUrdu ? 'پہلے استاد شامل کریں' : '— No teachers added yet —'}</option>
+                      )}
                       {teachers.map(t => (
                         <option key={t.id} value={t.id}>{t.fullName}</option>
                       ))}

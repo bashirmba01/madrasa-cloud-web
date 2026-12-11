@@ -889,15 +889,22 @@ export const TeacherPortalView: React.FC = () => {
                     const sid = Number(e.target.value);
                     setFeeStudentId(sid);
                     const st = classStudents.find((s) => s.id === sid);
-                    if (st) setFeeAmount(st.monthlyFee);
+                    if (st) {
+                      const eff = dataService.getStudentEffectiveFeeDetails(st);
+                      setFeeAmount(eff.remainingBalance > 0 ? eff.remainingBalance : eff.netDue);
+                    }
                   }}
                   className="w-full p-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-900 dark:text-stone-100 font-bold"
                 >
-                  {classStudents.map((s) => (
+                  {classStudents.map((s) => {
+                    const eff = dataService.getStudentEffectiveFeeDetails(s);
+                    const dueAmt = eff.remainingBalance > 0 ? eff.remainingBalance : eff.netDue;
+                    return (
                     <option key={s.id} value={s.id}>
-                      {s.admissionNo}: {s.fullName} ({isUrdu ? 'فیس' : 'Fee'}: {formatCurrency(s.monthlyFee)})
+                      {s.admissionNo}: {s.fullName} ({isUrdu ? 'باقی/قابل ادائیگی' : 'Due'}: {formatCurrency(dueAmt)})
                     </option>
-                  ))}
+                    );
+                  })}
                 </select>
               </div>
 
@@ -1147,6 +1154,33 @@ export const TeacherPortalView: React.FC = () => {
                     onChange={(e) => setStudentForm({ ...studentForm, monthlyFee: Number(e.target.value) })}
                     className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500 font-mono font-bold"
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isUrdu ? 'تاریخ پیدائش (Date of Birth)' : 'Date of Birth'}
+                  </label>
+                  <input
+                    type="date"
+                    value={(studentForm as any).dob || ''}
+                    onChange={(e) => setStudentForm({ ...studentForm, dob: e.target.value } as any)}
+                    className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isUrdu ? 'جنس (Gender)' : 'Gender'}
+                  </label>
+                  <select
+                    value={(studentForm as any).gender || 'Male'}
+                    onChange={(e) => setStudentForm({ ...studentForm, gender: e.target.value } as any)}
+                    className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500 font-bold"
+                  >
+                    <option value="Male">Male / لڑکا</option>
+                    <option value="Female">Female / لڑکی</option>
+                  </select>
                 </div>
               </div>
 

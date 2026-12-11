@@ -749,7 +749,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
 
             <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
               {isEn
-                ? 'Admin / Owner: Verify your Portal Cloud Key (MBA-SAAS-SCH-...) or registered Phone/Email to view your Admin User ID and set a new password. Teachers & Students should ask their school Admin to reset from Users Settings.'
+                ? 'Admin / Owner: Verify your Portal Cloud Key (MBA-SAAS-SCH-...) or registered Phone/Email to view your Admin User ID and set a new password. Teachers & Students should ask their school Admin to reset from Teachers / Students Management.'
                 : 'ایڈمن / اونر: اپنا یوزر آئی ڈی دیکھنے اور نیا پاس ورڈ لگانے کے لیے کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) یا رجسٹرڈ فون/ای میل درج کریں۔ اساتذہ و طلباء اپنے اسکول ایڈمن سے رابطہ کریں۔'}
             </p>
 

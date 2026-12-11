@@ -20,7 +20,7 @@ import {
 import { Badge } from '../common/Badge';
 import { Student, ClassItem, ConcessionReason, Role, AcademicPromotionHistory } from '../../types';
 import { dataService } from '../../services/dataService';
-import { formatCurrency, createWhatsAppLink } from '../../utils/formatters';
+import { formatCurrency, createWhatsAppLink, getLocalTodayIso, isValidPhone } from '../../utils/formatters';
 import { toAssetUrl } from '../../utils/assets';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -50,19 +50,22 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
+  const [deleteTargetStudent, setDeleteTargetStudent] = useState<Student | null>(null);
+  const [studentFormErr, setStudentFormErr] = useState('');
+  const [studentToast, setStudentToast] = useState('');
 
-  // Form State
+  // Form State (clean empty defaults for optional DOB/Blood/Gender so cards never fabricate values)
   const [formData, setFormData] = useState({
     admissionNo: `STD-${String(students.length + 1).padStart(4, '0')}`,
     fullName: '',
     fullNameUrdu: '',
     fatherName: '',
     fatherNameUrdu: '',
-    dob: '2014-01-01',
-    gender: 'Female' as 'Male' | 'Female',
+    dob: '',
+    gender: '' as '' | 'Male' | 'Female',
     cnicFormB: '',
     classId: classes[0]?.id || 1,
-    admissionDate: new Date().toISOString().split('T')[0],
+    admissionDate: getLocalTodayIso(),
     address: '',
     phone: '',
     guardianPhone: '',
@@ -78,23 +81,24 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   const handleOpenAdd = () => {
     setEditingStudent(null);
+    setStudentFormErr('');
     setFormData({
       admissionNo: `STD-${String(students.length + 1).padStart(4, '0')}`,
       fullName: '',
       fullNameUrdu: '',
       fatherName: '',
       fatherNameUrdu: '',
-      dob: '2014-01-01',
-      gender: 'Female',
+      dob: '',
+      gender: '' as '' | 'Male' | 'Female',
       cnicFormB: '',
       classId: classes[0]?.id || 1,
-      admissionDate: new Date().toISOString().split('T')[0],
+      admissionDate: getLocalTodayIso(),
       address: '',
       phone: '',
       guardianPhone: '',
       whatsapp: '',
-      bloodGroup: 'B+',
-      monthlyFee: 3500,
+      bloodGroup: '',
+      monthlyFee: classes[0]?.feeAmount ?? 3500,
       feeConcessionPct: 0,
       feeConcessionReason: '',
       status: 'Regular',
@@ -111,6 +115,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   });
 
   const handleOpenEdit = (student: Student) => {
+    setStudentFormErr('');
     setEditingStudent(student);
     setFormData({
       admissionNo: student.admissionNo,
@@ -118,16 +123,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       fullNameUrdu: student.fullNameUrdu || '',
       fatherName: student.fatherName,
       fatherNameUrdu: student.fatherNameUrdu || '',
-      dob: student.dob || '2014-01-01',
-      gender: student.gender || 'Female',
+      dob: student.dob || '',
+      gender: (student.gender as '' | 'Male' | 'Female') || '',
       cnicFormB: student.cnicFormB || '',
       classId: student.classId || classes[0]?.id || 1,
-      admissionDate: student.admissionDate || new Date().toISOString().split('T')[0],
+      admissionDate: student.admissionDate || getLocalTodayIso(),
       address: student.address || '',
       phone: student.phone || '',
       guardianPhone: student.guardianPhone || '',
       whatsapp: student.whatsapp || '',
-      bloodGroup: student.bloodGroup || 'B+',
+      bloodGroup: student.bloodGroup || '',
       monthlyFee: student.monthlyFee,
       feeConcessionPct: student.feeConcessionPct,
       feeConcessionReason: (student.feeConcessionReason as ConcessionReason) || '',
@@ -140,16 +145,33 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.fullName || !formData.fatherName) {
-      alert('براہ کرم طالب علم اور والد کا نام درج کریں۔');
+    setStudentFormErr('');
+    if (!formData.fullName.trim() || !formData.fatherName.trim()) {
+      setStudentFormErr(language === 'en' ? 'Please enter Student Name and Father Name.' : 'براہ کرم طالب علم اور والد کا نام درج کریں۔');
+      return;
+    }
+    const phoneToCheck = (formData.whatsapp || formData.guardianPhone || formData.phone || '').trim();
+    if (phoneToCheck && !isValidPhone(phoneToCheck)) {
+      setStudentFormErr(language === 'en' ? 'Please enter a valid 7–15 digit phone/WhatsApp number (digits only).' : 'براہ کرم درست فون / واٹس ایپ نمبر (صرف ہندسے) درج کریں۔');
       return;
     }
 
+    const cleanPayload: any = {
+      ...formData,
+      gender: formData.gender || undefined,
+      dob: formData.dob || undefined,
+      bloodGroup: formData.bloodGroup || undefined,
+      guardianPhone: formData.guardianPhone || formData.whatsapp || formData.phone || undefined,
+    };
+
     if (editingStudent) {
-      onUpdateStudent(editingStudent.id, formData);
+      onUpdateStudent(editingStudent.id, cleanPayload);
+      setStudentToast(language === 'en' ? `Updated ${formData.fullName}` : `${formData.fullName} کا ریکارڈ اپ ڈیٹ ہو گیا`);
     } else {
-      onAddStudent(formData);
+      onAddStudent(cleanPayload);
+      setStudentToast(language === 'en' ? `Admitted ${formData.fullName}` : `${formData.fullName} کا داخلہ محفوظ ہو گیا`);
     }
+    setTimeout(() => setStudentToast(''), 3500);
     setIsModalOpen(false);
   };
 
@@ -157,7 +179,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [isPromotionModalOpen, setIsPromotionModalOpen] = useState(false);
   const [promoSourceClassId, setPromoSourceClassId] = useState<number>(classes[0]?.id || 1);
   const [promoTargetClassId, setPromoTargetClassId] = useState<number>(classes[1]?.id || classes[0]?.id || 1);
-  const [promoAcademicYear, setPromoAcademicYear] = useState<string>('2026-2027');
+  const [promoAcademicYear, setPromoAcademicYear] = useState<string>(currentSettings.academicYear || '2026-2027');
   const [selectedPromoStudents, setSelectedPromoStudents] = useState<number[]>([]);
   const [promotionHistory, setPromotionHistory] = useState<AcademicPromotionHistory[]>(() => dataService.getPromotionHistory());
   const [activePromoTab, setActivePromoTab] = useState<'promote' | 'history'>('promote');
@@ -199,9 +221,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         : `Promoted to ${classes.find(c => c.id === promoTargetClassId)?.name || 'Next Class'} for session ${promoAcademicYear}`,
     }));
 
+    const tgtCls = classes.find(c => c.id === promoTargetClassId);
     dataService.promoteStudents(instructions);
     selectedPromoStudents.forEach(id => {
-      onUpdateStudent(id, mode === 'Graduated' ? { status: 'Graduated' } : { classId: promoTargetClassId });
+      onUpdateStudent(
+        id,
+        mode === 'Graduated'
+          ? { status: 'Graduated' }
+          : {
+              classId: promoTargetClassId,
+              className: tgtCls?.name,
+              ...(tgtCls && tgtCls.feeAmount > 0 ? { monthlyFee: tgtCls.feeAmount } : {}),
+            }
+      );
     });
     setPromotionHistory(dataService.getPromotionHistory());
     alert(
@@ -454,16 +486,25 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-              {filtered.map((student) => {
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-stone-400 text-xs">
+                    {language === 'en'
+                      ? 'No students found matching your filter. Click "+ New Admission" to enroll your first student.'
+                      : 'کوئی طالب علم ریکارڈ موجود نہیں ہے۔ نیا داخلہ شامل کرنے کے لیے اوپر بٹن پر کلک کریں۔'}
+                  </td>
+                </tr>
+              ) : filtered.map((student) => {
                 const cls = classes.find((c) => c.id === student.classId);
-                const waLink = student.whatsapp
+                const rawWaPhone = student.whatsapp || student.guardianPhone || student.phone || '';
+                const waLink = rawWaPhone
                   ? createWhatsAppLink(
-                      student.whatsapp,
+                      rawWaPhone,
                       `السلام علیکم ورحمۃ اللہ، محترم سرپرست! طالب علم ${
                         student.fullNameUrdu || student.fullName
                       } (داخلہ نمبر: ${student.admissionNo}) ${currentSettings.schoolNameUr || currentSettings.schoolNameEn || 'ہمارے تعلیمی ادارے'} میں زیر تعلیم ہے۔`
                     )
-                  : '#';
+                  : '';
 
                 return (
                   <tr
@@ -484,11 +525,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         </div>
                         <div>
                           <p className="font-bold text-sm text-stone-900 dark:text-stone-100">
-                            {student.fullNameUrdu || student.fullName}
+                            {language === 'en' ? student.fullName : (student.fullNameUrdu || student.fullName)}
                           </p>
-                          <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                            {student.fullName}
-                          </p>
+                          {student.fullNameUrdu && student.fullNameUrdu !== student.fullName && (
+                            <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                              {language === 'en' ? student.fullNameUrdu : student.fullName}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -540,7 +583,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           <Printer className="h-4 w-4" />
                         </button>
 
-                        {student.whatsapp && (
+                        {waLink && (
                           <a
                             href={waLink}
                             target="_blank"
@@ -562,11 +605,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
                         {role !== 'teacher' && (
                           <button
-                            onClick={() => {
-                              if (confirm('کیا آپ واقعی اس طالب علم کا ریکارڈ حذف کرنا چاہتے ہیں؟')) {
-                                onDeleteStudent(student.id);
-                              }
-                            }}
+                            type="button"
+                            onClick={() => setDeleteTargetStudent(student)}
                             title={t('Delete')}
                             className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 transition-colors cursor-pointer"
                           >
@@ -785,6 +825,61 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </div>
               </div>
 
+              {/* Personal Metadata (DOB, Gender, Blood Group, Admission Date) */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {language === 'en' ? 'Gender' : 'جنس'}
+                  </label>
+                  <select
+                    value={formData.gender}
+                    onChange={(e) => setFormData({ ...formData, gender: e.target.value as '' | 'Male' | 'Female' })}
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2.5 py-2.5 text-stone-800 dark:text-stone-200"
+                  >
+                    <option value="">—</option>
+                    <option value="Male">Male / لڑکا</option>
+                    <option value="Female">Female / لڑکی</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {language === 'en' ? 'Date of Birth' : 'تاریخ پیدائش'}
+                  </label>
+                  <input
+                    type="date"
+                    value={formData.dob}
+                    onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2.5 py-2 text-stone-800 dark:text-stone-200"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {language === 'en' ? 'Blood Group' : 'بلڈ گروپ'}
+                  </label>
+                  <select
+                    value={formData.bloodGroup}
+                    onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2.5 py-2.5 text-stone-800 dark:text-stone-200"
+                  >
+                    <option value="">—</option>
+                    {['A+','A-','B+','B-','AB+','AB-','O+','O-'].map((bg) => (
+                      <option key={bg} value={bg}>{bg}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {language === 'en' ? 'Admission Date' : 'تاریخ داخلہ'}
+                  </label>
+                  <input
+                    type="date"
+                    value={formData.admissionDate}
+                    onChange={(e) => setFormData({ ...formData, admissionDate: e.target.value })}
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2.5 py-2 text-stone-800 dark:text-stone-200"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
                   مکمل پتہ (Address)
@@ -797,6 +892,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+
+              {studentFormErr && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                  {studentFormErr}
+                </div>
+              )}
 
               <div className="flex justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
                 <button
@@ -814,6 +915,43 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* In-App Delete Confirmation Modal */}
+      {deleteTargetStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className="bg-white dark:bg-stone-900 rounded-2xl border border-rose-300 dark:border-rose-800 p-6 max-w-sm w-full space-y-4 shadow-2xl">
+            <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
+              {language === 'en' ? 'Delete Student Record?' : 'طالب علم کا ریکارڈ حذف کریں؟'}
+            </h3>
+            <p className="text-xs text-stone-600 dark:text-stone-300">
+              {language === 'en'
+                ? `Are you sure you want to permanently remove ${deleteTargetStudent.fullName} (${deleteTargetStudent.admissionNo}) and all their linked records? This action is logged.`
+                : `کیا آپ واقعی ${deleteTargetStudent.fullNameUrdu || deleteTargetStudent.fullName} (${deleteTargetStudent.admissionNo}) کو حذف کرنا چاہتے ہیں؟`}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetStudent(null)}
+                className="px-4 py-2 rounded-xl border border-stone-300 dark:border-stone-700 text-xs font-semibold cursor-pointer"
+              >
+                {t('Cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteStudent(deleteTargetStudent.id);
+                  setStudentToast(language === 'en' ? `Deleted ${deleteTargetStudent.fullName}` : `${deleteTargetStudent.fullName} حذف ہو گیا`);
+                  setTimeout(() => setStudentToast(''), 3500);
+                  setDeleteTargetStudent(null);
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+              >
+                {t('Delete')}
+              </button>
+            </div>
           </div>
         </div>
       )}

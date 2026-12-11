@@ -49,9 +49,10 @@ import {
   AttendanceRecord,
   StudentFee,
 } from '../../types';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
 import { toAssetUrl } from '../../utils/assets';
 import { dataService } from '../../services/dataService';
+import { saasSubscriptionService } from '../../services/saasSubscriptionService';
 import { generateQrDataUrl } from '../../utils/totp';
 
 interface DashboardViewProps {
@@ -187,11 +188,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const allSalaries = React.useMemo(() => dataService.getSalaries(), [teachers, transactions]);
   const storeProducts = React.useMemo(() => dataService.getStoreProducts(), [transactions]);
 
-  // 1. Fee Arrears / Receivables (باقی فیسیں)
-  const debtorStudents = React.useMemo(() => students.filter(s => s.status === 'FeeDue'), [students]);
-  const totalFeeArrears = React.useMemo(() => {
-    return Math.round(debtorStudents.reduce((sum, s) => sum + Number(s.monthlyFee || 0), 0));
-  }, [debtorStudents]);
+  // 1. Fee Arrears / Receivables (باقی فیسیں) — unified partial balance + sibling/orphan discount engine
+  const arrearsBreakdown = React.useMemo(() => {
+    const details = students.map((s) => dataService.getStudentEffectiveFeeDetails(s));
+    const debtors = details.filter((d) => d.remainingBalance > 0);
+    const total = Math.round(debtors.reduce((sum, d) => sum + d.remainingBalance, 0));
+    return { count: debtors.length, total };
+  }, [students, monthlyFeeCollected, transactions]);
+  const debtorStudents = React.useMemo(() => students.filter(s => {
+    const d = dataService.getStudentEffectiveFeeDetails(s);
+    return d.remainingBalance > 0;
+  }), [students, monthlyFeeCollected, transactions]);
+  const totalFeeArrears = arrearsBreakdown.total;
+
+  // Dynamic admissions count this month
+  const currentMonthPrefix = getLocalTodayIso().slice(0, 7);
+  const newAdmissionsThisMonth = React.useMemo(
+    () => students.filter((s) => (s.admissionDate || '').startsWith(currentMonthPrefix)).length,
+    [students, currentMonthPrefix]
+  );
+  const saasHealth = saasSubscriptionService.getHealth();
 
   // 2. Staff Salaries Due / Monthly Payroll (اساتذہ تنخواہیں و واجبات)
   const totalSalariesPayable = React.useMemo(() => {
@@ -319,7 +335,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       allResults.forEach((r) => {
         const obtained = (r.oralMarks || 0) + (r.writtenMarks || 0);
         const total = r.totalMarks || 100;
-        const pct = total > 0 ? (obtained / total) * 100 : 75;
+        const pct = typeof r.percentage === 'number' ? r.percentage : (total > 0 ? (obtained / total) * 100 : 0);
         if (pct >= 80 || r.grade === 'A+' || r.grade === 'ممتاز') aPlus++;
         else if (pct >= 70 || r.grade === 'A' || r.grade === 'جید جدا') aGrade++;
         else if (pct >= 50 || r.grade === 'B' || r.grade === 'جید') bGrade++;
@@ -341,17 +357,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       };
     }
     return {
-      total: students.length * 5 || 25,
-      examsCount: 2,
-      aPlus: Math.max(1, Math.round(students.length * 0.45)),
-      aGrade: Math.max(1, Math.round(students.length * 0.35)),
-      bGrade: Math.max(1, Math.round(students.length * 0.15)),
+      total: 0,
+      examsCount: allExams.length,
+      aPlus: 0,
+      aGrade: 0,
+      bGrade: 0,
       failCount: 0,
-      passRate: 96,
-      aPlusPct: 45,
-      aGradePct: 35,
-      bGradePct: 15,
-      failPct: 5,
+      passRate: 0,
+      aPlusPct: 0,
+      aGradePct: 0,
+      bGradePct: 0,
+      failPct: 0,
     };
   }, [students]);
 
@@ -365,9 +381,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </span>
           <h2 className="text-2xl lg:text-3xl font-bold tracking-tight">
             {isEn
-              ? (settings.schoolNameEn || 'Oxford Grammar Public School')
+              ? (settings.schoolNameEn || settings.madrasaNameEn || 'School Cloud Portal')
               : (settings.schoolNameUr || settings.madrasaNameUr || t('WelcomeTitle'))}
           </h2>
+          {saasHealth.isCloudSaas && (
+            <div className="inline-flex items-center gap-2 text-[11px] font-mono bg-black/20 border border-white/15 px-2.5 py-0.5 rounded-full text-emerald-100">
+              <span>{saasHealth.isTrial ? 'TRIAL' : 'ACTIVE'}</span>
+              <span>•</span>
+              <span>{saasHealth.expiryDate && saasHealth.expiryDate !== 'Unactivated' ? `Valid till ${saasHealth.expiryDate} (${saasHealth.daysRemaining}d)` : 'Cloud Tenant'}</span>
+            </div>
+          )}
           <p className="text-emerald-100/90 text-sm max-w-xl">
             {role === 'admin' ? t('AdminSubtitle') : t('TeacherSubtitle')}
           </p>
@@ -411,6 +434,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* First-Login Quick Setup Checklist for fresh custom tenant portals */}
+      {role === 'admin' && !settings.setupCompleted && (classes.length === 0 || teachers.length === 0 || students.length === 0) && (
+        <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50 to-emerald-50 dark:from-amber-950/30 dark:to-emerald-950/30 border border-amber-300/70 dark:border-amber-700/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs">
+          <div className="space-y-1">
+            <h4 className="font-black text-stone-900 dark:text-stone-100">
+              {isEn ? '🚀 Quick School Setup Checklist (New Portal)' : '🚀 نیا اسکول سیٹ اپ گائیڈ'}
+            </h4>
+            <p className="text-stone-600 dark:text-stone-300">
+              {isEn
+                ? `Complete your initial setup: ${classes.length === 0 ? '① Add Classes → ' : '✓ Classes Ready • '}${teachers.length === 0 ? '② Add Teachers → ' : '✓ Teachers Ready • '}${students.length === 0 ? '③ Enroll First Student' : '✓ Students Ready'}`
+                : 'سیٹ اپ مکمل کریں: پہلے کلاسز بنائیں، پھر اساتذہ اور طلباء داخل کریں۔'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button type="button" onClick={() => onNavigate('classes')} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+              1. Classes ({classes.length})
+            </button>
+            <button type="button" onClick={() => onNavigate('teachers')} className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold cursor-pointer">
+              2. Teachers ({teachers.length})
+            </button>
+            <button type="button" onClick={onNewAdmission} className="px-3 py-1.5 rounded-xl bg-amber-500 text-stone-950 font-bold cursor-pointer">
+              3. Admit Student ({students.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => dataService.updateSettings({ setupCompleted: true })}
+              className="px-3 py-1.5 rounded-xl bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-200 font-bold cursor-pointer"
+            >
+              ✓ Done
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Local Wi-Fi LAN Access & Mobile Banner */}
       <div className="p-3 sm:p-4 rounded-2xl bg-gradient-to-r from-blue-900/40 via-teal-900/30 to-stone-900/50 border border-blue-500/30 dark:border-cyan-500/30 backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
@@ -968,7 +1025,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {/* 24-Bar Segmented Attendance / Recovery Meter */}
                 <div className="grid gap-1 h-5 items-end" style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}>
                   {Array.from({ length: 24 }).map((_, i) => {
-                    const pctVal = Math.max(10, Math.min(100, Number(attendanceRate || 82)));
+                    const pctVal = Math.max(0, Math.min(100, Number(attendanceRate || 0)));
                     const lit = i < Math.round((pctVal / 100) * 24);
                     return (
                       <div
@@ -1419,7 +1476,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           value={students.length}
           subtitle={role === 'admin' ? (isEn ? 'Enrolled Students' : 'زیرِ تعلیم طلباء') : (isEn ? 'Your assigned class students' : 'آپ کی کلاسز کے کل طلبہ')}
           icon={Users}
-          trend={role === 'admin' ? (isEn ? '+4 this month' : '+4 اس ماہ') : `${students.length} ${isEn ? 'Students' : 'طلبہ'}`}
+          trend={role === 'admin' ? (isEn ? `+${newAdmissionsThisMonth} this month` : `+${newAdmissionsThisMonth} اس ماہ`) : `${students.length} ${isEn ? 'Students' : 'طلبہ'}`}
           accent="emerald"
           onClick={() => onNavigate('students')}
         />

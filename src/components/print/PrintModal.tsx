@@ -164,9 +164,29 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                         <td className="py-1.5 text-end font-semibold">-{data.concessionPct}%</td>
                       </tr>
                     )}
+                    <tr className="border-b border-stone-200">
+                      <td className="py-1.5 text-stone-600">{language === 'en' ? 'Net Payable' : 'کل واجب الادا'}</td>
+                      <td className="py-1.5 text-end font-bold">{formatCurrency(data.netDue ?? Math.round((data.monthlyFee || 0) * (1 - (data.concessionPct || 0) / 100)))}</td>
+                    </tr>
+                    {(data.previouslyPaid || 0) > 0 && (
+                      <tr className="border-b border-stone-200 text-stone-600">
+                        <td className="py-1.5">{language === 'en' ? 'Previously Paid' : 'پہلے سے ادا شدہ'}</td>
+                        <td className="py-1.5 text-end font-semibold">{formatCurrency(data.previouslyPaid)}</td>
+                      </tr>
+                    )}
                     <tr className="border-t-2 border-emerald-800 font-bold text-sm text-emerald-950 bg-emerald-50/50">
                       <td className="py-2 px-1">{t('PaidAmount')}</td>
                       <td className="py-2 px-1 text-end text-base">{formatCurrency(data.amountPaid)}</td>
+                    </tr>
+                    <tr className="border-b border-stone-200 font-bold text-xs text-rose-700 bg-rose-50/40">
+                      <td className="py-1.5 px-1">{language === 'en' ? 'Remaining Balance' : 'بقایا بیلنس'}</td>
+                      <td className="py-1.5 px-1 text-end font-mono">
+                        {formatCurrency(
+                          data.remainingBalance !== undefined
+                            ? data.remainingBalance
+                            : Math.max(0, Math.round((data.monthlyFee || 0) * (1 - (data.concessionPct || 0) / 100)) - (data.amountPaid || 0))
+                        )}
+                      </td>
                     </tr>
                   </tbody>
                 </table>
@@ -312,20 +332,36 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td className="p-2 border border-stone-300 font-semibold text-start">{t('OralExam')}</td>
-                      <td className="p-2 border border-stone-300">{data.oralMax || 50}</td>
-                      <td className="p-2 border border-stone-300 font-bold text-emerald-700">{data.oralMarks}</td>
-                    </tr>
-                    <tr>
-                      <td className="p-2 border border-stone-300 font-semibold text-start">{t('WrittenExam')}</td>
-                      <td className="p-2 border border-stone-300">{data.writtenMax || 50}</td>
-                      <td className="p-2 border border-stone-300 font-bold text-emerald-700">{data.writtenMarks}</td>
-                    </tr>
+                    {Array.isArray(data.subjectMarks) && data.subjectMarks.length > 0 ? (
+                      data.subjectMarks.map((sm: any, i: number) => (
+                        <tr key={i}>
+                          <td className="p-2 border border-stone-300 font-semibold text-start">{sm.subject}</td>
+                          <td className="p-2 border border-stone-300">{sm.maxMarks}</td>
+                          <td className="p-2 border border-stone-300 font-bold text-emerald-700">{sm.obtained}</td>
+                        </tr>
+                      ))
+                    ) : (
+                      <>
+                        <tr>
+                          <td className="p-2 border border-stone-300 font-semibold text-start">{t('OralExam')}</td>
+                          <td className="p-2 border border-stone-300">{data.oralMax || 50}</td>
+                          <td className="p-2 border border-stone-300 font-bold text-emerald-700">{data.oralMarks}</td>
+                        </tr>
+                        <tr>
+                          <td className="p-2 border border-stone-300 font-semibold text-start">{t('WrittenExam')}</td>
+                          <td className="p-2 border border-stone-300">{data.writtenMax || 50}</td>
+                          <td className="p-2 border border-stone-300 font-bold text-emerald-700">{data.writtenMarks}</td>
+                        </tr>
+                      </>
+                    )}
                     <tr className="bg-emerald-50/60 font-bold text-emerald-950">
                       <td className="p-2.5 border border-stone-300 text-start">{t('CumulativeTotal')}</td>
-                      <td className="p-2.5 border border-stone-300">{(data.oralMax || 50) + (data.writtenMax || 50)}</td>
-                      <td className="p-2.5 border border-stone-300 text-base">{data.totalMarks}</td>
+                      <td className="p-2.5 border border-stone-300">
+                        {Array.isArray(data.subjectMarks) && data.subjectMarks.length > 0
+                          ? data.subjectMarks.reduce((s: number, sm: any) => s + (Number(sm.maxMarks) || 0), 0)
+                          : (data.oralMax || 50) + (data.writtenMax || 50)}
+                      </td>
+                      <td className="p-2.5 border border-stone-300 text-base">{data.totalMarks} ({data.percentage !== undefined ? `${data.percentage}%` : '—'}{data.position ? ` • Pos #${data.position}` : ''})</td>
                     </tr>
                   </tbody>
                 </table>
@@ -337,7 +373,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   </div>
                   <div>
                     <span className="text-stone-500 block">{t('RemarksResult')}</span>
-                    <span className="font-medium text-stone-800">{data.remarks || 'ماشاءاللہ جید'}</span>
+                    <span className="font-medium text-stone-800">{data.remarks || '—'}</span>
                   </div>
                 </div>
               </div>
@@ -347,7 +383,11 @@ export const PrintModal: React.FC<PrintModalProps> = ({
             <div className="pt-8 mt-6 border-t border-dashed border-stone-300 grid grid-cols-2 text-center text-xs">
               <div>
                 <div className="w-28 border-b border-stone-400 mx-auto mb-1"></div>
-                <span className="text-stone-500 font-sans">{t('SignCashier')}</span>
+                <span className="text-stone-500 font-sans">
+                  {type === 'result'
+                    ? (isEnglish ? 'Controller of Exams' : 'ناظمِ امتحانات')
+                    : t('SignCashier')}
+                </span>
               </div>
               <div>
                 <div className="w-28 border-b border-stone-400 mx-auto mb-1"></div>

@@ -14,6 +14,35 @@ export function formatNumber(num: number): string {
   return new Intl.NumberFormat('en-PK').format(num);
 }
 
+export function getLocalTodayIso(timeZone = 'Asia/Karachi'): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+}
+
+export function getLocalNowIsoStamp(): string {
+  return getLocalTodayIso('Asia/Karachi');
+}
+
+export function isValidPhone(phone?: string | null): boolean {
+  if (!phone) return false;
+  const trimmed = String(phone).trim();
+  if (!trimmed || /[a-zA-Z]/.test(trimmed)) return false;
+  const digits = trimmed.replace(/[^0-9]/g, '');
+  return digits.length >= 7 && digits.length <= 15;
+}
+
 export function generateReceiptNo(prefix: 'FEE' | 'RCT' | 'SLP'): string {
   const d = new Date();
   const yy = String(d.getFullYear()).slice(2);
@@ -28,33 +57,36 @@ export function generateReceiptNo(prefix: 'FEE' | 'RCT' | 'SLP'): string {
 export function getTodayHijriDate(): { hijri: string; gregorian: string } {
   const today = new Date();
   const gregorian = today.toLocaleDateString('en-GB', {
+    timeZone: 'Asia/Karachi',
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
   });
 
-  // Calculate approximate Hijri date using Intl
+  // Calculate approximate Hijri date using Intl without doubling AH -> AHH
   try {
     const hijriFormatter = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
+      timeZone: 'Asia/Karachi',
       day: 'numeric',
       month: 'long',
       year: 'numeric',
     });
-    const hijri = hijriFormatter.format(today);
-    return { hijri: `${hijri}H`, gregorian };
+    const rawHijri = hijriFormatter.format(today).trim();
+    const hijri = /AH$/i.test(rawHijri) ? rawHijri : `${rawHijri} AH`;
+    return { hijri, gregorian };
   } catch {
-    return { hijri: '1447H — رمضان المبارك', gregorian };
+    return { hijri: '1447 AH — رمضان المبارك', gregorian };
   }
 }
 
 export function createWhatsAppLink(phone: string, text: string, defaultCountryCode?: string): string {
+  if (!isValidPhone(phone)) return '';
   let clean = phone.replace(/[^0-9]/g, '');
   const settings = dataService.getSettings();
   const rawPrefix = (defaultCountryCode || (settings as any).countryPhoneCode || '92').replace(/[^0-9]/g, '');
 
   if (phone.trim().startsWith('+')) {
-    // Already explicitly prefixed with international + code
     return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
   }
   if (clean.startsWith('00')) {

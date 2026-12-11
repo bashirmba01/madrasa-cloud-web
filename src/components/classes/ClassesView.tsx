@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { BookOpen, Plus, X, Pencil, Trash2 } from 'lucide-react';
 import { ClassItem, Teacher } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
+import { dataService } from '../../services/dataService';
 
 interface ClassesViewProps {
   classes: ClassItem[];
@@ -234,8 +235,22 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
       </div>
 
       {/* Grid of classes */}
+      {classes.length === 0 ? (
+        <div className="p-10 rounded-3xl bg-white dark:bg-stone-900 border border-dashed border-stone-300 dark:border-stone-700 text-center space-y-3">
+          <BookOpen className="h-10 w-10 text-emerald-500 mx-auto" />
+          <p className="font-bold text-stone-800 dark:text-stone-200 text-sm">
+            No classes or sections created yet (کوئی کلاس شامل نہیں کی گئی)
+          </p>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            Click &quot;Add Class&quot; above to create Grade / Class sections, fees, and capacities.
+          </p>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {classes.map((cls) => (
+        {classes.map((cls) => {
+          const enrolledCount = dataService.getStudents().filter((s) => s.classId === cls.id).length;
+          const liveTeacher = teachers.find((t) => t.id === cls.teacherId);
+          return (
           <div
             key={cls.id}
             className="p-5 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs space-y-3.5 hover:border-emerald-500/40 transition-all flex flex-col justify-between"
@@ -244,7 +259,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
               <div className="flex items-start justify-between">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
-                    شعبہ: {cls.department || 'عام'}
+                    شعبہ: {cls.department || 'School'}
                   </span>
                   <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100 mt-1.5">
                     {cls.nameUrdu || cls.name}
@@ -260,7 +275,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                 <div className="flex items-center justify-between text-stone-600 dark:text-stone-300">
                   <span className="text-stone-500">نگران استاد:</span>
                   <span className="font-bold text-stone-900 dark:text-stone-100">
-                    {cls.teacherName || '—'}
+                    {liveTeacher ? (liveTeacher.fullNameUrdu || liveTeacher.fullName) : (cls.teacherName || '—')}
                   </span>
                 </div>
 
@@ -272,9 +287,9 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between text-stone-600 dark:text-stone-300">
-                  <span className="text-stone-500">گنجائش (Capacity):</span>
+                  <span className="text-stone-500">اندراج / گنجائش (Enrolled / Cap):</span>
                   <span className="font-semibold text-stone-800 dark:text-stone-200">
-                    {cls.capacity} طلباء
+                    {enrolledCount} / {cls.capacity} طلباء
                   </span>
                 </div>
               </div>
@@ -304,8 +319,10 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
+      )}
 
       {/* ── Add Class Modal ────────────────────────────────────────────────── */}
       {isAddOpen && (

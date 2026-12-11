@@ -1,8 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Plus, Award, CheckCircle, X, Search, Printer, Edit3 } from 'lucide-react';
-import { Student, ClassItem, Exam, Result, Role } from '../../types';
+import { FileText, Plus, Award, X, Printer, Edit3, Trophy } from 'lucide-react';
+import { Student, ClassItem, Exam, Result, Role, SubjectDefinition } from '../../types';
 import { dataService } from '../../services/dataService';
 import { useLanguage } from '../../context/LanguageContext';
+import { getLocalTodayIso } from '../../utils/formatters';
+
+const DEFAULT_SUBJECTS: SubjectDefinition[] = [
+  { name: 'English', maxMarks: 100 },
+  { name: 'Urdu', maxMarks: 100 },
+  { name: 'Mathematics', maxMarks: 100 },
+  { name: 'Science / Islamiyat', maxMarks: 100 },
+];
 
 interface ExamsViewProps {
   students: Student[];
@@ -36,23 +44,43 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isMarksModalOpen, setIsMarksModalOpen] = useState(false);
+  const [viewModeTab, setViewModeTab] = useState<'results' | 'merit'>('results');
+  const [examToast, setExamToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   // New Exam Form
   const [examName, setExamName] = useState('');
   const [examNameUrdu, setExamNameUrdu] = useState('');
   const [examClassId, setExamClassId] = useState<number>(classes[0]?.id || 1);
   const [examType, setExamType] = useState<Exam['examType']>('Monthly');
+  const [examMode, setExamMode] = useState<'subject_based' | 'oral_written'>('subject_based');
+  const [subjectsList, setSubjectsList] = useState<SubjectDefinition[]>(DEFAULT_SUBJECTS);
   const [oralMax, setOralMax] = useState<number>(70);
   const [writtenMax, setWrittenMax] = useState<number>(30);
 
-  // Enter Marks Form
+  // Enter Marks Form (strict string inputs so invalid letters never silently coerce to 0)
   const [targetStudentId, setTargetStudentId] = useState<number>(students[0]?.id || 1);
-  const [oralMarks, setOralMarks] = useState<number>(65);
-  const [writtenMarks, setWrittenMarks] = useState<number>(25);
-  const [remarks, setRemarks] = useState<string>('ماشاءاللہ شاندار کارکردگی');
+  const [oralInput, setOralInput] = useState<string>('');
+  const [writtenInput, setWrittenInput] = useState<string>('');
+  const [subjectInputs, setSubjectInputs] = useState<Record<string, string>>({});
+  const [remarks, setRemarks] = useState<string>('');
+  const [marksErr, setMarksErr] = useState<string>('');
 
   const selectedExam = visibleExams.find((e) => e.id === selectedExamId) || visibleExams[0];
   const examResults = results.filter((r) => r.examId === selectedExam?.id);
+  const rankedResults = React.useMemo(() => {
+    const sorted = [...examResults].sort((a, b) => (b.totalMarks || 0) - (a.totalMarks || 0));
+    let pos = 0;
+    let prev: number | null = null;
+    return sorted.map((r, idx) => {
+      if (prev === null || r.totalMarks < prev) {
+        pos = idx + 1;
+        prev = r.totalMarks;
+      }
+      const totalMax = selectedExam?.totalMax || 100;
+      const pct = r.percentage !== undefined ? r.percentage : (totalMax > 0 ? Math.round((r.totalMarks / totalMax) * 1000) / 10 : 0);
+      return { ...r, computedPosition: r.position || pos, computedPct: pct };
+    });
+  }, [examResults, selectedExam]);
 
   // Students belonging to the exam's assigned class
   const classStudents = selectedExam
@@ -65,43 +93,133 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
     }
   }, [classStudents, targetStudentId]);
 
+  // Reset / load saved marks whenever selected student or exam changes or modal opens
+  useEffect(() => {
+    if (!isMarksModalOpen || !selectedExam) return;
+    setMarksErr('');
+    const existing = results.find((r) => r.examId === selectedExam.id && r.studentId === targetStudentId);
+    if (selectedExam.examMode === 'subject_based' && selectedExam.subjects?.length) {
+      const nextMap: Record<string, string> = {};
+      selectedExam.subjects.forEach((sub) => {
+        const foundSub = existing?.subjectMarks?.find((m) => m.subject === sub.name);
+        nextMap[sub.name] = foundSub !== undefined ? String(foundSub.obtained) : '';
+      });
+      setSubjectInputs(nextMap);
+      setRemarks(existing?.remarks || '');
+    } else {
+      setOralInput(existing ? String(existing.oralMarks) : '');
+      setWrittenInput(existing ? String(existing.writtenMarks) : '');
+      setRemarks(existing?.remarks || '');
+    }
+  }, [isMarksModalOpen, targetStudentId, selectedExamId]);
+
+  const showToast = (ok: boolean, text: string) => {
+    setExamToast({ ok, text });
+    setTimeout(() => setExamToast(null), 4000);
+  };
+
   const handleCreateExam = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!examNameUrdu) {
-      alert('براہ کرم امتحان کا نام درج کریں۔');
+    const title = examName.trim() || examNameUrdu.trim();
+    if (!title) {
+      showToast(false, language === 'en' ? 'Please enter an exam name.' : 'براہ کرم امتحان کا نام درج کریں۔');
       return;
     }
 
+    const cleanSubs = examMode === 'subject_based'
+      ? subjectsList.filter((s) => s.name.trim() && s.maxMarks > 0)
+      : [];
+    if (examMode === 'subject_based' && cleanSubs.length === 0) {
+      showToast(false, language === 'en' ? 'Add at least one valid subject.' : 'کم از کم ایک مضمون شامل کریں۔');
+      return;
+    }
+
+    const totalMax = examMode === 'subject_based'
+      ? cleanSubs.reduce((sum, s) => sum + Number(s.maxMarks), 0)
+      : Number(oralMax) + Number(writtenMax);
+
     const targetClass = classes.find((c) => c.id === examClassId);
     const added = dataService.addExam({
-      name: examName || examNameUrdu,
-      nameUrdu: examNameUrdu,
+      name: examName.trim() || examNameUrdu.trim(),
+      nameUrdu: examNameUrdu.trim() || examName.trim(),
       classId: examClassId,
       className: targetClass?.name,
       examType,
-      oralMax,
-      writtenMax,
-      totalMax: oralMax + writtenMax,
-      examDate: new Date().toISOString().split('T')[0],
+      examMode,
+      subjects: cleanSubs.length > 0 ? cleanSubs : undefined,
+      oralMax: examMode === 'subject_based' ? 0 : oralMax,
+      writtenMax: examMode === 'subject_based' ? totalMax : writtenMax,
+      totalMax,
+      examDate: getLocalTodayIso(),
       status: 'Ongoing',
     });
 
     setExams(dataService.getExams());
     setSelectedExamId(added.id);
     setIsModalOpen(false);
+    setExamName('');
     setExamNameUrdu('');
+    showToast(true, language === 'en' ? `Created exam: ${added.name}` : `امتحان ${added.nameUrdu || added.name} بن گیا۔`);
   };
 
   const handleSaveMarks = (e: React.FormEvent) => {
     e.preventDefault();
+    setMarksErr('');
     if (!selectedExam) return;
 
     const student = students.find((s) => s.id === targetStudentId);
-    if (!student) return;
+    if (!student) {
+      setMarksErr(language === 'en' ? 'Please select a valid student.' : 'براہ کرم طالب علم منتخب کریں۔');
+      return;
+    }
 
-    const total = Number(oralMarks) + Number(writtenMarks);
+    const numRegex = /^\d+(\.\d+)?$/;
+    let total = 0;
+    let oralVal = 0;
+    let writtenVal = 0;
+    let savedSubjects: { subject: string; obtained: number; maxMarks: number }[] | undefined;
+
+    if (selectedExam.examMode === 'subject_based' && selectedExam.subjects?.length) {
+      savedSubjects = [];
+      for (const sub of selectedExam.subjects) {
+        const raw = (subjectInputs[sub.name] ?? '').trim();
+        if (!raw || !numRegex.test(raw)) {
+          setMarksErr(language === 'en' ? `Enter numeric marks for ${sub.name} (0–${sub.maxMarks}).` : `${sub.name} کے درست عددی نمبرات درج کریں۔`);
+          return;
+        }
+        const val = Number(raw);
+        if (val < 0 || val > sub.maxMarks) {
+          setMarksErr(language === 'en' ? `${sub.name} marks must be between 0 and ${sub.maxMarks}.` : `${sub.name} کے نمبرات 0 اور ${sub.maxMarks} کے درمیان ہونے چاہئیں۔`);
+          return;
+        }
+        savedSubjects.push({ subject: sub.name, obtained: val, maxMarks: sub.maxMarks });
+        total += val;
+      }
+      writtenVal = total;
+    } else {
+      const oRaw = oralInput.trim();
+      const wRaw = writtenInput.trim();
+      const oMax = selectedExam.oralMax || 70;
+      const wMax = selectedExam.writtenMax || 30;
+      if (!oRaw || !numRegex.test(oRaw) || !wRaw || !numRegex.test(wRaw)) {
+        setMarksErr(language === 'en' ? 'Marks must be valid positive numbers (no letters or blanks).' : 'براہ کرم زبانی اور تحریری نمبرات میں صرف درست ہندسے درج کریں۔');
+        return;
+      }
+      oralVal = Number(oRaw);
+      writtenVal = Number(wRaw);
+      if (oralVal < 0 || oralVal > oMax) {
+        setMarksErr(language === 'en' ? `Oral marks must be 0–${oMax}.` : `زبانی نمبرات 0 سے ${oMax} کے درمیان ہوں۔`);
+        return;
+      }
+      if (writtenVal < 0 || writtenVal > wMax) {
+        setMarksErr(language === 'en' ? `Written marks must be 0–${wMax}.` : `تحریری نمبرات 0 سے ${wMax} کے درمیان ہوں۔`);
+        return;
+      }
+      total = oralVal + writtenVal;
+    }
+
     const max = selectedExam.totalMax || 100;
-    const pct = (total / max) * 100;
+    const pct = max > 0 ? (total / max) * 100 : 0;
 
     let grade = 'جید (B)';
     if (pct >= 85) grade = 'ممتاز (A+)';
@@ -110,20 +228,24 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
     else if (pct >= 50) grade = 'مقبول (C)';
     else grade = 'راسب (F)';
 
+    const finalRemark = remarks.trim() || (pct >= 50 ? (language === 'en' ? 'Passed' : 'کامیاب') : (language === 'en' ? 'Needs Improvement' : 'مزید محنت کی ضرورت ہے'));
+
     dataService.saveResult({
       examId: selectedExam.id,
       studentId: student.id,
-      studentName: student.fullNameUrdu || student.fullName,
+      studentName: language === 'en' ? student.fullName : (student.fullNameUrdu || student.fullName),
       admissionNo: student.admissionNo,
-      oralMarks: Number(oralMarks),
-      writtenMarks: Number(writtenMarks),
+      oralMarks: oralVal,
+      writtenMarks: writtenVal,
       totalMarks: total,
+      subjectMarks: savedSubjects,
       grade,
-      remarks,
+      remarks: finalRemark,
     });
 
     setResults(dataService.getResults());
     setIsMarksModalOpen(false);
+    showToast(true, language === 'en' ? `Saved marks for ${student.fullName}` : `${student.fullName} کے نمبرات محفوظ ہو گئے۔`);
   };
 
   return (
@@ -160,11 +282,18 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
       </div>
 
       {/* Exam Selector Strip */}
+      {examToast && (
+        <div className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between ${examToast.ok ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 text-rose-800 dark:text-rose-300'}`}>
+          <span>{examToast.text}</span>
+          <button onClick={() => setExamToast(null)} className="cursor-pointer"><X className="h-4 w-4" /></button>
+        </div>
+      )}
+
       <div className="flex gap-2 overflow-x-auto pb-2">
         {visibleExams.length === 0 ? (
-          <p className="text-xs text-stone-400 italic py-2">
-            —
-          </p>
+          <div className="w-full p-4 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-xs text-stone-500 text-center">
+            {language === 'en' ? 'No exams scheduled yet. Click "+ New Exam" to create a subject-based or oral/written exam.' : 'ابھی کوئی امتحان درج نہیں ہوا۔ نیا امتحان بنانے کے لیے بٹن دبائیں۔'}
+          </div>
         ) : (
           visibleExams.map((exam) => (
             <button
@@ -182,12 +311,12 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
         )}
       </div>
 
-      {/* Selected Exam Details Card */}
+      {/* Selected Exam Details & View Mode Switch */}
       {selectedExam && (
         <div className="p-5 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
-              {selectedExam.examType}
+              {selectedExam.examType} {selectedExam.examMode === 'subject_based' ? '• Subject-Based' : '• Oral / Written'}
             </span>
             <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100 mt-1">
               {language === 'en' ? selectedExam.name : (selectedExam.nameUrdu || selectedExam.name)} — {selectedExam.className}
@@ -195,58 +324,66 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
             <p className="text-xs text-stone-500">{t('Date')}: {selectedExam.examDate}</p>
           </div>
 
-          <div className="flex gap-4 text-center text-xs">
-            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
-              <span className="text-stone-500 block">{t('OralExam')}</span>
-              <span className="font-bold text-base text-emerald-800 dark:text-emerald-200">
-                {selectedExam.oralMax}
-              </span>
-            </div>
-            <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800">
-              <span className="text-stone-500 block">{t('WrittenExam')}</span>
-              <span className="font-bold text-base text-sky-800 dark:text-sky-200">
-                {selectedExam.writtenMax}
-              </span>
-            </div>
-            <div className="p-3 rounded-xl bg-stone-100 dark:bg-stone-800">
-              <span className="text-stone-500 block">{t('TotalMarksHeader')}</span>
-              <span className="font-bold text-base text-stone-900 dark:text-stone-100">
-                {selectedExam.totalMax}
-              </span>
+          <div className="flex flex-wrap gap-2 items-center text-center text-xs">
+            <button
+              type="button"
+              onClick={() => setViewModeTab('results')}
+              className={`px-3 py-2 rounded-xl font-bold cursor-pointer ${viewModeTab === 'results' ? 'bg-emerald-600 text-white' : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300'}`}
+            >
+              {language === 'en' ? 'Marks Sheet' : 'نمبرات شیٹ'} ({rankedResults.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewModeTab('merit')}
+              className={`px-3 py-2 rounded-xl font-bold flex items-center gap-1 cursor-pointer ${viewModeTab === 'merit' ? 'bg-amber-500 text-stone-950' : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300'}`}
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              {language === 'en' ? 'Merit List & Positions' : 'میرٹ لسٹ و پوزیشنز'}
+            </button>
+            <div className="p-2.5 rounded-xl bg-stone-100 dark:bg-stone-800">
+              <span className="text-stone-500 text-[10px] block">{t('TotalMarksHeader')}</span>
+              <span className="font-bold text-sm text-stone-900 dark:text-stone-100">{selectedExam.totalMax}</span>
             </div>
           </div>
         </div>
       )}
 
-      {/* Results Table */}
+      {/* Results / Merit Table */}
       <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-start text-xs border-collapse">
             <thead>
               <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50 text-stone-600 dark:text-stone-400 font-bold">
+                <th className="py-3 px-3 text-center">{language === 'en' ? 'Pos' : 'پوزیشن'}</th>
                 <th className="py-3 px-4 text-start">{t('StudentName')}</th>
                 <th className="py-3 px-3 text-start">{t('AdmissionNo')}</th>
-                <th className="py-3 px-3 text-start">{t('OralExam')}</th>
-                <th className="py-3 px-3 text-start">{t('WrittenExam')}</th>
+                <th className="py-3 px-3 text-start">{selectedExam?.examMode === 'subject_based' ? (language === 'en' ? 'Subjects Breakdown' : 'مضامین کی تفصیل') : `${t('OralExam')} / ${t('WrittenExam')}`}</th>
                 <th className="py-3 px-3 text-start">{t('CumulativeTotal')}</th>
+                <th className="py-3 px-3 text-start">%</th>
                 <th className="py-3 px-3 text-start">{t('GradeResult')}</th>
                 <th className="py-3 px-4 text-start">{t('RemarksResult')}</th>
                 <th className="py-3 px-3 text-center">{t('Print')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-              {examResults.length === 0 ? (
+              {rankedResults.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-stone-400">
-                    اس امتحان کے لیے ابھی نتائج درج نہیں کیے گئے۔ اوپر "نمبرات درج کریں" پر کلک کر کے اندراج کریں۔
+                  <td colSpan={9} className="py-8 text-center text-stone-400">
+                    {language === 'en' ? 'No exam marks recorded yet. Click "Enter Marks" above to add student marks.' : 'اس امتحان کے لیے ابھی نتائج درج نہیں کیے گئے۔ اوپر "نمبرات درج کریں" پر کلک کر کے اندراج کریں۔'}
                   </td>
                 </tr>
               ) : (
-                examResults.map((res) => (
+                (viewModeTab === 'merit' ? rankedResults : examResults.map((r) => {
+                  const found = rankedResults.find((x) => x.studentId === r.studentId);
+                  return found || { ...r, computedPosition: r.position || 1, computedPct: r.percentage || 0 };
+                })).map((res) => (
                   <tr
                     key={res.id}
                     className="hover:bg-stone-50/80 dark:hover:bg-stone-800/40 transition-colors"
                   >
+                    <td className="py-3 px-3 text-center font-mono font-black text-amber-700 dark:text-amber-400">
+                      #{res.computedPosition}
+                    </td>
                     <td className="py-3 px-4 font-bold text-stone-900 dark:text-stone-100 text-sm">
                       {res.studentName}
                     </td>
@@ -254,13 +391,15 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                       {res.admissionNo}
                     </td>
                     <td className="py-3 px-3 font-semibold text-stone-700 dark:text-stone-300">
-                      {res.oralMarks}
-                    </td>
-                    <td className="py-3 px-3 font-semibold text-stone-700 dark:text-stone-300">
-                      {res.writtenMarks}
+                      {res.subjectMarks && res.subjectMarks.length > 0
+                        ? res.subjectMarks.map((sm) => `${sm.subject}: ${sm.obtained}/${sm.maxMarks}`).join(' • ')
+                        : `${res.oralMarks} / ${res.writtenMarks}`}
                     </td>
                     <td className="py-3 px-3 font-extrabold text-sm text-stone-900 dark:text-stone-100">
                       {res.totalMarks} / {selectedExam?.totalMax || 100}
+                    </td>
+                    <td className="py-3 px-3 font-mono font-bold text-stone-700 dark:text-stone-300">
+                      {res.computedPct}%
                     </td>
                     <td className="py-3 px-3">
                       <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 font-bold">
@@ -276,6 +415,8 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                           onClick={() =>
                             onPrintResult({
                               ...res,
+                              percentage: res.computedPct,
+                              position: res.computedPosition,
                               examName: selectedExam?.name,
                               examNameUrdu: selectedExam?.nameUrdu,
                               examDate: selectedExam?.examDate,
@@ -365,31 +506,88 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                    زبانی نمبرات (Oral Max)
-                  </label>
-                  <input
-                    type="number"
-                    value={oralMax}
-                    onChange={(e) => setOralMax(Number(e.target.value))}
-                    className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                    تحریری نمبرات (Written Max)
-                  </label>
-                  <input
-                    type="number"
-                    value={writtenMax}
-                    onChange={(e) => setWrittenMax(Number(e.target.value))}
-                    className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExamMode('subject_based')}
+                  className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${examMode === 'subject_based' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-stone-50 dark:bg-stone-800 border-stone-200 dark:border-stone-700'}`}
+                >
+                  {language === 'en' ? 'Subject-Based Exam' : 'مضامین کے مطابق امتحان'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExamMode('oral_written')}
+                  className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${examMode === 'oral_written' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-stone-50 dark:bg-stone-800 border-stone-200 dark:border-stone-700'}`}
+                >
+                  {language === 'en' ? 'Oral + Written (70/30)' : 'زبانی + تحریری'}
+                </button>
               </div>
+
+              {examMode === 'subject_based' ? (
+                <div className="space-y-2 p-3 rounded-xl bg-stone-50 dark:bg-stone-800/40 border border-stone-200 dark:border-stone-700">
+                  <div className="flex justify-between items-center text-xs font-bold">
+                    <span>{language === 'en' ? 'Subjects & Max Marks' : 'مضامین اور کل نمبرات'}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSubjectsList([...subjectsList, { name: `Subject ${subjectsList.length + 1}`, maxMarks: 100 }])}
+                      className="text-emerald-600 hover:underline cursor-pointer"
+                    >
+                      + {language === 'en' ? 'Add Subject' : 'مضمون شامل کریں'}
+                    </button>
+                  </div>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {subjectsList.map((sub, idx) => (
+                      <div key={idx} className="flex gap-2 items-center">
+                        <input
+                          type="text"
+                          value={sub.name}
+                          onChange={(e) => setSubjectsList(subjectsList.map((s, i) => i === idx ? { ...s, name: e.target.value } : s))}
+                          className="flex-1 text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg px-2.5 py-1.5"
+                          placeholder="Subject"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          value={sub.maxMarks}
+                          onChange={(e) => setSubjectsList(subjectsList.map((s, i) => i === idx ? { ...s, maxMarks: Number(e.target.value) || 0 } : s))}
+                          className="w-20 text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-lg px-2 py-1.5 font-mono"
+                        />
+                        {subjectsList.length > 1 && (
+                          <button type="button" onClick={() => setSubjectsList(subjectsList.filter((_, i) => i !== idx))} className="text-rose-500 cursor-pointer"><X className="h-4 w-4" /></button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                      زبانی نمبرات (Oral Max)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={oralMax}
+                      onChange={(e) => setOralMax(Number(e.target.value))}
+                      className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                      تحریری نمبرات (Written Max)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={writtenMax}
+                      onChange={(e) => setWrittenMax(Number(e.target.value))}
+                      className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
                 <button
@@ -450,35 +648,61 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                    زبانی نمبرات (Max: {selectedExam?.oralMax || 70}) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    max={selectedExam?.oralMax || 100}
-                    value={oralMarks}
-                    onChange={(e) => setOralMarks(Number(e.target.value))}
-                    className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
-                  />
+              {selectedExam?.examMode === 'subject_based' && selectedExam.subjects?.length ? (
+                <div className="space-y-2 max-h-56 overflow-y-auto p-3 rounded-xl bg-stone-50 dark:bg-stone-800/40 border border-stone-200 dark:border-stone-700">
+                  {selectedExam.subjects.map((sub) => (
+                    <div key={sub.name} className="flex items-center justify-between gap-3">
+                      <label className="text-xs font-semibold text-stone-700 dark:text-stone-300">
+                        {sub.name} <span className="text-stone-400">(Max: {sub.maxMarks})</span> *
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={subjectInputs[sub.name] ?? ''}
+                        onChange={(e) => setSubjectInputs({ ...subjectInputs, [sub.name]: e.target.value })}
+                        placeholder={`0–${sub.maxMarks}`}
+                        className="w-24 text-xs font-bold bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 font-mono"
+                      />
+                    </div>
+                  ))}
                 </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                      زبانی نمبرات (Max: {selectedExam?.oralMax || 70}) *
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={oralInput}
+                      onChange={(e) => setOralInput(e.target.value)}
+                      placeholder={`0–${selectedExam?.oralMax || 70}`}
+                      className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 font-mono"
+                    />
+                  </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                    تحریری نمبرات (Max: {selectedExam?.writtenMax || 30}) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    max={selectedExam?.writtenMax || 100}
-                    value={writtenMarks}
-                    onChange={(e) => setWrittenMarks(Number(e.target.value))}
-                    className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
-                  />
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                      تحریری نمبرات (Max: {selectedExam?.writtenMax || 30}) *
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={writtenInput}
+                      onChange={(e) => setWrittenInput(e.target.value)}
+                      placeholder={`0–${selectedExam?.writtenMax || 30}`}
+                      className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 font-mono"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {marksErr && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                  {marksErr}
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">

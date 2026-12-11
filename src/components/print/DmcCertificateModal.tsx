@@ -24,23 +24,58 @@ export const DmcCertificateModal: React.FC<DmcCertificateModalProps> = ({
   results,
   exam,
   settings,
-  className = 'Grade 10 - Matric',
-  attendanceRate = 96,
-  classRank = 1,
-  totalStudentsInClass = 32,
-}) => {
+  className = '',
+  attendanceRate = 0,
+  classRank,
+  totalStudentsInClass,
+}: DmcCertificateModalProps) => {
   const { language, t, dir } = useLanguage();
   const isEn = language === 'en';
   const [qrUrl, setQrUrl] = useState<string>('');
 
   const theme = settings.dmcTheme || 'gold_luxury';
 
+  // Expand subject-based rows cleanly when present
+  const expandedRows = React.useMemo(() => {
+    const out: { subject: string; writtenMax: number; oralMax: number; totalMax: number; obtained: number; grade: string; remarks: string }[] = [];
+    results.forEach((res, idx) => {
+      if (Array.isArray(res.subjectMarks) && res.subjectMarks.length > 0) {
+        res.subjectMarks.forEach((sm) => {
+          const pct = sm.maxMarks > 0 ? (sm.obtained / sm.maxMarks) * 100 : 0;
+          const g = pct >= 85 ? 'A+' : pct >= 75 ? 'A' : pct >= 60 ? 'B' : pct >= 50 ? 'C' : 'F';
+          out.push({
+            subject: sm.subject,
+            writtenMax: sm.maxMarks,
+            oralMax: 0,
+            totalMax: sm.maxMarks,
+            obtained: sm.obtained,
+            grade: g,
+            remarks: pct >= 50 ? (isEn ? 'Passed' : 'کامیاب') : (isEn ? 'Needs Work' : 'محنت کی ضرورت'),
+          });
+        });
+      } else {
+        out.push({
+          subject: exam?.name || `Assessment ${idx + 1}`,
+          writtenMax: exam?.writtenMax ?? 30,
+          oralMax: exam?.oralMax ?? 70,
+          totalMax: exam?.totalMax || 100,
+          obtained: res.totalMarks,
+          grade: res.grade,
+          remarks: res.remarks || '—',
+        });
+      }
+    });
+    return out;
+  }, [results, exam, isEn]);
+
+  const effectiveRank = classRank ?? results.find((r) => r.position)?.position;
+
   // Calculate totals
-  const totalMaxMarks = results.length > 0
-    ? results.reduce((sum, r) => sum + (exam?.totalMax || 100), 0)
-    : (exam?.totalMax || 100);
-  const totalObtained = results.reduce((sum, r) => sum + (r.totalMarks || 0), 0);
-  const percentage = totalMaxMarks > 0 ? Math.round((totalObtained / totalMaxMarks) * 100) : 88;
+  const totalMaxMarks = expandedRows.length > 0
+    ? expandedRows.reduce((sum, r) => sum + (r.totalMax || 0), 0)
+    : 0;
+  const totalObtained = expandedRows.reduce((sum, r) => sum + (r.obtained || 0), 0);
+  const percentage = totalMaxMarks > 0 ? Math.round((totalObtained / totalMaxMarks) * 1000) / 10 : 0;
 
   let overallGrade = 'A+';
   let overallRemarks = isEn ? 'Outstanding Academic Performance' : 'شاندار تعلیمی کارکردگی • ممتاز';
@@ -195,16 +230,16 @@ export const DmcCertificateModal: React.FC<DmcCertificateModalProps> = ({
                   />
                   <div>
                     <h1 className="text-xl sm:text-2xl font-black tracking-wide text-stone-900 font-serif">
-                      {isEn ? (settings.schoolNameEn || 'Oxford Grammar Public School') : (settings.schoolNameUr || 'آکسفورڈ گرامر پبلک اسکول')}
+                      {isEn ? (settings.schoolNameEn || settings.madrasaNameEn || 'Educational Institute') : (settings.schoolNameUr || settings.madrasaNameUr || 'تعلیمی ادارہ')}
                     </h1>
                     <p className="text-xs font-bold text-stone-600 tracking-wider uppercase font-sans">
-                      {isEn ? settings.schoolNameUr : settings.schoolNameEn}
+                      {isEn ? (settings.schoolNameUr || settings.madrasaNameUr) : (settings.schoolNameEn || settings.madrasaNameEn)}
                     </p>
                   </div>
                 </div>
 
                 <p className="text-[11px] text-stone-500 font-sans">
-                  {settings.address || 'Model Town, Airport Road, Quetta'} • Tel: {settings.phonePrimary}
+                  {settings.address || '—'} {settings.phonePrimary ? `• Tel: ${settings.phonePrimary}` : ''}
                 </p>
                 {settings.dmcHeaderNote && (
                   <p className="text-[10px] text-stone-500 italic mt-0.5 font-sans">
@@ -261,33 +296,33 @@ export const DmcCertificateModal: React.FC<DmcCertificateModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-200">
-                    {results.length === 0 ? (
+                    {expandedRows.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="py-4 text-center text-stone-400 italic">
                           {isEn ? 'No subject marks recorded yet for this exam.' : 'اس امتحان کے نمبرات ابھی درج نہیں کیے گئے۔'}
                         </td>
                       </tr>
                     ) : (
-                      results.map((res, idx) => (
-                        <tr key={res.id || idx} className="hover:bg-stone-50">
+                      expandedRows.map((row, idx) => (
+                        <tr key={idx} className="hover:bg-stone-50">
                           <td className="py-2 px-3 font-mono border border-stone-200">{idx + 1}</td>
                           <td className="py-2 px-3 font-bold text-stone-900 border border-stone-200">
-                            {exam?.name || `Subject ${idx + 1}`}
+                            {row.subject}
                           </td>
-                          <td className="py-2 px-2 text-center font-mono border border-stone-200">{exam?.writtenMax || 50}</td>
-                          <td className="py-2 px-2 text-center font-mono border border-stone-200">{exam?.oralMax || 50}</td>
-                          <td className="py-2 px-2 text-center font-mono font-bold border border-stone-200">{exam?.totalMax || 100}</td>
+                          <td className="py-2 px-2 text-center font-mono border border-stone-200">{row.writtenMax}</td>
+                          <td className="py-2 px-2 text-center font-mono border border-stone-200">{row.oralMax}</td>
+                          <td className="py-2 px-2 text-center font-mono font-bold border border-stone-200">{row.totalMax}</td>
                           <td className="py-2 px-2 text-center font-mono font-black text-emerald-800 text-sm border border-stone-200">
-                            {res.totalMarks}
+                            {row.obtained}
                           </td>
                           <td className="py-2 px-2 text-center font-bold border border-stone-200">
                             <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-800">
-                              {res.grade}
+                              {row.grade}
                             </span>
                           </td>
                           {settings.dmcShowRemarks !== false && (
                             <td className="py-2 px-3 text-[11px] text-stone-600 border border-stone-200">
-                              {res.remarks || (isEn ? 'Satisfactory' : 'اطمینان بخش')}
+                              {row.remarks}
                             </td>
                           )}
                         </tr>
@@ -329,7 +364,9 @@ export const DmcCertificateModal: React.FC<DmcCertificateModalProps> = ({
                   <div>
                     <span className="text-[10px] text-stone-500 block uppercase font-bold">{isEn ? 'Class Position' : 'کلاس پوزیشن'}</span>
                     <span className="text-base font-black text-amber-700">
-                      {classRank === 1 ? '1st' : classRank === 2 ? '2nd' : classRank === 3 ? '3rd' : `${classRank}th`} / {totalStudentsInClass}
+                      {effectiveRank
+                        ? `${effectiveRank === 1 ? '1st' : effectiveRank === 2 ? '2nd' : effectiveRank === 3 ? '3rd' : `${effectiveRank}th`}${totalStudentsInClass ? ` / ${totalStudentsInClass}` : ''}`
+                        : '—'}
                     </span>
                   </div>
                 )}

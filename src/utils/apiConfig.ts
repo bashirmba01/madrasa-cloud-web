@@ -8,6 +8,20 @@ export function getTenantDomain(): string {
     if (paramShop && paramShop.trim()) {
       try { sessionStorage.setItem('mba_school_shop', paramShop.trim()); } catch {}
     }
+    const metaPairs: [string, string][] = [
+      ['owner', 'mba_school_owner'],
+      ['phone', 'mba_school_phone'],
+      ['city', 'mba_school_city'],
+      ['email', 'mba_school_email'],
+      ['exp', 'mba_school_exp'],
+      ['trial', 'mba_school_trial'],
+    ];
+    metaPairs.forEach(([qpKey, ssKey]) => {
+      const val = params.get(qpKey);
+      if (val && val.trim()) {
+        try { sessionStorage.setItem(ssKey, val.trim()); } catch {}
+      }
+    });
     const paramTenant = params.get('tenant');
     if (paramTenant && paramTenant.trim()) {
       const clean = paramTenant.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0];

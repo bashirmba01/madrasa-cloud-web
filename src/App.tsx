@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { dataService } from './services/dataService';
+import { getLocalTodayIso } from './utils/formatters';
 import { Sidebar } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
 import { MobileNav } from './components/layout/MobileNav';
@@ -370,11 +371,11 @@ const AppContent: React.FC = () => {
     : progress;
 
   // Attendance rate for current context (Institutional for admin, classroom for teacher)
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalTodayIso();
   const contextAttendance = isTeacher ? scopedAttendance : attendance;
   const todayContextAtt = contextAttendance.filter((a) => a.date === todayStr);
   const presentCount = todayContextAtt.filter((a) => a.status === 'Present').length;
-  const attendanceRate = todayContextAtt.length > 0 ? Math.round((presentCount / todayContextAtt.length) * 100) : 95;
+  const attendanceRate = todayContextAtt.length > 0 ? Math.round((presentCount / todayContextAtt.length) * 100) : 0;
 
   const getPageTitle = () => {
     switch (activeTab) {

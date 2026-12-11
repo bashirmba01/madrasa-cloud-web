@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { Teacher, ClassItem, Student, SyllabusTopic } from '../../types';
 import { dataService } from '../../services/dataService';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, getLocalTodayIso, isValidPhone } from '../../utils/formatters';
 import { formatSecretForDisplay, getOtpAuthUrl, generateQrDataUrl } from '../../utils/totp';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -62,6 +62,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   const [qrTeacherModal, setQrTeacherModal] = useState<Teacher | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedSecret, setCopiedSecret] = useState(false);
+  const [showModalPassword, setShowModalPassword] = useState(false);
+  const [showDetailPassword, setShowDetailPassword] = useState(false);
+  const [teacherFormError, setTeacherFormError] = useState('');
 
   const [formData, setFormData] = useState({
     employeeNo: `TCH-${String(teachers.length + 1).padStart(3, '0')}`,
@@ -71,7 +74,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     designation: 'Senior Science Teacher',
     subjectSpecialty: 'General Science & Math',
     qualification: 'M.Sc. Physics & B.Ed',
-    joiningDate: new Date().toISOString().split('T')[0],
+    joiningDate: getLocalTodayIso(),
     monthlySalary: 45000,
     phone: '',
     bankAccount: '',
@@ -95,7 +98,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       designation: 'Senior Science Teacher',
       subjectSpecialty: 'General Science & Math',
       qualification: 'M.Sc. & B.Ed',
-      joiningDate: new Date().toISOString().split('T')[0],
+      joiningDate: getLocalTodayIso(),
       monthlySalary: 45000,
       phone: '',
       bankAccount: '',
@@ -138,6 +141,11 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setTeacherFormError('');
+    if (formData.phone && !isValidPhone(formData.phone)) {
+      setTeacherFormError(isEn ? 'Please enter a valid 10-15 digit contact number.' : 'براہ کرم درست فون نمبر (10 تا 15 ہندسے) درج کریں۔');
+      return;
+    }
     if (editingTeacher) {
       onUpdateTeacher(editingTeacher.id, {
         fullName: formData.fullName || formData.fullNameUrdu,
@@ -296,7 +304,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                       {isEn ? 'Portal Login:' : 'لاگ ان پورٹل:'}
                     </span>
                     <span className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-0.5 rounded">
-                      {teacher.username || 'teacher'} / {teacher.password || '••••••'}
+                      {teacher.username || 'teacher'} / ••••••
                     </span>
                   </div>
 
@@ -641,9 +649,18 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                     </div>
                     <div>
                       <span className="text-stone-400 block text-[11px]">{isEn ? 'Password:' : 'پاس ورڈ (Password):'}</span>
-                      <span className="font-mono font-bold text-sm text-stone-800 dark:text-stone-200">
-                        {selectedTeacherForDetail.password || '••••••'}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-sm text-stone-800 dark:text-stone-200">
+                          {showDetailPassword ? (selectedTeacherForDetail.password || '—') : '••••••••'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowDetailPassword(v => !v)}
+                          className="text-[10px] px-2 py-0.5 rounded bg-stone-200 dark:bg-stone-700 text-stone-700 dark:text-stone-200 font-bold cursor-pointer"
+                        >
+                          {showDetailPassword ? (isEn ? 'Hide' : 'چھپائیں') : (isEn ? 'Show' : 'دیکھیں')}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -806,17 +823,29 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                     <label className="block text-[10px] font-semibold text-stone-600 dark:text-stone-400 mb-1">
                       {isEn ? 'Password *' : 'پاس ورڈ (Password) *'}
                     </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.password}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      placeholder="e.g. teacher@123"
-                      className="w-full font-mono bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-indigo-500"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showModalPassword ? 'text' : 'password'}
+                        required
+                        value={formData.password}
+                        onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                        placeholder="••••••"
+                        className="w-full font-mono bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 pe-14 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowModalPassword(v => !v)}
+                        className="absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded cursor-pointer"
+                      >
+                        {showModalPassword ? (isEn ? 'Hide' : 'چھپائیں') : (isEn ? 'Show' : 'دیکھیں')}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
+              {teacherFormError && (
+                <p className="text-xs font-bold text-rose-600 dark:text-rose-400">{teacherFormError}</p>
+              )}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-stone-100 dark:border-stone-800">
                 <button

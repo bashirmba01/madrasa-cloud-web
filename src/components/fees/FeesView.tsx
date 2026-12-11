@@ -4,18 +4,16 @@ import {
   Plus,
   Printer,
   MessageCircle,
-  Calendar,
   Search,
   Check,
   X,
-  CreditCard,
-  Clock,
   Send,
-  AlertCircle,
+  Handshake,
+  Clock,
 } from 'lucide-react';
 import { Student, StudentFee } from '../../types';
 import { dataService } from '../../services/dataService';
-import { formatCurrency, generateReceiptNo, createWhatsAppLink } from '../../utils/formatters';
+import { formatCurrency, generateReceiptNo, createWhatsAppLink, getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 
 interface FeesViewProps {
@@ -36,12 +34,35 @@ export const FeesView: React.FC<FeesViewProps> = ({
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
   const [search, setSearch] = useState<string>('');
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-  const [activeFeeTab, setActiveFeeTab] = useState<'paid' | 'pending'>('paid');
+  const [activeFeeTab, setActiveFeeTab] = useState<'paid' | 'pending' | 'handover'>('paid');
+  const [challanModalStudent, setChallanModalStudent] = useState<{
+    student: Student;
+    grossFee: number;
+    concessionPct: number;
+    concessionReason: string;
+    netDue: number;
+    paidAmount: number;
+    remainingBalance: number;
+    challanNo: string;
+  } | null>(null);
+  const [feeToast, setFeeToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const [handoverTick, setHandoverTick] = useState(0);
 
   const settings = dataService.getSettings();
+  const challanCfg = dataService.getChallanConfig();
+  const classes = dataService.getClasses();
+  const pendingHandovers = React.useMemo(
+    () => dataService.getPendingTeacherFees(),
+    [fees, handoverTick]
+  );
   const schoolDisplayName = language === 'en'
-    ? (settings.schoolNameEn || settings.madrasaNameEn || 'Oxford Grammar Public School')
-    : (settings.schoolNameUr || settings.madrasaNameUr || 'آکسفورڈ گرامر پبلک اسکول');
+    ? (settings.schoolNameEn || settings.madrasaNameEn || 'Educational Institute')
+    : (settings.schoolNameUr || settings.madrasaNameUr || 'تعلیمی ادارہ');
+
+  const showToast = (ok: boolean, text: string) => {
+    setFeeToast({ ok, text });
+    setTimeout(() => setFeeToast(null), 4000);
+  };
 
   // Fee collection form state
   const [formStudentId, setFormStudentId] = useState<number>(students[0]?.id || 1);
@@ -50,13 +71,16 @@ export const FeesView: React.FC<FeesViewProps> = ({
   const [formNotes, setFormNotes] = useState<string>('ماہانہ فیس وصول شدہ');
 
   const selectedStudent = students.find((s) => s.id === formStudentId);
+  const selectedFeeInfo = selectedStudent
+    ? dataService.getStudentEffectiveFeeDetails(selectedStudent, selectedMonth, selectedYear, students, fees)
+    : null;
 
   const handleOpenCollect = (studentId?: number) => {
     const targetStudent = students.find((s) => s.id === (studentId || formStudentId)) || students[0];
     if (targetStudent) {
       setFormStudentId(targetStudent.id);
-      const discount = (targetStudent.monthlyFee * targetStudent.feeConcessionPct) / 100;
-      setFormAmount(targetStudent.monthlyFee - discount);
+      const info = dataService.getStudentEffectiveFeeDetails(targetStudent, selectedMonth, selectedYear, students, fees);
+      setFormAmount(info.remainingBalance > 0 ? info.remainingBalance : info.netDue);
     }
     setIsModalOpen(true);
   };
@@ -65,16 +89,27 @@ export const FeesView: React.FC<FeesViewProps> = ({
     setFormStudentId(id);
     const target = students.find((s) => s.id === id);
     if (target) {
-      const discount = (target.monthlyFee * target.feeConcessionPct) / 100;
-      setFormAmount(target.monthlyFee - discount);
+      const info = dataService.getStudentEffectiveFeeDetails(target, selectedMonth, selectedYear, students, fees);
+      setFormAmount(info.remainingBalance > 0 ? info.remainingBalance : info.netDue);
     }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStudent) return;
+    if (!formAmount || formAmount <= 0 || Number.isNaN(formAmount)) {
+      showToast(false, language === 'en' ? 'Please enter a valid positive payment amount.' : 'براہ کرم درست فیس رقم درج کریں۔');
+      return;
+    }
+
+    const info = dataService.getStudentEffectiveFeeDetails(selectedStudent, selectedMonth, selectedYear, students, fees);
+    if (info.remainingBalance > 0 && formAmount > info.remainingBalance) {
+      showToast(false, language === 'en' ? `Amount cannot exceed remaining balance (${formatCurrency(info.remainingBalance)}).` : `رقم بقایا بیلنس (${formatCurrency(info.remainingBalance)}) سے زیادہ نہیں ہو سکتی۔`);
+      return;
+    }
 
     const receiptNo = generateReceiptNo('FEE');
+    const newRemaining = Math.max(0, info.remainingBalance - formAmount);
     onAddFee({
       studentId: selectedStudent.id,
       studentName: selectedStudent.fullNameUrdu || selectedStudent.fullName,
@@ -82,16 +117,25 @@ export const FeesView: React.FC<FeesViewProps> = ({
       periodYear: selectedYear,
       periodMonth: selectedMonth,
       monthlyFee: selectedStudent.monthlyFee,
-      concessionPct: selectedStudent.feeConcessionPct,
-      concessionReason: selectedStudent.feeConcessionReason,
+      concessionPct: info.concessionPct,
+      concessionReason: info.concessionReason,
+      netDue: info.netDue,
+      previouslyPaid: info.paidAmount,
+      remainingBalance: newRemaining,
       amountPaid: formAmount,
-      paymentDate: new Date().toISOString().split('T')[0],
+      paymentDate: getLocalTodayIso(),
       paymentMethod: formMethod,
       receiptNo,
       notes: formNotes,
     });
 
     setIsModalOpen(false);
+    showToast(
+      true,
+      language === 'en'
+        ? `Fee saved (${receiptNo}). Remaining balance: ${formatCurrency(newRemaining)}`
+        : `فیس محفوظ ہو گئی (${receiptNo})۔ بقایا رقم: ${formatCurrency(newRemaining)}`
+    );
   };
 
   // Filter fees
@@ -106,29 +150,41 @@ export const FeesView: React.FC<FeesViewProps> = ({
 
   const totalCollected = filteredFees.reduce((sum, f) => sum + f.amountPaid, 0);
 
-  // Unpaid / Pending Students Calculation
-  const paidStudentIds = new Set(
-    fees
-      .filter((f) => f.periodMonth === selectedMonth && f.periodYear === selectedYear)
-      .map((f) => f.studentId)
-  );
+  // Unpaid & Partially-Paid Students Calculation using unified concession + partial-balance engine
+  const pendingRows = students
+    .filter((s) => s.status !== 'Graduated' && s.status !== 'LeftMadrasa')
+    .map((s) => ({
+      student: s,
+      ...dataService.getStudentEffectiveFeeDetails(s, selectedMonth, selectedYear, students, fees),
+    }))
+    .filter((row) => row.netDue > 0 && row.remainingBalance > 0)
+    .filter((row) => {
+      if (!search) return true;
+      const q = search.toLowerCase();
+      return (
+        row.student.fullName.toLowerCase().includes(q) ||
+        (row.student.fullNameUrdu && row.student.fullNameUrdu.includes(q)) ||
+        row.student.admissionNo.toLowerCase().includes(q)
+      );
+    });
 
-  const pendingStudents = students.filter((s) => {
-    if (s.status === 'Graduated') return false;
-    if (paidStudentIds.has(s.id)) return false;
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return (
-      s.fullName.toLowerCase().includes(q) ||
-      (s.fullNameUrdu && s.fullNameUrdu.includes(q)) ||
-      s.admissionNo.toLowerCase().includes(q)
-    );
-  });
+  const pendingStudents = pendingRows.map((r) => r.student);
+  const totalPendingAmount = pendingRows.reduce((sum, r) => sum + r.remainingBalance, 0);
 
-  const totalPendingAmount = pendingStudents.reduce((sum, s) => {
-    const disc = (s.monthlyFee * (s.feeConcessionPct || 0)) / 100;
-    return sum + (s.monthlyFee - disc);
-  }, 0);
+  const openBankChallan = (row: {
+    student: Student;
+    grossFee: number;
+    concessionPct: number;
+    concessionReason: string;
+    netDue: number;
+    paidAmount: number;
+    remainingBalance: number;
+  }) => {
+    setChallanModalStudent({
+      ...row,
+      challanNo: `CHL-${selectedYear}${String(selectedMonth).padStart(2, '0')}-${row.student.admissionNo.replace(/[^A-Z0-9]/gi, '')}`,
+    });
+  };
 
   return (
     <div className="space-y-6 pb-20 lg:pb-8">
@@ -152,6 +208,13 @@ export const FeesView: React.FC<FeesViewProps> = ({
           {t('CollectFeeBtn')}
         </button>
       </div>
+
+      {feeToast && (
+        <div className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between ${feeToast.ok ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 text-rose-800 dark:text-rose-300'}`}>
+          <span>{feeToast.text}</span>
+          <button onClick={() => setFeeToast(null)} className="cursor-pointer"><X className="h-4 w-4" /></button>
+        </div>
+      )}
 
       {/* Filter and Period Selector */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs">
@@ -251,10 +314,10 @@ export const FeesView: React.FC<FeesViewProps> = ({
       </div>
 
       {/* Mode Tabs */}
-      <div className="flex border-b border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 rounded-2xl p-2 gap-2 shadow-xs">
+      <div className="flex flex-wrap border-b border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 rounded-2xl p-2 gap-2 shadow-xs">
         <button
           onClick={() => setActiveFeeTab('paid')}
-          className={`flex-1 py-2.5 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
+          className={`flex-1 min-w-[160px] py-2.5 px-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
             activeFeeTab === 'paid'
               ? 'bg-emerald-600 text-white shadow-xs'
               : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800'
@@ -265,19 +328,98 @@ export const FeesView: React.FC<FeesViewProps> = ({
         </button>
         <button
           onClick={() => setActiveFeeTab('pending')}
-          className={`flex-1 py-2.5 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
+          className={`flex-1 min-w-[180px] py-2.5 px-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
             activeFeeTab === 'pending'
               ? 'bg-amber-500 text-stone-950 shadow-xs'
               : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800'
           }`}
         >
           <Send className="h-4 w-4" />
-          {language === 'en' ? 'Unpaid Challans & WhatsApp Dispatch' : 'واجب الادا فیس چالان و واٹس ایپ'} ({pendingStudents.length})
+          {language === 'en' ? 'Pending Balances & 3-Part Challans' : 'بقایا جات و 3-پارٹ چالان'} ({pendingRows.length})
+        </button>
+        <button
+          onClick={() => setActiveFeeTab('handover')}
+          className={`flex-1 min-w-[170px] py-2.5 px-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            activeFeeTab === 'handover'
+              ? 'bg-teal-600 text-white shadow-xs'
+              : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800'
+          }`}
+        >
+          <Handshake className="h-4 w-4" />
+          {language === 'en' ? 'Teacher Handover Queue' : 'اساتذہ فیس تصدیق'} ({pendingHandovers.length})
         </button>
       </div>
 
       {/* Fees Records Table */}
-      {activeFeeTab === 'paid' ? (
+      {activeFeeTab === 'handover' ? (
+        <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 p-5 shadow-xs space-y-4">
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                {language === 'en' ? 'Teacher Cash Collection Handover Verification' : 'اساتذہ کی وصول کردہ فیس تصدیقی قطار'}
+              </h3>
+              <p className="text-xs text-stone-500">
+                {language === 'en' ? 'Verify and deposit fees collected in-class by teachers into Admin Treasury.' : 'اساتذہ کی کلاس میں جمع کردہ فیسیں تصدیق کر کے ایڈمن کھاتے میں جمع کریں۔'}
+              </p>
+            </div>
+            {pendingHandovers.length > 0 && (
+              <button
+                onClick={() => {
+                  const res = dataService.depositTeacherFees(pendingHandovers.map((f) => f.id));
+                  setHandoverTick((t) => t + 1);
+                  showToast(true, language === 'en' ? `Verified ${res.count} handovers (${formatCurrency(res.totalAmount)}).` : `${res.count} رسیدیں (${formatCurrency(res.totalAmount)}) تصدیق ہو گئیں۔`);
+                }}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+              >
+                {language === 'en' ? `Verify & Deposit All (${pendingHandovers.length})` : `سب کی تصدیق کریں (${pendingHandovers.length})`}
+              </button>
+            )}
+          </div>
+          {pendingHandovers.length === 0 ? (
+            <p className="text-xs text-stone-400 text-center py-8">
+              {language === 'en' ? 'No pending teacher fee handovers right now.' : 'فی الحال کسی استاد کی فیس تصدیق کے لیے زیرِ التواء نہیں۔'}
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-start border-collapse">
+                <thead>
+                  <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/40 text-stone-600 dark:text-stone-400 font-bold">
+                    <th className="py-2.5 px-3 text-start">{t('ReceiptNo')}</th>
+                    <th className="py-2.5 px-3 text-start">{t('StudentName')}</th>
+                    <th className="py-2.5 px-3 text-start">{language === 'en' ? 'Collected By' : 'استاد'}</th>
+                    <th className="py-2.5 px-3 text-start">{t('PaidAmount')}</th>
+                    <th className="py-2.5 px-3 text-start">{t('Date')}</th>
+                    <th className="py-2.5 px-3 text-end">{t('Actions')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                  {pendingHandovers.map((f) => (
+                    <tr key={f.id}>
+                      <td className="py-2.5 px-3 font-mono font-bold text-teal-600">{f.receiptNo}</td>
+                      <td className="py-2.5 px-3 font-bold">{f.studentName} ({f.admissionNo})</td>
+                      <td className="py-2.5 px-3">{f.collectedByTeacherName || 'Teacher'}</td>
+                      <td className="py-2.5 px-3 font-bold text-emerald-700">{formatCurrency(f.amountPaid)}</td>
+                      <td className="py-2.5 px-3">{f.paymentDate}</td>
+                      <td className="py-2.5 px-3 text-end">
+                        <button
+                          onClick={() => {
+                            dataService.depositTeacherFees(f.id);
+                            setHandoverTick((t) => t + 1);
+                            showToast(true, language === 'en' ? `Verified handover ${f.receiptNo}` : `رسید ${f.receiptNo} تصدیق ہو گئی`);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                        >
+                          {language === 'en' ? 'Verify' : 'تصدیق کریں'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : activeFeeTab === 'paid' ? (
         <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs border-collapse">
@@ -392,7 +534,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-                {pendingStudents.length === 0 ? (
+                {pendingRows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-8 text-center text-stone-400">
                       {language === 'en'
@@ -401,14 +543,13 @@ export const FeesView: React.FC<FeesViewProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  pendingStudents.map((student) => {
-                    const discount = (student.monthlyFee * (student.feeConcessionPct || 0)) / 100;
-                    const dueAmount = student.monthlyFee - discount;
-                    const sName = student.fullNameUrdu || student.fullName;
-                    const waChallanText = `محترم سرپرست! طالب علم ${sName} (داخلہ نمبر: ${student.admissionNo}) کی ماہ ${selectedMonth}/${selectedYear} کی اسکول فیس چالان مبلغ ${formatCurrency(
-                      dueAmount
+                  pendingRows.map((row) => {
+                    const { student, grossFee, concessionPct, concessionReason, netDue, paidAmount, remainingBalance } = row;
+                    const sName = language === 'en' ? student.fullName : (student.fullNameUrdu || student.fullName);
+                    const waChallanText = `محترم سرپرست! طالب علم ${sName} (داخلہ نمبر: ${student.admissionNo}) کی ماہ ${selectedMonth}/${selectedYear} کی اسکول فیس بقایا مبلغ ${formatCurrency(
+                      remainingBalance
                     )} واجب الادا ہے۔ برائے مہربانی اسکول دفتر میں جمع کروا کر رسید حاصل فرمائیں۔ شکریہ، ${schoolDisplayName}۔`;
-                    const phone = student.whatsapp || student.guardianPhone || student.phone;
+                    const phone = student.whatsapp || student.guardianPhone || student.phone || '';
                     const waLink = phone
                       ? createWhatsAppLink(phone, waChallanText)
                       : '';
@@ -424,32 +565,47 @@ export const FeesView: React.FC<FeesViewProps> = ({
                         <td className="py-3 px-3 font-bold text-stone-900 dark:text-stone-100">
                           {sName}
                           <span className="block text-[11px] font-normal text-stone-500">
-                            {student.fatherNameUrdu || student.fatherName}
+                            {language === 'en' ? student.fatherName : (student.fatherNameUrdu || student.fatherName)}
                           </span>
                         </td>
                         <td className="py-3 px-3 text-stone-600 dark:text-stone-300 font-medium">
-                          {formatCurrency(student.monthlyFee)}
+                          {formatCurrency(grossFee)}
+                          {paidAmount > 0 && (
+                            <span className="block text-[10px] text-emerald-600 font-bold">
+                              {language === 'en' ? `Paid: ${formatCurrency(paidAmount)}` : `وصول: ${formatCurrency(paidAmount)}`}
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-3">
-                          {student.feeConcessionPct && student.feeConcessionPct > 0 ? (
+                          {concessionPct > 0 ? (
                             <span className="text-emerald-600 font-bold">
-                              {student.feeConcessionPct}%
+                              {concessionPct}% {concessionReason ? `(${concessionReason})` : ''}
                             </span>
                           ) : (
                             <span className="text-stone-400">—</span>
                           )}
                         </td>
                         <td className="py-3 px-3 font-black text-rose-600 dark:text-rose-400 text-sm">
-                          {formatCurrency(dueAmount)}
+                          {formatCurrency(remainingBalance)}
                         </td>
                         <td className="py-3 px-3">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
-                            {language === 'en' ? 'Pending Due' : 'واجب الادا'}
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${paidAmount > 0 ? 'bg-orange-100 dark:bg-orange-950 text-orange-800 dark:text-orange-300' : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'}`}>
+                            {paidAmount > 0 ? (language === 'en' ? 'Partial Balance' : 'جزوی بقایا') : (language === 'en' ? 'Pending Due' : 'واجب الادا')}
                           </span>
                         </td>
                         <td className="py-3 px-4 text-end">
-                          <div className="flex items-center justify-end gap-2">
-                            {phone ? (
+                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => openBankChallan(row)}
+                              title="3-Part Bank Challan"
+                              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900 text-sky-700 dark:text-sky-300 font-semibold text-xs transition-colors cursor-pointer"
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                              {language === 'en' ? '3-Part Challan' : '3-پارٹ چالان'}
+                            </button>
+
+                            {waLink ? (
                               <a
                                 href={waLink}
                                 target="_blank"
@@ -458,7 +614,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 dark:bg-green-950/60 dark:hover:bg-green-900 text-green-700 dark:text-green-300 font-semibold text-xs transition-colors cursor-pointer"
                               >
                                 <MessageCircle className="h-3.5 w-3.5" />
-                                {language === 'en' ? 'WhatsApp Challan' : 'واٹس ایپ چالان'}
+                                {language === 'en' ? 'WhatsApp' : 'واٹس ایپ'}
                               </a>
                             ) : (
                               <span className="text-stone-400 text-[10px]">
@@ -520,10 +676,19 @@ export const FeesView: React.FC<FeesViewProps> = ({
                 </select>
               </div>
 
-              {selectedStudent && selectedStudent.feeConcessionPct > 0 && (
-                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300">
-                  <span className="font-bold">{t('ConcessionScholarship')}: </span>
-                  {selectedStudent.feeConcessionPct}% ({selectedStudent.feeConcessionReason || 'رعایت'})
+              {selectedStudent && selectedFeeInfo && (selectedFeeInfo.concessionPct > 0 || selectedFeeInfo.paidAmount > 0) && (
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 space-y-1">
+                  {selectedFeeInfo.concessionPct > 0 && (
+                    <div>
+                      <span className="font-bold">{t('ConcessionScholarship')}: </span>
+                      {selectedFeeInfo.concessionPct}% ({selectedFeeInfo.concessionReason || 'Concession'})
+                    </div>
+                  )}
+                  <div className="flex justify-between font-bold">
+                    <span>{language === 'en' ? 'Net Payable' : 'قابل ادا رقم'}: {formatCurrency(selectedFeeInfo.netDue)}</span>
+                    <span>{language === 'en' ? 'Paid Earlier' : 'سابقہ ادا'}: {formatCurrency(selectedFeeInfo.paidAmount)}</span>
+                    <span className="text-rose-700 dark:text-rose-300">{language === 'en' ? 'Remaining' : 'بقایا'}: {formatCurrency(selectedFeeInfo.remainingBalance)}</span>
+                  </div>
                 </div>
               )}
 
@@ -587,6 +752,90 @@ export const FeesView: React.FC<FeesViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 3-Part Bank Fee Challan Print Modal */}
+      {challanModalStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs overflow-y-auto print:bg-white print:p-0">
+          <div className="bg-white text-stone-900 rounded-2xl shadow-2xl w-full max-w-5xl p-6 space-y-4 print:shadow-none print:max-w-none">
+            <div className="flex items-center justify-between border-b pb-3 no-print">
+              <h3 className="text-base font-black">
+                {language === 'en' ? '3-Part Bank Fee Challan' : 'بینک فیس چالان (تین نقول)'} — {challanModalStudent.challanNo}
+              </h3>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="h-4 w-4" />
+                  {language === 'en' ? 'Print 3-Part Challan' : 'چالان پرنٹ کریں'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChallanModalStudent(null)}
+                  className="px-3 py-2 rounded-xl bg-stone-200 text-stone-800 text-xs font-bold cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 print:grid-cols-3">
+              {[
+                { key: 'bank', title: 'Bank Copy' },
+                { key: 'school', title: 'School / Office Copy' },
+                { key: 'student', title: 'Student / Parent Copy' },
+              ].map((copy) => {
+                const clsName = classes.find((c) => c.id === challanModalStudent.student.classId)?.name || challanModalStudent.student.className || '—';
+                return (
+                  <div key={copy.key} className="border-2 border-dashed border-stone-400 rounded-xl p-3.5 text-[11px] space-y-2.5 bg-white">
+                    <div className="text-center border-b border-stone-300 pb-2">
+                      <div className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 bg-stone-900 text-white rounded inline-block mb-1">
+                        {copy.title}
+                      </div>
+                      <h4 className="font-black text-sm">{schoolDisplayName}</h4>
+                      <p className="text-[10px] text-stone-600">{challanCfg.bankName} {challanCfg.accountNumber ? `• A/C: ${challanCfg.accountNumber}` : ''}</p>
+                      <p className="text-[10px] font-mono text-stone-700">Challan #: {challanModalStudent.challanNo}</p>
+                    </div>
+                    <div className="space-y-1 text-[11px]">
+                      <div className="flex justify-between"><span>Student:</span><strong>{challanModalStudent.student.fullName}</strong></div>
+                      <div className="flex justify-between"><span>Father:</span><strong>{challanModalStudent.student.fatherName}</strong></div>
+                      <div className="flex justify-between"><span>Adm No / Class:</span><strong>{challanModalStudent.student.admissionNo} ({clsName})</strong></div>
+                      <div className="flex justify-between"><span>Period:</span><strong>{selectedMonth}/{selectedYear}</strong></div>
+                      <div className="flex justify-between"><span>Due Date:</span><strong>{selectedYear}-{String(selectedMonth).padStart(2, '0')}-{String(challanCfg.dueDayOfMonth || 10).padStart(2, '0')}</strong></div>
+                    </div>
+                    <table className="w-full border-t border-b border-stone-300 text-[11px]">
+                      <tbody>
+                        <tr><td className="py-1">Tuition Fee</td><td className="py-1 text-end font-mono">{formatCurrency(challanModalStudent.grossFee)}</td></tr>
+                        {challanModalStudent.concessionPct > 0 && (
+                          <tr className="text-emerald-700">
+                            <td className="py-1">Concession ({challanModalStudent.concessionPct}%)</td>
+                            <td className="py-1 text-end font-mono">-{formatCurrency(challanModalStudent.grossFee - challanModalStudent.netDue)}</td>
+                          </tr>
+                        )}
+                        {challanModalStudent.paidAmount > 0 && (
+                          <tr className="text-sky-700">
+                            <td className="py-1">Already Paid</td>
+                            <td className="py-1 text-end font-mono">-{formatCurrency(challanModalStudent.paidAmount)}</td>
+                          </tr>
+                        )}
+                        <tr className="font-black border-t border-stone-300 bg-stone-50">
+                          <td className="py-1.5">Payable Balance</td>
+                          <td className="py-1.5 text-end font-mono text-sm">{formatCurrency(challanModalStudent.remainingBalance)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <div className="pt-4 flex justify-between text-[9px] text-stone-500">
+                      <span>Depositor Sign</span>
+                      <span>Bank Officer Stamp</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

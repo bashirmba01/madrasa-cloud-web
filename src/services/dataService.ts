@@ -29,8 +29,10 @@ import {
   TransportRoute,
   TransportEnrollment,
   AcademicPromotionHistory,
+  AuditLogEntry,
 } from '../types';
-import { apiUrl, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
+import { CLOUD_BACKEND_URL, apiUrl, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
+import { getLocalTodayIso } from '../utils/formatters';
 import {
   INITIAL_SETTINGS,
   INITIAL_USERS,
@@ -64,7 +66,7 @@ const IDB_KEYS = new Set([
   'timetable', 'timetable_periods', 'store_products', 'campus_notices', 'school_notices',
   'challan_config', 'syllabus_topics', 'homework_diary', 'datesheet_items',
   'certificates', 'sms_alerts', 'store_sales', 'family_groups',
-  'transport_routes', 'transport_enrollments', 'academic_promotions', 'promotion_history',
+  'transport_routes', 'transport_enrollments', 'academic_promotions', 'promotion_history', 'audit_logs',
 ]);
 
 const tenantDomain = getTenantDomain();
@@ -110,11 +112,21 @@ function buildTenantDefaults(): Record<string, any> {
     };
   }
 
-  // Fresh client domain (e.g. instisedu.mbasofthub.com): clean institute profile + 0 mock students/fees/ledger clutter
+  // Fresh client domain (e.g. instisedu or trial slug): clean institute profile + 0 mock students/fees/ledger clutter
   const slugLabel = tenantDomain.split('.')[0].toUpperCase();
   const isInstisedu = tenantDomain.startsWith('instisedu');
   let customShop = '';
-  try { customShop = sessionStorage.getItem('mba_school_shop') || ''; } catch {}
+  let trialOwner = '';
+  let trialPhone = '';
+  let trialCity = '';
+  let trialEmail = '';
+  try {
+    customShop = sessionStorage.getItem('mba_school_shop') || '';
+    trialOwner = sessionStorage.getItem('mba_school_owner') || '';
+    trialPhone = sessionStorage.getItem('mba_school_phone') || '';
+    trialCity = sessionStorage.getItem('mba_school_city') || '';
+    trialEmail = sessionStorage.getItem('mba_school_email') || '';
+  } catch {}
   const instNameEn = customShop || (isInstisedu ? 'Institute Of Islamic Education' : `${slugLabel} Educational Institute`);
   const instNameUr = customShop || (isInstisedu ? 'إدارة العلوم الإسلامية' : `${slugLabel} تعلیمی ادارہ`);
 
@@ -124,31 +136,41 @@ function buildTenantDefaults(): Record<string, any> {
     schoolNameUr: instNameUr,
     madrasaNameEn: instNameEn,
     madrasaNameUr: instNameUr,
-    principalNameEn: 'Principal / Administrator',
-    principalNameUr: 'پرنسپل / مہتمم',
-    founderEn: instNameEn,
-    founderUr: instNameUr,
-    address: 'Main Campus',
-    addressUr: 'مرکزی کیمپس',
-    email: `info@${tenantDomain}`,
+    principalNameEn: trialOwner || 'Principal / Administrator',
+    principalNameUr: trialOwner || 'پرنسپل / مہتمم',
+    founderEn: trialOwner || instNameEn,
+    founderUr: trialOwner || instNameUr,
+    address: trialCity || 'Main Campus',
+    addressUr: trialCity || 'مرکزی کیمپس',
+    phonePrimary: trialPhone || '',
+    phoneSecondary: '',
+    registrationNo: '',
+    email: trialEmail || '',
+    logoUrl: '',
     instituteMode: isInstisedu ? 'hybrid' : 'school',
     enableMadrasaFeatures: isInstisedu,
     enableHifzDiary: isInstisedu,
     twoFactorAdminRequired: false,
+    twoFactorAdminSecret: '',
+    twoFactorAdminBackupCode: '',
     dmcHeaderNote: instNameEn,
     dmcFooterNote: `Knowledge is Light • ${instNameEn}`,
-    studentCardReturnAddress: instNameEn,
+    studentCardEmergencyText: trialPhone ? `Emergency Contact: ${trialPhone}` : '',
+    studentCardReturnAddress: trialCity ? `${instNameEn}, ${trialCity}` : instNameEn,
+    setupCompleted: false,
   };
 
   const clientAdminUser = {
     ...INITIAL_USERS[0],
+    fullName: trialOwner || 'School Administrator',
+    phone: trialPhone || '',
     twoFactorEnabled: false,
   };
 
   return {
     settings: clientSettings,
     users: [clientAdminUser],
-    classes: INITIAL_CLASSES,
+    classes: [],
     teachers: [],
     students: [],
     progress: [],
@@ -175,6 +197,7 @@ function buildTenantDefaults(): Record<string, any> {
     transport_enrollments: [],
     academic_promotions: [],
     promotion_history: [],
+    audit_logs: [],
   };
 }
 
@@ -812,13 +835,46 @@ class DataService {
   }
 
   deleteStudent(id: number): void {
-    const list = this.getStudents().filter((s) => s.id !== id);
-    this.setStorage('students', list);
+    const allStudents = this.getStudents();
+    const target = allStudents.find((s) => s.id === id);
+    this.setStorage('students', allStudents.filter((s) => s.id !== id));
+
+    const users = this.getUsers().filter((u) => !(u.role === 'student' && u.studentId === id));
+    this.setStorage('users', users);
+    this.setStorage('fees', this.getFees().filter((f) => f.studentId !== id));
+    this.setStorage('attendance', this.getAttendance().filter((a) => a.studentId !== id));
+    this.setStorage('results', this.getResults().filter((r) => r.studentId !== id));
+    this.setStorage('progress', this.getProgress().filter((p) => p.studentId !== id));
+    this.setStorage('certificates', this.getCertificates().filter((c) => c.studentId !== id));
+    this.setStorage('transport_enrollments', this.getTransportEnrollments().filter((t) => t.studentId !== id));
+
+    this.addAuditLog(
+      'Delete Student',
+      target ? `Deleted ${target.fullName} (${target.admissionNo})` : `Deleted student #${id}`
+    );
+  }
+
+  getAuditLogs(): AuditLogEntry[] {
+    return this.getStorage<AuditLogEntry[]>('audit_logs', []);
+  }
+
+  addAuditLog(action: string, details: string, actor = 'Admin'): AuditLogEntry {
+    const logs = this.getAuditLogs();
+    const entry: AuditLogEntry = {
+      id: `AUD-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      timestamp: new Date().toISOString(),
+      action,
+      details,
+      actor,
+    };
+    this.setStorage('audit_logs', [entry, ...logs].slice(0, 300));
+    return entry;
   }
 
   // Teachers
   getTeachers(): Teacher[] {
     const list = this.getStorage<Teacher[]>('teachers', INITIAL_TEACHERS);
+    if (!isPrimaryTenant) return list;
     let updated = false;
     for (const initT of INITIAL_TEACHERS) {
       const existing = list.find((t) => t.id === initT.id);
@@ -964,6 +1020,7 @@ class DataService {
   // Classes
   getClasses(): ClassItem[] {
     const list = this.getStorage<ClassItem[]>('classes', INITIAL_CLASSES);
+    if (!isPrimaryTenant) return list;
     let updated = false;
     for (const initC of INITIAL_CLASSES) {
       const existing = list.find((c) => c.id === initC.id);
@@ -1098,22 +1155,109 @@ class DataService {
     return list;
   }
 
+  /** Shared concession + partial payment calculator (used identically across Fees, Family, Teacher & Dashboard) */
+  getStudentEffectiveFeeDetails(
+    student: Student,
+    month?: number,
+    year?: number,
+    studentsList?: Student[],
+    feesList?: StudentFee[]
+  ): {
+    grossFee: number;
+    concessionPct: number;
+    concessionReason: string;
+    isSiblingDiscount: boolean;
+    netDue: number;
+    paidAmount: number;
+    remainingBalance: number;
+  } {
+    const allStudents = studentsList || this.getStudents();
+    const allFees = feesList || this.getFees();
+    const targetMonth = month || new Date().getMonth() + 1;
+    const targetYear = year || new Date().getFullYear();
+
+    const famKey = (student.guardianPhone || student.phone || student.whatsapp || student.fatherName || '').trim().toLowerCase();
+    const siblings = famKey
+      ? allStudents.filter(
+          (s) =>
+            s.status !== 'Graduated' &&
+            (s.guardianPhone || s.phone || s.whatsapp || s.fatherName || '').trim().toLowerCase() === famKey
+        )
+      : [student];
+    const sibIndex = siblings.findIndex((s) => s.id === student.id);
+    const isSiblingDiscount = siblings.length > 1 && sibIndex > 0;
+
+    const explicitPct = Number(student.feeConcessionPct) || 0;
+    const concessionPct = explicitPct > 0 ? explicitPct : isSiblingDiscount ? 25 : 0;
+    const concessionReason =
+      explicitPct > 0
+        ? student.feeConcessionReason || 'Scholarship / Concession'
+        : isSiblingDiscount
+        ? 'Sibling Concession (25%)'
+        : '';
+
+    const grossFee = Math.max(0, Number(student.monthlyFee) || 0);
+    const netDue = Math.max(0, Math.round(grossFee * (1 - concessionPct / 100)));
+    const paidAmount = allFees
+      .filter((f) => f.studentId === student.id && f.periodMonth === targetMonth && f.periodYear === targetYear)
+      .reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0);
+    const remainingBalance = Math.max(0, netDue - paidAmount);
+
+    return {
+      grossFee,
+      concessionPct,
+      concessionReason,
+      isSiblingDiscount: explicitPct === 0 && isSiblingDiscount,
+      netDue,
+      paidAmount,
+      remainingBalance,
+    };
+  }
+
   addFee(fee: Omit<StudentFee, 'id'>): StudentFee {
     const list = this.getStorage<StudentFee[]>('fees', INITIAL_FEES);
     const newId = list.length > 0 ? Math.max(...list.map((f) => f.id)) + 1 : 1;
-    const newFee: StudentFee = { ...fee, id: newId, handoverStatus: fee.handoverStatus || 'deposited_to_admin' };
+    const students = this.getStudents();
+    const student = students.find((s) => s.id === fee.studentId);
+    const priorSummary = student
+      ? this.getStudentEffectiveFeeDetails(student, fee.periodMonth, fee.periodYear, students, list)
+      : null;
+
+    const netDue = priorSummary ? priorSummary.netDue : Math.round((fee.monthlyFee || 0) * (1 - (fee.concessionPct || 0) / 100));
+    const previouslyPaid = priorSummary ? priorSummary.paidAmount : 0;
+    const remainingBalance = Math.max(0, netDue - (previouslyPaid + (Number(fee.amountPaid) || 0)));
+
+    const newFee: StudentFee = {
+      ...fee,
+      id: newId,
+      concessionPct: priorSummary ? priorSummary.concessionPct : fee.concessionPct,
+      concessionReason: priorSummary?.concessionReason || fee.concessionReason,
+      netDue,
+      previouslyPaid,
+      remainingBalance,
+      paymentDate: fee.paymentDate || getLocalTodayIso(),
+      handoverStatus: fee.handoverStatus || 'deposited_to_admin',
+    };
     this.setStorage('fees', [newFee, ...list]);
+
+    if (student && student.status !== 'Graduated') {
+      const nextStatus = remainingBalance > 0 ? 'FeeDue' : 'Regular';
+      if (student.status !== nextStatus) {
+        this.updateStudent(student.id, { status: nextStatus });
+      }
+    }
 
     // Automatically record an Income transaction in General Ledger!
     this.addTransaction({
       type: 'Income',
       category: 'Tuition Fee',
       amount: fee.amountPaid,
-      date: fee.paymentDate || new Date().toISOString().split('T')[0],
+      date: newFee.paymentDate || getLocalTodayIso(),
       description: `Student Fee: ${fee.studentName || fee.admissionNo}`,
       partyName: fee.studentName || fee.admissionNo,
       receiptNo: fee.receiptNo,
     });
+    this.addAuditLog('Fee Payment', `${fee.studentName || fee.admissionNo}: Paid ${fee.amountPaid}, Remaining ${remainingBalance}`);
 
     return newFee;
   }
@@ -1121,15 +1265,33 @@ class DataService {
   collectFeeByTeacher(fee: Omit<StudentFee, 'id' | 'handoverStatus'>, teacherId: number, teacherName: string): StudentFee {
     const list = this.getStorage<StudentFee[]>('fees', INITIAL_FEES);
     const newId = list.length > 0 ? Math.max(...list.map((f) => f.id)) + 1 : 1;
+    const students = this.getStudents();
+    const student = students.find((s) => s.id === fee.studentId);
+    const priorSummary = student
+      ? this.getStudentEffectiveFeeDetails(student, fee.periodMonth, fee.periodYear, students, list)
+      : null;
+
+    const netDue = priorSummary ? priorSummary.netDue : Math.round((fee.monthlyFee || 0) * (1 - (fee.concessionPct || 0) / 100));
+    const previouslyPaid = priorSummary ? priorSummary.paidAmount : 0;
+    const remainingBalance = Math.max(0, netDue - (previouslyPaid + (Number(fee.amountPaid) || 0)));
+
     const newFee: StudentFee = {
       ...fee,
       id: newId,
+      concessionPct: priorSummary ? priorSummary.concessionPct : fee.concessionPct,
+      concessionReason: priorSummary?.concessionReason || fee.concessionReason,
+      netDue,
+      previouslyPaid,
+      remainingBalance,
       collectedByTeacherId: teacherId,
       collectedByTeacherName: teacherName,
       handoverStatus: 'pending_with_teacher',
-      paymentDate: fee.paymentDate || new Date().toISOString().split('T')[0],
+      paymentDate: fee.paymentDate || getLocalTodayIso(),
     };
     this.setStorage('fees', [newFee, ...list]);
+    if (student && student.status !== 'Graduated') {
+      this.updateStudent(student.id, { status: remainingBalance > 0 ? 'FeeDue' : 'Regular' });
+    }
     return newFee;
   }
 
@@ -1221,12 +1383,12 @@ class DataService {
     const depositedAmount = depositedFees.reduce((sum, f) => sum + f.amountPaid, 0);
 
     // Attendance summary for this teacher's students
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalTodayIso();
     const todayAttendance = this.getAttendance(today).filter((a) => students.some((s) => s.id === a.studentId));
     const presentCount = todayAttendance.filter((a) => a.status === 'Present').length;
-    const attendancePct = students.length > 0 && todayAttendance.length > 0 
-      ? Math.round((presentCount / students.length) * 100) 
-      : 88;
+    const attendancePct = students.length > 0 && todayAttendance.length > 0
+      ? Math.round((presentCount / students.length) * 100)
+      : 0;
 
     return {
       teacher,
@@ -1283,7 +1445,7 @@ class DataService {
       type: 'Expense',
       category: 'Salary',
       amount: sal.netAmount,
-      date: sal.paymentDate || new Date().toISOString().split('T')[0],
+      date: sal.paymentDate || getLocalTodayIso(),
       description: `Staff Salary: ${sal.teacherName} (${sal.slipNo})`,
       partyName: sal.teacherName,
       receiptNo: sal.slipNo,
@@ -1315,19 +1477,49 @@ class DataService {
 
   saveResult(result: Omit<Result, 'id'>): Result {
     const list = this.getStorage<Result[]>('results', INITIAL_RESULTS);
+    const exam = this.getExams().find((e) => e.id === result.examId);
+    const maxMarks = exam?.totalMax || 100;
+    const percentage = maxMarks > 0 ? Math.round(((result.totalMarks || 0) / maxMarks) * 1000) / 10 : 0;
+    const enrichedResult = { ...result, percentage };
+
     const existingIndex = list.findIndex(
       (r) => r.examId === result.examId && r.studentId === result.studentId
     );
+    let updatedList: Result[];
+    let savedItem: Result;
     if (existingIndex >= 0) {
-      list[existingIndex] = { ...list[existingIndex], ...result };
-      this.setStorage('results', list);
-      return list[existingIndex];
+      list[existingIndex] = { ...list[existingIndex], ...enrichedResult };
+      updatedList = list;
+      savedItem = list[existingIndex];
     } else {
       const newId = list.length > 0 ? Math.max(...list.map((r) => r.id)) + 1 : 1;
-      const newResult: Result = { ...result, id: newId };
-      this.setStorage('results', [...list, newResult]);
-      return newResult;
+      savedItem = { ...enrichedResult, id: newId };
+      updatedList = [...list, savedItem];
     }
+
+    const examScores = updatedList
+      .filter((r) => r.examId === result.examId)
+      .sort((a, b) => (b.totalMarks || 0) - (a.totalMarks || 0));
+    let currentRank = 0;
+    let prevScore: number | null = null;
+    const rankMap = new Map<number, number>();
+    examScores.forEach((r, idx) => {
+      if (prevScore === null || r.totalMarks < prevScore) {
+        currentRank = idx + 1;
+        prevScore = r.totalMarks;
+      }
+      rankMap.set(r.studentId, currentRank);
+    });
+    updatedList = updatedList.map((r) =>
+      r.examId === result.examId
+        ? { ...r, position: rankMap.get(r.studentId) || r.position }
+        : r
+    );
+    const finalSaved = updatedList.find((r) => r.examId === result.examId && r.studentId === result.studentId) || savedItem;
+
+    this.setStorage('results', updatedList);
+    this.addAuditLog('Exam Marks', `Saved marks for ${result.studentName || result.admissionNo} (Total ${result.totalMarks})`);
+    return finalSaved;
   }
 
   // Institute Mode
@@ -1460,7 +1652,7 @@ class DataService {
 
   // Campus Notices
   getNotices(): CampusNotice[] {
-    return this.getStorage<CampusNotice[]>('notices', INITIAL_CAMPUS_NOTICES);
+    return this.getStorage<CampusNotice[]>('campus_notices', INITIAL_CAMPUS_NOTICES);
   }
 
   saveNotice(notice: CampusNotice): void {
@@ -1471,12 +1663,12 @@ class DataService {
     } else {
       list.unshift(notice);
     }
-    this.setStorage('notices', list);
+    this.setStorage('campus_notices', list);
   }
 
   deleteNotice(id: string): void {
     const list = this.getNotices().filter(n => n.id !== id);
-    this.setStorage('notices', list);
+    this.setStorage('campus_notices', list);
   }
 
   // Bank Challan Config
@@ -1588,10 +1780,10 @@ class DataService {
 
   // --- Family Account Management (Grouping Siblings) ---
   getFamilyGroups(): FamilyGroup[] {
-    const students = this.getStudents();
+    const students = this.getStudents().filter((s) => s.status !== 'Graduated');
     const map = new Map<string, Student[]>();
     students.forEach(s => {
-      const key = (s.guardianPhone || s.phone || s.fatherName).trim();
+      const key = (s.guardianPhone || s.phone || s.whatsapp || s.fatherName).trim();
       if (!map.has(key)) {
         map.set(key, []);
       }
@@ -1600,15 +1792,14 @@ class DataService {
 
     const groups: FamilyGroup[] = [];
     let idx = 1;
-    map.forEach((familyStudents, key) => {
+    map.forEach((familyStudents) => {
       const guardianName = familyStudents[0].fatherName || 'Family Head';
-      const guardianPhone = familyStudents[0].guardianPhone || familyStudents[0].phone || '—';
+      const guardianPhone = familyStudents[0].guardianPhone || familyStudents[0].whatsapp || familyStudents[0].phone || '—';
       const guardianCnic = familyStudents[0].cnicFormB || undefined;
-      const totalMonthlyFee = familyStudents.reduce((sum, s) => sum + s.monthlyFee, 0);
-      // Sibling discount: If 2 or more siblings, second child onwards gets 25% discount if not already discounted
+      const totalMonthlyFee = familyStudents.reduce((sum, s) => sum + (Number(s.monthlyFee) || 0), 0);
       const netPayableFee = familyStudents.reduce((sum, s, i) => {
-        const disc = s.feeConcessionPct > 0 ? s.feeConcessionPct : (i > 0 ? 25 : 0);
-        return sum + Math.round(s.monthlyFee * (1 - disc / 100));
+        const disc = (Number(s.feeConcessionPct) || 0) > 0 ? Number(s.feeConcessionPct) : (i > 0 ? 25 : 0);
+        return sum + Math.round((Number(s.monthlyFee) || 0) * (1 - disc / 100));
       }, 0);
       const totalConcessionPct = totalMonthlyFee > 0 ? Math.round(((totalMonthlyFee - netPayableFee) / totalMonthlyFee) * 100) : 0;
 
@@ -1762,7 +1953,7 @@ class DataService {
 
       historyList.unshift(historyItem);
 
-      // Mutate student profile
+      // Mutate student profile & apply target class fee on promotion
       if (p.status === 'Graduated') {
         student.status = 'Graduated';
       } else {
@@ -1770,12 +1961,16 @@ class DataService {
         const targetClass = classes.find(c => c.id === p.toClassId);
         if (targetClass) {
           student.className = targetClass.name;
+          if (targetClass.feeAmount > 0 && p.status === 'Promoted') {
+            student.monthlyFee = targetClass.feeAmount;
+          }
         }
       }
     });
 
     this.setStorage('students', students);
     this.setStorage('promotion_history', historyList);
+    this.addAuditLog('Student Promotion', `Processed ${promotions.length} student promotion records (${academicYear})`);
     return historyList;
   }
 
@@ -1790,7 +1985,7 @@ class DataService {
       serverName: `MBA Cloud Multi-Tenant Node (${domain})`,
       status: 'Online',
       latencyMs: 28,
-      lastBackupTime: `${new Date().toISOString().split('T')[0]} (Live Domain Sync)`,
+      lastBackupTime: `${getLocalTodayIso()} (Live Domain Sync)`,
       activeDatabaseSize: 'Tenant-Isolated IndexedDB + Cloud PostgreSQL',
       cloudSyncUrl: `https://api.mbasofthub.com/api/school/sync?tenant=${domain}`,
       pwaOfflineReady: true,

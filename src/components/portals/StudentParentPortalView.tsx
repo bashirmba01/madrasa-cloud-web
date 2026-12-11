@@ -424,7 +424,7 @@ export const StudentParentPortalView: React.FC = () => {
                         {item.examDate}
                         <span className="block text-[10px] text-stone-400 font-normal">{item.dayOfWeek}</span>
                       </td>
-                      <td className="py-3 px-3 font-bold text-indigo-600 dark:text-indigo-400">{item.subjectName}</td>
+                      <td className="py-3 px-3 font-bold text-indigo-600 dark:text-indigo-400">{(item as any).subjectName || (item as any).subject}</td>
                       <td className="py-3 px-3 font-mono">{item.startTime} - {item.endTime}</td>
                       <td className="py-3 px-3">{item.roomNo}</td>
                       <td className="py-3 px-3 text-stone-500">{item.invigilatorName}</td>

@@ -125,9 +125,9 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     marksData: DEFAULT_DMC_SUBJECTS,
     position: 'اول پوزیشن',
     // Student ID specifics
-    bloodGroup: defaultStudent?.bloodGroup || 'B+',
-    emergencyContact: defaultStudent?.guardianPhone || '0300-1234567',
-    dob: defaultStudent?.dob || '2010-05-12',
+    bloodGroup: defaultStudent?.bloodGroup || '',
+    emergencyContact: defaultStudent?.guardianPhone || '',
+    dob: defaultStudent?.dob || '',
     validUntil: '2027-12-31',
     photoUrl: defaultStudent?.photoPath || '',
   });
@@ -411,10 +411,12 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
   const [selectedExamId, setSelectedExamId] = useState<number>(exams[0]?.id || 1);
   const [selectedClassId, setSelectedClassId] = useState<number | 'all'>('all');
   const [isAddDatesheetOpen, setIsAddDatesheetOpen] = useState(false);
+  const [dsError, setDsError] = useState('');
+  const [dsToast, setDsToast] = useState('');
 
   const [dsForm, setDsForm] = useState({
-    examId: exams[0]?.id || 1,
-    classId: classes[0]?.id || 1,
+    examId: exams[0]?.id || 0,
+    classId: classes[0]?.id || 0,
     subject: 'General Science',
     examDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
     dayOfWeek: 'Monday',
@@ -436,13 +438,28 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
 
   const handleAddDatesheetItem = (e: React.FormEvent) => {
     e.preventDefault();
+    setDsError('');
+    const ex = exams.find((x) => x.id === Number(dsForm.examId));
     const cls = classes.find((c) => c.id === Number(dsForm.classId));
-    const newItem: ExamDatesheetItem = {
+    if (!ex) {
+      setDsError(isEn ? 'Please create or select an Exam before scheduling a paper.' : 'پرچہ شامل کرنے سے پہلے براہ کرم امتحان منتخب کریں۔');
+      return;
+    }
+    if (!cls) {
+      setDsError(isEn ? 'Please create or select a Class before scheduling a paper.' : 'پرچہ شامل کرنے سے پہلے براہ کرم کلاس منتخب کریں۔');
+      return;
+    }
+    if (!String(dsForm.subject || '').trim()) {
+      setDsError(isEn ? 'Subject name is required.' : 'مضمون کا نام ضروری ہے۔');
+      return;
+    }
+    const newItem: ExamDatesheetItem & { subjectName?: string } = {
       id: `ds_${Date.now()}`,
-      examId: Number(dsForm.examId),
-      classId: Number(dsForm.classId),
-      className: cls?.name || 'Class',
-      subject: dsForm.subject,
+      examId: ex.id,
+      classId: cls.id,
+      className: cls.name,
+      subject: dsForm.subject.trim(),
+      subjectName: dsForm.subject.trim(),
       examDate: dsForm.examDate,
       dayOfWeek: dsForm.dayOfWeek,
       startTime: dsForm.startTime,
@@ -454,12 +471,16 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     dataService.saveDatesheetItem(newItem);
     setDatesheetItems(dataService.getDatesheetItems());
     setIsAddDatesheetOpen(false);
+    setDsToast(isEn ? `Scheduled ${newItem.subject} for ${cls.name}.` : `ڈیٹ شیٹ میں ${newItem.subject} شامل کر دیا گیا۔`);
+    setTimeout(() => setDsToast(''), 4000);
   };
 
   const handleDeleteDatesheetItem = (id: string) => {
     if (window.confirm(isEn ? 'Delete this exam slot from datesheet?' : 'کیا آپ ڈیٹ شیٹ سے یہ پرچہ حذف کرنا چاہتے ہیں؟')) {
       dataService.deleteDatesheetItem(id);
       setDatesheetItems(dataService.getDatesheetItems());
+      setDsToast(isEn ? 'Datesheet paper slot removed.' : 'پرچہ ڈیٹ شیٹ سے حذف کر دیا گیا۔');
+      setTimeout(() => setDsToast(''), 4000);
     }
   };
 
@@ -849,7 +870,15 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                 <span>{isEn ? 'Print Complete Datesheet' : 'مکمل ڈیٹ شیٹ پرنٹ کریں'}</span>
               </button>
               <button
-                onClick={() => setIsAddDatesheetOpen(true)}
+                onClick={() => {
+                  setDsError('');
+                  setDsForm((prev) => ({
+                    ...prev,
+                    examId: prev.examId || exams[0]?.id || 0,
+                    classId: prev.classId || classes[0]?.id || 0,
+                  }));
+                  setIsAddDatesheetOpen(true);
+                }}
                 className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-black flex items-center gap-1.5 shadow-md cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -857,6 +886,12 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {dsToast && (
+            <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+              {dsToast}
+            </div>
+          )}
 
           {/* Datesheet Table */}
           <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 overflow-hidden shadow-sm">
@@ -1788,14 +1823,22 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
             </div>
 
             <form onSubmit={handleAddDatesheetItem} className="space-y-4 text-xs">
+              {dsError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                  {dsError}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold mb-1">{isEn ? 'Exam *' : 'امتحان *'}</label>
                   <select
                     value={dsForm.examId}
-                    onChange={(e) => setDsForm({ ...dsForm, examId: Number(e.target.value) })}
+                    onChange={(e) => { setDsError(''); setDsForm({ ...dsForm, examId: Number(e.target.value) }); }}
                     className="w-full p-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-bold"
                   >
+                    {exams.length === 0 && (
+                      <option value={0}>{isEn ? '— Create Exam First —' : '— پہلے امتحان بنائیں —'}</option>
+                    )}
                     {exams.map((ex) => (
                       <option key={ex.id} value={ex.id}>
                         {ex.name}
@@ -1807,9 +1850,12 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                   <label className="block font-bold mb-1">{isEn ? 'Class *' : 'کلاس *'}</label>
                   <select
                     value={dsForm.classId}
-                    onChange={(e) => setDsForm({ ...dsForm, classId: Number(e.target.value) })}
+                    onChange={(e) => { setDsError(''); setDsForm({ ...dsForm, classId: Number(e.target.value) }); }}
                     className="w-full p-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-bold"
                   >
+                    {classes.length === 0 && (
+                      <option value={0}>{isEn ? '— Create Class First —' : '— پہلے کلاس بنائیں —'}</option>
+                    )}
                     {classes.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
