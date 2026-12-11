@@ -393,6 +393,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                     <div className="font-bold text-stone-900 dark:text-white truncate">
                       {customShop || (isEn ? instituteNameEn : instituteNameUr)}
                     </div>
+                    <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 mt-0.5">
+                      Default Trial Login: <strong>admin</strong> / <strong>madrasa@123</strong>
+                    </div>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-emerald-600 dark:bg-lime-400 text-white dark:text-slate-950 font-black text-[10px] shrink-0">
                     {tr('30D ACTIVE', '30 دن فعال', '۳۰ ورځې فعال', '30 يوماً نشط')}
@@ -489,8 +492,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               </div>
             )}
 
-            {/* Demo Fill Helper Pill (Only on localhost dev, never expose admin passwords on public client portals) */}
-            {step === 'credentials' && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
+            {/* Demo Fill Helper Pill (On localhost dev or 1-Month Trial portals) */}
+            {step === 'credentials' && typeof window !== 'undefined' && (isLocalDev || new URLSearchParams(window.location.search).get('trial') === '1' || Boolean(sessionStorage.getItem('mba_school_trial'))) && (
               <div className="mt-2 text-center">
                 <button
                   type="button"
