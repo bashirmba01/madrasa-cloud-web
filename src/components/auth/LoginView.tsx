@@ -125,19 +125,19 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
         });
         return;
       }
-      const normInput = val.replace(/[\s\-()]/g, '').toLowerCase();
+      const normDigits = (s: string) => String(s || '').replace(/[^0-9]/g, '').replace(/^0+/, '').slice(-10);
+      const normInput = normDigits(val);
       const regPhones = [
         settings.phonePrimary,
         settings.phoneSecondary,
         sessionStorage.getItem('mba_school_phone') || '',
+        dataService.getAdminUser().phone || '',
       ]
-        .map((p) => String(p || '').replace(/[\s\-()]/g, '').toLowerCase())
+        .map(normDigits)
         .filter((p) => p.length >= 6);
-      const adminPhone = String(dataService.getAdminUser().phone || '').replace(/[\s\-()]/g, '').toLowerCase();
-      if (adminPhone.length >= 6) regPhones.push(adminPhone);
 
       setRecoveryBusy(false);
-      if (normInput.length >= 6 && regPhones.some((rp) => rp === normInput || rp.endsWith(normInput) || normInput.endsWith(rp))) {
+      if (normInput.length >= 6 && regPhones.some((rp) => rp === normInput)) {
         setRecoveryVerified(true);
         setRecoveryMsg({
           ok: true,
