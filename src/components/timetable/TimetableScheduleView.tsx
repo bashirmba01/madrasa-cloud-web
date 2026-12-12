@@ -213,7 +213,13 @@ export const TimetableScheduleView: React.FC = () => {
     };
 
     dataService.saveTimetablePeriod(periodToSave);
-    setPeriods(dataService.getTimetablePeriods());
+    if (selectedClassId !== 'all' && selectedClassId !== periodToSave.classId) {
+      setSelectedClassId('all');
+    }
+    if (selectedTeacherId !== 'all' && selectedTeacherId !== periodToSave.teacherId) {
+      setSelectedTeacherId('all');
+    }
+    setPeriods([...dataService.getTimetablePeriods()]);
     setModalOpen(false);
     showTtToast('success', isUrdu ? 'ٹائم ٹیبل پیریڈ محفوظ ہو گیا۔' : `Saved ${normalizedForm.subjectName} (${formData.dayOfWeek} P${formData.periodNumber}).`);
   };

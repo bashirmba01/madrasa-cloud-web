@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { getLocalTodayIso } from '../../utils/formatters';
 import {
   Teacher,
   Student,
@@ -94,13 +95,22 @@ export const TeacherPortalView: React.FC = () => {
     return allStudents.filter((s) => s.classId === selectedClassId);
   }, [allStudents, selectedClassId]);
 
-  // Today's Date
-  const todayStr = new Date().toISOString().split('T')[0];
+  // Today's Local Date
+  const todayStr = getLocalTodayIso();
 
   // ===================== TAB 1: ATTENDANCE STATE =====================
   const [attendanceDate, setAttendanceDate] = useState<string>(todayStr);
   const [markedAttendance, setMarkedAttendance] = useState<Record<number, 'Present' | 'Absent' | 'Late' | 'Leave'>>({});
   const [attendanceSaved, setAttendanceSaved] = useState(false);
+
+  React.useEffect(() => {
+    const saved = dataService.getAttendance(attendanceDate, selectedClassId);
+    const map: Record<number, 'Present' | 'Absent' | 'Late' | 'Leave'> = {};
+    saved.forEach((rec) => {
+      map[rec.studentId] = rec.status;
+    });
+    setMarkedAttendance(map);
+  }, [attendanceDate, selectedClassId, refreshTick]);
 
   // Handle Mark Single Attendance
   const handleSetStatus = (studentId: number, status: 'Present' | 'Absent' | 'Late' | 'Leave') => {
@@ -141,7 +151,7 @@ export const TeacherPortalView: React.FC = () => {
     fullNameUrdu: '',
     fatherName: '',
     fatherNameUrdu: '',
-    dob: '2015-05-15',
+    dob: '',
     gender: 'Male' as 'Male' | 'Female',
     phone: '',
     guardianPhone: '',

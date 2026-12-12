@@ -415,6 +415,12 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     window.open(waUrl, '_blank');
   };
 
+  const dayOfWeekFromIso = (iso: string): string => {
+    const dt = iso ? new Date(`${iso}T00:00:00`) : new Date();
+    return Number.isNaN(dt.getTime()) ? 'Monday' : dt.toLocaleDateString('en-US', { weekday: 'long' });
+  };
+  const defaultDsDate = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
+
   // ===================== 2. DATE SHEET GENERATOR STATE =====================
   const [datesheetItems, setDatesheetItems] = useState<ExamDatesheetItem[]>(() => dataService.getDatesheetItems());
   const [selectedExamId, setSelectedExamId] = useState<number>(exams[0]?.id || 1);
@@ -423,12 +429,28 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
   const [dsError, setDsError] = useState('');
   const [dsToast, setDsToast] = useState('');
 
+  useEffect(() => {
+    const refresh = () => setDatesheetItems([...dataService.getDatesheetItems()]);
+    window.addEventListener('madrasa_db_ready', refresh);
+    window.addEventListener('madrasa_data_updated', refresh);
+    return () => {
+      window.removeEventListener('madrasa_db_ready', refresh);
+      window.removeEventListener('madrasa_data_updated', refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (exams.length > 0 && !exams.some((e) => e.id === selectedExamId)) {
+      setSelectedExamId(exams[0].id);
+    }
+  }, [exams, selectedExamId]);
+
   const [dsForm, setDsForm] = useState({
     examId: exams[0]?.id || 0,
     classId: classes[0]?.id || 0,
     subject: 'General Science',
-    examDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
-    dayOfWeek: 'Monday',
+    examDate: defaultDsDate,
+    dayOfWeek: dayOfWeekFromIso(defaultDsDate),
     startTime: '08:30 AM',
     endTime: '11:00 AM',
     roomNo: 'Exam Hall A',
@@ -478,7 +500,11 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     };
 
     dataService.saveDatesheetItem(newItem);
-    setDatesheetItems(dataService.getDatesheetItems());
+    setSelectedExamId(newItem.examId);
+    if (selectedClassId !== 'all' && selectedClassId !== newItem.classId) {
+      setSelectedClassId('all');
+    }
+    setDatesheetItems([...dataService.getDatesheetItems()]);
     setIsAddDatesheetOpen(false);
     setDsToast(isEn ? `Scheduled ${newItem.subject} for ${cls.name}.` : `ڈیٹ شیٹ میں ${newItem.subject} شامل کر دیا گیا۔`);
     setTimeout(() => setDsToast(''), 4000);
@@ -1483,10 +1509,11 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                           {isEn ? 'Blood Group:' : 'بلڈ گروپ:'}
                         </label>
                         <select
-                          value={formData.bloodGroup || 'B+'}
+                          value={formData.bloodGroup || ''}
                           onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
                           className="w-full p-2 rounded-xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-bold font-mono"
                         >
+                          <option value="">{isEn ? '— Not Specified —' : '— منتخب نہیں —'}</option>
                           <option value="A+">A+</option>
                           <option value="A-">A-</option>
                           <option value="B+">B+</option>
@@ -1893,7 +1920,10 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                     type="date"
                     required
                     value={dsForm.examDate}
-                    onChange={(e) => setDsForm({ ...dsForm, examDate: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setDsForm({ ...dsForm, examDate: val, dayOfWeek: dayOfWeekFromIso(val) });
+                    }}
                     className="w-full p-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-mono font-bold"
                   />
                 </div>

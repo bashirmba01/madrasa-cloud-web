@@ -27,17 +27,6 @@ import {
 export const CommunicationsCenterView: React.FC = () => {
   const { language } = useLanguage();
   const isEn = language === 'en';
-  const [syncTick, setSyncTick] = useState(0);
-  useEffect(() => {
-    const refresh = () => setSyncTick((n) => n + 1);
-    window.addEventListener('madrasa_db_ready', refresh);
-    window.addEventListener('madrasa_data_updated', refresh);
-    return () => {
-      window.removeEventListener('madrasa_db_ready', refresh);
-      window.removeEventListener('madrasa_data_updated', refresh);
-    };
-  }, []);
-
   const settings = dataService.getSettings();
   const classes = dataService.getClasses();
   const students = dataService.getStudents();
@@ -97,7 +86,11 @@ export const CommunicationsCenterView: React.FC = () => {
       date: noticeForm.date,
       author: 'Principal Office',
     });
-    setNotices(dataService.getSchoolNotices());
+    if (noticeCategory !== 'all' && noticeCategory !== created.category) {
+      setNoticeCategory('all');
+    }
+    if (noticeSearch) setNoticeSearch('');
+    setNotices([...dataService.getSchoolNotices()]);
     setIsNewNoticeModal(false);
     setNoticeForm({
       titleUrdu: '',
@@ -170,6 +163,19 @@ export const CommunicationsCenterView: React.FC = () => {
 
   // ================= 3. STUDENT DIARY / HOMEWORK =================
   const [diaryList, setDiaryList] = useState<HomeworkDiaryEntry[]>(() => dataService.getHomeworkDiary());
+  useEffect(() => {
+    const refreshAll = () => {
+      setNotices([...dataService.getSchoolNotices()]);
+      setSmsAlerts([...dataService.getSmsAlerts()]);
+      setDiaryList([...dataService.getHomeworkDiary()]);
+    };
+    window.addEventListener('madrasa_db_ready', refreshAll);
+    window.addEventListener('madrasa_data_updated', refreshAll);
+    return () => {
+      window.removeEventListener('madrasa_db_ready', refreshAll);
+      window.removeEventListener('madrasa_data_updated', refreshAll);
+    };
+  }, []);
   const [diaryClassFilter, setDiaryClassFilter] = useState<string>('all');
   const [isAddDiaryModal, setIsAddDiaryModal] = useState(false);
   const [diaryForm, setDiaryForm] = useState({

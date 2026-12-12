@@ -253,7 +253,7 @@ export const DmcCertificateModal: React.FC<DmcCertificateModalProps> = ({
                     {isEn ? 'Detailed Marks Certificate' : 'تفصیلی تعلیمی رزلٹ کارڈ (DMC)'}
                   </span>
                   <div className="text-[11px] font-bold text-stone-700 mt-1">
-                    {exam ? (isEn ? exam.name : (exam.nameUrdu || exam.name)) : 'Annual Examination 2025/2026'} • Session {settings.academicYear || '2025/2026'}
+                    {exam ? (isEn ? exam.name : (exam.nameUrdu || exam.name)) : 'Annual Examination 2026/2027'} • Session {settings.academicYear || '2026/2027'}
                   </div>
                 </div>
               </div>

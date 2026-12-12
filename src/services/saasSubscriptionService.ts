@@ -272,7 +272,10 @@ class SchoolSaasSubscriptionService {
         !prev ||
         prev.isLocked !== nextCache.isLocked ||
         prev.status !== nextCache.status ||
-        prev.expiresAt !== nextCache.expiresAt;
+        prev.expiresAt !== nextCache.expiresAt ||
+        prev.daysRemaining !== nextCache.daysRemaining ||
+        prev.clientName !== nextCache.clientName ||
+        prev.isTrial !== nextCache.isTrial;
       if (changed) this.notify();
       return { online: true, updated: changed };
     } catch {
@@ -372,32 +375,31 @@ class SchoolSaasSubscriptionService {
     }
   }
 
-  public async verifyRecoveryKey(keyInput: string): Promise<{ verified: boolean; message: string }> {
+  public async verifyRecoveryKey(keyInput: string): Promise<{ verified: boolean; message: string; recoveryToken?: string }> {
     const domain = getTenantDomain();
-    const cleanKey = keyInput.trim().toUpperCase();
-    if (!cleanKey) return { verified: false, message: 'Please enter your Cloud SaaS License Key.' };
+    const rawKey = keyInput.trim();
+    const cleanKey = rawKey.toUpperCase();
+    const genericErr = 'Verification failed. Please check your Cloud License Key or Recovery Key, or request an Email OTP.';
+    if (!cleanKey) return { verified: false, message: genericErr };
 
     try {
       const res = await fetch(apiUrl('/api/saas/verify-recovery'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ domain, licenseKey: cleanKey, productCode: 'SCH' }),
+        body: JSON.stringify({ domain, recoveryKey: rawKey, licenseKey: cleanKey, productCode: 'SCH' }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.verified) {
-        return { verified: true, message: 'Portal ownership verified! You can now set a new password.' };
-      }
-      if (res.status === 403 && /revoked/i.test(data?.message || '')) {
-        return { verified: false, message: data.message };
+        return { verified: true, recoveryToken: data.recoveryToken, message: 'Portal ownership verified! Set your new Admin password below.' };
       }
       const localCheck = verifySaasKeyLocally(cleanKey, domain);
       if (localCheck.valid) {
-        return { verified: true, message: 'License key verified offline! You can now set a new password.' };
+        return { verified: true, message: 'License key verified offline! Set your new Admin password below.' };
       }
-      return { verified: false, message: data?.message || localCheck.message };
+      return { verified: false, message: genericErr };
     } catch {
       const localCheck = verifySaasKeyLocally(cleanKey, domain);
-      return { verified: localCheck.valid, message: localCheck.valid ? 'License key verified! Set a new password below.' : localCheck.message };
+      return { verified: localCheck.valid, message: localCheck.valid ? 'License key verified! Set a new password below.' : genericErr };
     }
   }
 
@@ -405,7 +407,7 @@ class SchoolSaasSubscriptionService {
     const domain = getTenantDomain();
     const email = emailInput.trim().toLowerCase();
     if (!email || !email.includes('@')) {
-      return { sent: false, message: 'Enter your registered admin email address or Portal Cloud License Key (MBA-SAAS-SCH-...).' };
+      return { sent: false, message: 'Enter your registered admin email or Recovery / Cloud License Key.' };
     }
     try {
       const res = await fetch(apiUrl('/api/saas/request-recovery-otp'), {
@@ -415,15 +417,15 @@ class SchoolSaasSubscriptionService {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok) {
-        return { sent: true, message: data.message || '6-digit verification OTP sent to your registered email.' };
+        return { sent: true, message: data.message || 'If this email is registered to this portal, a 6-digit OTP has been sent.' };
       }
-      return { sent: false, message: data?.message || 'Registered email could not be verified. Use your Cloud License Key (MBA-SAAS-SCH-...) or contact support.' };
+      return { sent: false, message: data?.message || 'Email OTP delivery is unavailable. Please use your Recovery Key or Cloud License Key.' };
     } catch {
-      return { sent: false, message: 'Server unreachable for OTP delivery. Use your Cloud License Key (MBA-SAAS-SCH-...).' };
+      return { sent: false, message: 'Email OTP delivery is unavailable. Please use your Recovery Key or Cloud License Key.' };
     }
   }
 
-  public async verifyRecoveryOtp(emailInput: string, otpInput: string): Promise<{ verified: boolean; message: string }> {
+  public async verifyRecoveryOtp(emailInput: string, otpInput: string): Promise<{ verified: boolean; message: string; recoveryToken?: string }> {
     const domain = getTenantDomain();
     try {
       const res = await fetch(apiUrl('/api/saas/verify-recovery-otp'), {
@@ -434,7 +436,8 @@ class SchoolSaasSubscriptionService {
       const data = await res.json().catch(() => ({}));
       return {
         verified: Boolean(res.ok && data?.verified),
-        message: data?.message || (res.ok && data?.verified ? 'OTP verified! Set your new Admin password below.' : 'Invalid or expired OTP code.'),
+        recoveryToken: data?.recoveryToken,
+        message: data?.message || (res.ok && data?.verified ? 'Verification succeeded. Set your new Admin password below.' : 'Invalid or expired OTP code.'),
       };
     } catch {
       return { verified: false, message: 'Unable to verify OTP offline.' };

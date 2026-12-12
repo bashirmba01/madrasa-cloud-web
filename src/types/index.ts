@@ -52,6 +52,7 @@ export interface Student {
   className?: string;
   rollNumber?: string;
   advanceCredit?: number;
+  familyGroupId?: string;
 }
 
 export interface Teacher {
@@ -327,6 +328,8 @@ export interface MadrasaSettings {
   aiRoleAccessTeacher?: boolean;
   aiRoleAccessStudent?: boolean;
   setupCompleted?: boolean;
+  lastAdmissionSeq?: number;
+  legacyCleanupDone?: boolean;
 }
 
 export interface SchoolNotice {

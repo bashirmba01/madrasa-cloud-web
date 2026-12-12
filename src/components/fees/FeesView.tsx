@@ -69,6 +69,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
   const [formAmount, setFormAmount] = useState<number>(3500);
   const [formMethod, setFormMethod] = useState<'Cash' | 'Bank Transfer' | 'Online'>('Cash');
   const [formNotes, setFormNotes] = useState<string>('ماہانہ فیس وصول شدہ');
+  const [allowAdvanceCredit, setAllowAdvanceCredit] = useState<boolean>(false);
 
   const selectedStudent = students.find((s) => s.id === formStudentId);
   const selectedFeeInfo = selectedStudent
@@ -76,21 +77,23 @@ export const FeesView: React.FC<FeesViewProps> = ({
     : null;
 
   const handleOpenCollect = (studentId?: number) => {
+    setAllowAdvanceCredit(false);
     const targetStudent = students.find((s) => s.id === (studentId || formStudentId)) || students[0];
     if (targetStudent) {
       setFormStudentId(targetStudent.id);
       const info = dataService.getStudentEffectiveFeeDetails(targetStudent, selectedMonth, selectedYear, students, fees);
-      setFormAmount(info.remainingBalance > 0 ? info.remainingBalance : info.netDue);
+      setFormAmount(info.remainingBalance > 0 ? info.remainingBalance : 0);
     }
     setIsModalOpen(true);
   };
 
   const handleStudentChange = (id: number) => {
+    setAllowAdvanceCredit(false);
     setFormStudentId(id);
     const target = students.find((s) => s.id === id);
     if (target) {
       const info = dataService.getStudentEffectiveFeeDetails(target, selectedMonth, selectedYear, students, fees);
-      setFormAmount(info.remainingBalance > 0 ? info.remainingBalance : info.netDue);
+      setFormAmount(info.remainingBalance > 0 ? info.remainingBalance : 0);
     }
   };
 
@@ -103,13 +106,29 @@ export const FeesView: React.FC<FeesViewProps> = ({
     }
 
     const info = dataService.getStudentEffectiveFeeDetails(selectedStudent, selectedMonth, selectedYear, students, fees);
-    if (info.remainingBalance > 0 && formAmount > info.remainingBalance) {
-      showToast(false, language === 'en' ? `Amount cannot exceed remaining balance (${formatCurrency(info.remainingBalance)}).` : `رقم بقایا بیلنس (${formatCurrency(info.remainingBalance)}) سے زیادہ نہیں ہو سکتی۔`);
+    if (info.remainingBalance <= 0 && !allowAdvanceCredit) {
+      showToast(
+        false,
+        language === 'en'
+          ? 'This month balance is already Rs. 0. Check "Record as Advance Credit" below to deposit credit for future months.'
+          : 'اس ماہ کا بقایا پہلے ہی صفر ہے۔ پیشگی کریڈٹ جمع کرنے کے لیے نیچے Advance Credit منتخب کریں۔'
+      );
+      return;
+    }
+    if (info.remainingBalance > 0 && formAmount > info.remainingBalance && !allowAdvanceCredit) {
+      showToast(
+        false,
+        language === 'en'
+          ? `Amount cannot exceed remaining balance (${formatCurrency(info.remainingBalance)}) unless Advance Credit is checked.`
+          : `رقم بقایا بیلنس (${formatCurrency(info.remainingBalance)}) سے زیادہ نہیں ہو سکتی۔`
+      );
       return;
     }
 
+    const excessCredit = Math.max(0, formAmount - info.remainingBalance);
+    const appliedTowardMonth = Math.min(formAmount, info.remainingBalance);
     const receiptNo = generateReceiptNo('FEE');
-    const newRemaining = Math.max(0, info.remainingBalance - formAmount);
+    const newRemaining = Math.max(0, info.remainingBalance - appliedTowardMonth);
     onAddFee({
       studentId: selectedStudent.id,
       studentName: selectedStudent.fullNameUrdu || selectedStudent.fullName,
@@ -126,14 +145,19 @@ export const FeesView: React.FC<FeesViewProps> = ({
       paymentDate: getLocalTodayIso(),
       paymentMethod: formMethod,
       receiptNo,
-      notes: formNotes,
+      notes: excessCredit > 0 ? `${formNotes ? formNotes + ' · ' : ''}Advance Credit Added: ${formatCurrency(excessCredit)}` : formNotes,
     });
+    if (excessCredit > 0) {
+      dataService.updateStudent(selectedStudent.id, {
+        advanceCredit: Number(selectedStudent.advanceCredit || 0) + excessCredit,
+      });
+    }
 
     setIsModalOpen(false);
     showToast(
       true,
       language === 'en'
-        ? `Fee saved (${receiptNo}). Remaining balance: ${formatCurrency(newRemaining)}`
+        ? `Fee saved (${receiptNo}). Remaining balance: ${formatCurrency(newRemaining)}${excessCredit > 0 ? ` · Advance Credit +${formatCurrency(excessCredit)}` : ''}`
         : `فیس محفوظ ہو گئی (${receiptNo})۔ بقایا رقم: ${formatCurrency(newRemaining)}`
     );
   };
@@ -681,7 +705,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                 </select>
               </div>
 
-              {selectedStudent && selectedFeeInfo && (selectedFeeInfo.concessionPct > 0 || selectedFeeInfo.paidAmount > 0) && (
+              {selectedStudent && selectedFeeInfo && (selectedFeeInfo.concessionPct > 0 || selectedFeeInfo.paidAmount > 0 || selectedFeeInfo.remainingBalance === 0 || Number(selectedStudent.advanceCredit || 0) > 0) && (
                 <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 space-y-1">
                   {selectedFeeInfo.concessionPct > 0 && (
                     <div>
@@ -689,12 +713,40 @@ export const FeesView: React.FC<FeesViewProps> = ({
                       {selectedFeeInfo.concessionPct}% ({selectedFeeInfo.concessionReason || 'Concession'})
                     </div>
                   )}
-                  <div className="flex justify-between font-bold">
+                  <div className="flex flex-wrap justify-between gap-2 font-bold">
                     <span>{language === 'en' ? 'Net Payable' : 'قابل ادا رقم'}: {formatCurrency(selectedFeeInfo.netDue)}</span>
                     <span>{language === 'en' ? 'Paid Earlier' : 'سابقہ ادا'}: {formatCurrency(selectedFeeInfo.paidAmount)}</span>
-                    <span className="text-rose-700 dark:text-rose-300">{language === 'en' ? 'Remaining' : 'بقایا'}: {formatCurrency(selectedFeeInfo.remainingBalance)}</span>
+                    <span className={selectedFeeInfo.remainingBalance > 0 ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}>
+                      {language === 'en' ? 'Remaining' : 'بقایا'}: {formatCurrency(selectedFeeInfo.remainingBalance)}
+                    </span>
                   </div>
+                  {Number(selectedStudent.advanceCredit || 0) > 0 && (
+                    <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                      {language === 'en' ? 'Available Advance Wallet Credit:' : 'موجود پیشگی کریڈٹ:'} {formatCurrency(Number(selectedStudent.advanceCredit || 0))}
+                    </div>
+                  )}
+                  {selectedFeeInfo.remainingBalance <= 0 && (
+                    <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                      {language === 'en' ? '✅ Current month fee is already settled (Rs. 0 remaining).' : '✅ اس ماہ کی فیس مکمل ادا ہو چکی ہے۔'}
+                    </div>
+                  )}
                 </div>
+              )}
+
+              {selectedStudent && selectedFeeInfo && (selectedFeeInfo.remainingBalance <= 0 || formAmount > selectedFeeInfo.remainingBalance) && (
+                <label className="flex items-center gap-2 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 px-3 py-2 rounded-xl cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allowAdvanceCredit}
+                    onChange={(e) => setAllowAdvanceCredit(e.target.checked)}
+                    className="rounded text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>
+                    {language === 'en'
+                      ? 'Record excess / payment above balance as Advance Wallet Credit'
+                      : 'اضافی رقم کو پیشگی کریڈٹ (Advance Credit) میں محفوظ کریں'}
+                  </span>
+                </label>
               )}
 
               <div className="grid grid-cols-2 gap-3">
@@ -802,6 +854,9 @@ export const FeesView: React.FC<FeesViewProps> = ({
                         {copy.title}
                       </div>
                       <h4 className="font-black text-sm">{schoolDisplayName}</h4>
+                      {settings.phonePrimary && (
+                        <p className="text-[10px] font-mono text-stone-600">Tel: {settings.phonePrimary}</p>
+                      )}
                       <p className="text-[10px] text-stone-600">{challanCfg.bankName} {challanCfg.accountNumber ? `• A/C: ${challanCfg.accountNumber}` : ''}</p>
                       <p className="text-[10px] font-mono text-stone-700">Challan #: {challanModalStudent.challanNo}</p>
                     </div>

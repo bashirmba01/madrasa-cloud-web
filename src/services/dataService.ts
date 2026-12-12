@@ -115,41 +115,30 @@ function buildTenantDefaults(): Record<string, any> {
   // Fresh client domain (e.g. instisedu or trial slug): clean institute profile + 0 mock students/fees/ledger clutter
   const slugLabel = tenantDomain.split('.')[0].toUpperCase();
   const isInstisedu = tenantDomain.startsWith('instisedu');
-  let customShop = '';
-  let trialOwner = '';
-  let trialPhone = '';
-  let trialCity = '';
-  let trialEmail = '';
-  let trialAdminUser = '';
-  let trialAdminPass = '';
-  try {
-    customShop = sessionStorage.getItem('mba_school_shop') || '';
-    trialOwner = sessionStorage.getItem('mba_school_owner') || '';
-    trialPhone = sessionStorage.getItem('mba_school_phone') || '';
-    trialCity = sessionStorage.getItem('mba_school_city') || '';
-    trialEmail = sessionStorage.getItem('mba_school_email') || '';
-    trialAdminUser = sessionStorage.getItem('mba_school_admin_user') || '';
-    trialAdminPass = sessionStorage.getItem('mba_school_admin_pass') || '';
-  } catch {}
-  const instNameEn = customShop || (isInstisedu ? 'Institute Of Islamic Education' : `${slugLabel} Educational Institute`);
-  const instNameUr = customShop || (isInstisedu ? 'إدارة العلوم الإسلامية' : `${slugLabel} تعلیمی ادارہ`);
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  const instNameEn = isInstisedu ? 'Institute Of Islamic Education' : `${slugLabel} Educational Institute`;
+  const instNameUr = isInstisedu ? 'إدارة العلوم الإسلامية' : `${slugLabel} تعلیمی ادارہ`;
 
   const clientSettings: MadrasaSettings = {
     ...INITIAL_SETTINGS,
+    academicYear: '2026/2027',
+    studentCardValiditySession: '2026-2027',
     schoolNameEn: instNameEn,
     schoolNameUr: instNameUr,
     madrasaNameEn: instNameEn,
     madrasaNameUr: instNameUr,
-    principalNameEn: trialOwner || 'Principal / Administrator',
-    principalNameUr: trialOwner || 'پرنسپل / مہتمم',
-    founderEn: trialOwner || instNameEn,
-    founderUr: trialOwner || instNameUr,
-    address: trialCity || 'Main Campus',
-    addressUr: trialCity || 'مرکزی کیمپس',
-    phonePrimary: trialPhone || '',
+    principalNameEn: 'Principal / Administrator',
+    principalNameUr: 'پرنسپل / مہتمم',
+    founderEn: instNameEn,
+    founderUr: instNameUr,
+    address: 'Main Campus',
+    addressUr: 'مرکزی کیمپس',
+    phonePrimary: '',
     phoneSecondary: '',
     registrationNo: '',
-    email: trialEmail || '',
+    email: '',
     logoUrl: '',
     instituteMode: isInstisedu ? 'hybrid' : 'school',
     enableMadrasaFeatures: isInstisedu,
@@ -159,17 +148,18 @@ function buildTenantDefaults(): Record<string, any> {
     twoFactorAdminBackupCode: '',
     dmcHeaderNote: instNameEn,
     dmcFooterNote: `Knowledge is Light • ${instNameEn}`,
-    studentCardEmergencyText: trialPhone ? `Emergency Contact: ${trialPhone}` : '',
-    studentCardReturnAddress: trialCity ? `${instNameEn}, ${trialCity}` : instNameEn,
+    studentCardEmergencyText: '',
+    studentCardReturnAddress: instNameEn,
     setupCompleted: false,
   };
 
+  // On live cloud tenant domains, require server-verified signup password on first login rather than exposing static defaults
   const clientAdminUser = {
     ...INITIAL_USERS[0],
-    username: trialAdminUser || INITIAL_USERS[0].username,
-    password: trialAdminPass || INITIAL_USERS[0].password,
-    fullName: trialOwner || 'School Administrator',
-    phone: trialPhone || '',
+    username: INITIAL_USERS[0].username,
+    password: isLocalHost ? INITIAL_USERS[0].password : '',
+    fullName: 'School Administrator',
+    phone: '',
     twoFactorEnabled: false,
   };
 
@@ -214,6 +204,7 @@ class DataService {
   private tenantDefaultsCache: Record<string, any> | null = null;
   private cloudSyncTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
   private isApplyingCloudPull = false;
+  private tabSyncChannel: BroadcastChannel | null = null;
 
   private getTenantDefaults(): Record<string, any> {
     if (!this.tenantDefaultsCache) {
@@ -223,7 +214,51 @@ class DataService {
   }
 
   constructor() {
+    this.initCrossTabSync();
     this.loadAllFromIDB();
+  }
+
+  private initCrossTabSync(): void {
+    if (typeof window === 'undefined') return;
+    const channelName = `mba_school_tab_sync_${getTenantSlug()}`;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        this.tabSyncChannel = new BroadcastChannel(channelName);
+        this.tabSyncChannel.onmessage = (ev) => {
+          const msg = ev?.data;
+          if (!msg || !msg.key) return;
+          this.dataCache.set(msg.key, msg.data);
+          window.dispatchEvent(new CustomEvent('madrasa_data_updated', { detail: { key: msg.key, fromTab: true } }));
+        };
+      } catch {}
+    }
+    window.addEventListener('storage', (ev) => {
+      if (ev.key === `${PREFIX}tab_sync_ping` && ev.newValue) {
+        try {
+          const parsed = JSON.parse(ev.newValue);
+          if (parsed?.key && parsed.data !== undefined) {
+            this.dataCache.set(parsed.key, parsed.data);
+            window.dispatchEvent(new CustomEvent('madrasa_data_updated', { detail: { key: parsed.key, fromTab: true } }));
+          } else {
+            void this.reloadCacheFromIdb();
+          }
+        } catch {
+          void this.reloadCacheFromIdb();
+        }
+      }
+    });
+  }
+
+  private async reloadCacheFromIdb(): Promise<void> {
+    for (const key of Array.from(IDB_KEYS)) {
+      try {
+        const val = await idb.get<any>(key, undefined);
+        if (val !== undefined) this.dataCache.set(key, val);
+      } catch {}
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('madrasa_data_updated', { detail: { fromTab: true } }));
+    }
   }
 
   /** Async startup: load all tables from IDB into memory cache, then sync isolated tenant data from Cloud */
@@ -258,12 +293,78 @@ class DataService {
 
     await Promise.all(promises);
     this.cacheReady = true;
+    this.runLegacyCleanupMigration();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('madrasa_db_ready'));
     }
 
     // Background Cloud SaaS Sync (isolated per hostname/tenant)
     void this.initCloudSync();
+  }
+
+  /** One-time idempotent cleanup for legacy placeholder fields (fake DOB/gender/failed-DMC remarks & stale credit) */
+  private runLegacyCleanupMigration(): void {
+    const settings = this.getSettings();
+    if (settings.legacyCleanupDone) return;
+
+    const students = this.getStorage<Student[]>('students', []);
+    let studentsChanged = false;
+    const cleanedStudents = students.map((s) => {
+      const next = { ...s };
+      let dirty = false;
+      if (next.dob === '2014-01-01') {
+        next.dob = '';
+        dirty = true;
+      }
+      if (/^(ahmed|muhammad|ali|tariq|zain|bilal|usman|hamza)\b/i.test(next.fullName || '') && next.gender === 'Female') {
+        next.gender = 'Male';
+        dirty = true;
+      }
+      if (dirty) studentsChanged = true;
+      return next;
+    });
+
+    // Reconcile any legacy fee overpayments into student advanceCredit once
+    const fees = this.getStorage<StudentFee[]>('fees', []);
+    if (cleanedStudents.length > 0 && fees.length > 0) {
+      const groupedPaid = new Map<string, { studentId: number; paid: number; net: number }>();
+      for (const f of fees) {
+        const key = `${f.studentId}:${f.periodYear}:${f.periodMonth}`;
+        const cur = groupedPaid.get(key) || { studentId: f.studentId, paid: 0, net: Number(f.netDue ?? f.monthlyFee ?? 0) };
+        cur.paid += Number(f.amountPaid || 0);
+        if (f.netDue !== undefined) cur.net = Number(f.netDue);
+        groupedPaid.set(key, cur);
+      }
+      for (const item of groupedPaid.values()) {
+        if (item.paid > item.net && item.net > 0) {
+          const idx = cleanedStudents.findIndex((s) => s.id === item.studentId);
+          if (idx >= 0 && !cleanedStudents[idx].advanceCredit) {
+            cleanedStudents[idx].advanceCredit = item.paid - item.net;
+            studentsChanged = true;
+          }
+        }
+      }
+    }
+
+    if (studentsChanged) {
+      this.setStorage('students', cleanedStudents);
+    }
+
+    const results = this.getStorage<Result[]>('results', []);
+    let resultsChanged = false;
+    const cleanedResults = results.map((r) => {
+      const pct = Number(r.percentage ?? 0);
+      if (pct > 0 && pct < 40 && r.remarks && /promoted|excellent|congratulations|کامیاب|شاندار/i.test(r.remarks)) {
+        resultsChanged = true;
+        return { ...r, grade: 'F', remarks: 'Failed — Needs Improvement' };
+      }
+      return r;
+    });
+    if (resultsChanged) {
+      this.setStorage('results', cleanedResults);
+    }
+
+    this.setStorage('settings', { ...settings, legacyCleanupDone: true });
   }
 
   private async initCloudSync(): Promise<void> {
@@ -337,6 +438,7 @@ class DataService {
         }
 
         if (updatedAny && typeof window !== 'undefined') {
+          this.runLegacyCleanupMigration();
           window.dispatchEvent(new CustomEvent('madrasa_db_ready'));
         }
       } else {
@@ -412,12 +514,18 @@ class DataService {
     }
   }
 
-  /** Write: update in-memory cache immediately + persist to IDB & Tenant Cloud async */
+  /** Write: update in-memory cache immediately + persist to IDB, Cross-Tab BroadcastChannel & Tenant Cloud async */
   private setStorage<T>(key: string, data: T): void {
     if (IDB_KEYS.has(key)) {
       this.dataCache.set(key, data);
       idb.set(key, data).catch(() => {});
       this.queueCloudPush(key, data);
+      try {
+        this.tabSyncChannel?.postMessage({ key, data });
+      } catch {}
+      try {
+        localStorage.setItem(`${PREFIX}tab_sync_ping`, JSON.stringify({ key, data, ts: Date.now() }));
+      } catch {}
     } else {
       localStorage.setItem(`${PREFIX}${key}`, JSON.stringify(data));
     }
@@ -570,9 +678,15 @@ class DataService {
     }
 
     const users = this.getUsers();
-    const adminIndex = users.findIndex((u) => u.role === 'admin');
+    let adminIndex = users.findIndex((u) => u.role === 'admin');
     if (adminIndex === -1) {
-      return { success: false, message: 'ایڈمن اکاؤنٹ سسٹم میں نہیں ملا۔' };
+      users.unshift({
+        ...INITIAL_USERS[0],
+        username: trimmedUsername,
+        password: newPassword?.trim() || '',
+        twoFactorEnabled: false,
+      });
+      adminIndex = 0;
     }
 
     // Check if new username is already taken by another non-admin user
@@ -580,12 +694,12 @@ class DataService {
       (u, idx) => idx !== adminIndex && u.username.toLowerCase() === trimmedUsername
     );
     if (usernameConflict) {
-      return { success: false, message: 'یہ یوزر نیم پہلے سے کسی دوسرے صارف کے پاس موجود ہے۔' };
+      return { success: false, message: 'This username is already assigned to another user.' };
     }
 
     if (newPassword !== undefined && newPassword.trim().length > 0) {
       if (newPassword.trim().length < 4) {
-        return { success: false, message: 'پاس ورڈ کم از کم 4 حروف یا ہندسوں پر مشتمل ہونا چاہیے۔' };
+        return { success: false, message: 'Password must be at least 4 characters long.' };
       }
       users[adminIndex].password = newPassword.trim();
     }
@@ -824,10 +938,16 @@ class DataService {
 
   getNextAdmissionNo(): string {
     const list = this.getStudents();
-    const maxNum = list.reduce((acc, s) => {
+    const settings = this.getSettings();
+    let maxNum = Number(settings.lastAdmissionSeq || 0);
+    maxNum = list.reduce((acc, s) => {
       const m = String(s.admissionNo || '').match(/(\d+)$/);
       return m ? Math.max(acc, Number(m[1])) : acc;
-    }, list.length);
+    }, Math.max(maxNum, list.length));
+    for (const log of this.getAuditLogs()) {
+      const m = String(log.details || '').match(/STD-(\d+)/i);
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    }
     let candidate = maxNum + 1;
     while (list.some((s) => s.admissionNo.toLowerCase() === `std-${String(candidate).padStart(4, '0')}`)) {
       candidate++;
@@ -840,6 +960,14 @@ class DataService {
     const adm = String(student.admissionNo || '').trim() || this.getNextAdmissionNo();
     if (list.some((s) => s.admissionNo.trim().toLowerCase() === adm.toLowerCase())) {
       throw new Error(`Duplicate admission number (${adm}). Please use a unique Admission No.`);
+    }
+    const seqMatch = adm.match(/(\d+)$/);
+    if (seqMatch) {
+      const seqVal = parseInt(seqMatch[1], 10);
+      const settings = this.getSettings();
+      if (Number.isFinite(seqVal) && seqVal > Number(settings.lastAdmissionSeq || 0)) {
+        this.updateSettings({ lastAdmissionSeq: seqVal });
+      }
     }
     const newId = list.length > 0 ? Math.max(...list.map((s) => s.id)) + 1 : 1;
     const newStudent: Student = { ...student, id: newId, admissionNo: adm };
@@ -866,6 +994,15 @@ class DataService {
   deleteStudent(id: number): void {
     const allStudents = this.getStudents();
     const target = allStudents.find((s) => s.id === id);
+    // Preserve highest issued admission sequence before removing the student so deleted IDs are never re-issued
+    const seqMatch = String(target?.admissionNo || '').match(/(\d+)$/);
+    if (seqMatch) {
+      const deletedSeq = parseInt(seqMatch[1], 10);
+      const settings = this.getSettings();
+      if (Number.isFinite(deletedSeq) && deletedSeq > Number(settings.lastAdmissionSeq || 0)) {
+        this.updateSettings({ lastAdmissionSeq: deletedSeq });
+      }
+    }
     this.setStorage('students', allStudents.filter((s) => s.id !== id));
 
     const users = this.getUsers().filter((u) => !(u.role === 'student' && u.studentId === id));
@@ -1138,9 +1275,9 @@ class DataService {
     this.setStorage('attendance', updated);
   }
 
-  // Attendance breakdown by Qari / Teacher for a given date
+  // Attendance breakdown by Qari / Teacher for a given local date
   getTeacherAttendanceSummary(date?: string) {
-    const targetDate = date || new Date().toISOString().split('T')[0];
+    const targetDate = date || getLocalTodayIso();
     const teachers = this.getTeachers();
     const classes = this.getClasses();
     const students = this.getStudents();
@@ -1151,13 +1288,16 @@ class DataService {
         (c) =>
           c.teacherId === t.id ||
           (t.assignedClassId && c.id === t.assignedClassId) ||
+          (Array.isArray(t.assignedClassIds) && t.assignedClassIds.includes(c.id)) ||
           (c.teacherName && (c.teacherName === t.fullName || c.teacherName === t.fullNameUrdu))
       );
-      const tClassIds = tClasses.map((c) => c.id);
-      const tStudents = students.filter((s) => s.classId && tClassIds.includes(s.classId));
-      const tStudentIds = tStudents.map((s) => s.id);
+      const tClassIds = new Set(tClasses.map((c) => c.id));
+      const tStudents = Array.from(
+        new Map(students.filter((s) => s.classId && tClassIds.has(s.classId)).map((s) => [s.id, s])).values()
+      );
+      const tStudentIds = new Set(tStudents.map((s) => s.id));
 
-      const records = attendance.filter((a) => tStudentIds.includes(a.studentId));
+      const records = attendance.filter((a) => tStudentIds.has(a.studentId));
       const isMarked = records.length > 0;
 
       const presentCount = records.filter((r) => r.status === 'Present').length;
@@ -1600,30 +1740,46 @@ class DataService {
 
   checkTimetableClash(period: Omit<TimetablePeriod, 'id'>, excludeId?: string): { hasClash: boolean; reason?: string } {
     const all = this.getStorage<TimetablePeriod[]>('timetable', INITIAL_TIMETABLE_PERIODS).filter(p => p.id !== excludeId);
-    
-    // Check teacher clash: Is teacher booked at the same day & period?
-    const teacherConflict = all.find(p => 
-      p.dayOfWeek === period.dayOfWeek && 
-      p.periodNumber === period.periodNumber && 
-      p.teacherId === period.teacherId
-    );
+    const parseMin = (tStr?: string): number | null => {
+      const m = String(tStr || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+      if (!m) return null;
+      let hh = parseInt(m[1], 10);
+      const mm = parseInt(m[2], 10);
+      const ap = (m[3] || '').toUpperCase();
+      if (ap === 'PM' && hh < 12) hh += 12;
+      if (ap === 'AM' && hh === 12) hh = 0;
+      return hh * 60 + mm;
+    };
+    const slotsOverlap = (a: TimetablePeriod, b: Omit<TimetablePeriod, 'id'>): boolean => {
+      if (a.dayOfWeek !== b.dayOfWeek) return false;
+      if (a.periodNumber === b.periodNumber) return true;
+      const aStart = parseMin(a.startTime);
+      const aEnd = parseMin(a.endTime);
+      const bStart = parseMin(b.startTime);
+      const bEnd = parseMin(b.endTime);
+      if (aStart !== null && aEnd !== null && bStart !== null && bEnd !== null && aEnd > aStart && bEnd > bStart) {
+        return aStart < bEnd && bStart < aEnd;
+      }
+      return false;
+    };
+
+    // Check teacher clash (period number OR overlapping clock time)
+    const teacherConflict = all.find(p => p.teacherId === period.teacherId && slotsOverlap(p, period));
     if (teacherConflict) {
       return { 
         hasClash: true, 
-        reason: `Teacher "${period.teacherName}" is already scheduled with "${teacherConflict.className}" during Period ${period.periodNumber} on ${period.dayOfWeek}!` 
+        reason: `Teacher "${period.teacherName}" is already scheduled with "${teacherConflict.className}" (${teacherConflict.startTime}–${teacherConflict.endTime}, Period ${teacherConflict.periodNumber}) on ${period.dayOfWeek}!` 
       };
     }
 
-    // Check room clash
-    const roomConflict = all.find(p => 
-      p.dayOfWeek === period.dayOfWeek && 
-      p.periodNumber === period.periodNumber && 
-      p.roomNo.toLowerCase().trim() === period.roomNo.toLowerCase().trim()
+    // Check room clash (period number OR overlapping clock time)
+    const roomConflict = all.find(
+      p => p.roomNo.toLowerCase().trim() === period.roomNo.toLowerCase().trim() && slotsOverlap(p, period)
     );
     if (roomConflict) {
       return { 
         hasClash: true, 
-        reason: `Room "${period.roomNo}" is already occupied by "${roomConflict.className}" (${roomConflict.subjectName}) during Period ${period.periodNumber} on ${period.dayOfWeek}!` 
+        reason: `Room "${period.roomNo}" is already occupied by "${roomConflict.className}" (${roomConflict.subjectName}, ${roomConflict.startTime}–${roomConflict.endTime}) on ${period.dayOfWeek}!` 
       };
     }
 
@@ -1985,13 +2141,14 @@ class DataService {
       toClassId: number;
       status: 'Promoted' | 'Retained' | 'Graduated';
       remarks?: string;
+      preserveFees?: boolean;
     }[]
   ): AcademicPromotionHistory[] {
     const historyList = this.getPromotionHistory();
     const students = this.getStudents();
     const classes = this.getClasses();
     const now = new Date().toISOString();
-    const academicYear = this.getSettings().academicYear || '2026-2027';
+    const academicYear = this.getSettings().academicYear || '2026/2027';
 
     promotions.forEach(p => {
       const student = students.find(s => s.id === p.studentId);
@@ -2012,7 +2169,7 @@ class DataService {
 
       historyList.unshift(historyItem);
 
-      // Mutate student profile & apply target class fee on promotion
+      // Mutate student profile while preserving existing custom fees & sibling concessions unless explicitly overridden
       if (p.status === 'Graduated') {
         student.status = 'Graduated';
       } else {
@@ -2020,7 +2177,7 @@ class DataService {
         const targetClass = classes.find(c => c.id === p.toClassId);
         if (targetClass) {
           student.className = targetClass.name;
-          if (targetClass.feeAmount > 0 && p.status === 'Promoted') {
+          if (p.preserveFees === false && targetClass.feeAmount > 0 && p.status === 'Promoted') {
             student.monthlyFee = targetClass.feeAmount;
           }
         }

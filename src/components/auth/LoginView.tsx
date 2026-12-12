@@ -87,106 +87,47 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     setRecoveryBusy(true);
     setRecoveryMsg(null);
 
-    if (/^MBA-SAAS-/i.test(val)) {
-      const res = await saasSubscriptionService.verifyRecoveryKey(val);
-      setRecoveryBusy(false);
-      if (res.verified) {
-        setRecoveryVerified(true);
-        setRecoveryMsg({ ok: true, text: res.message });
-      } else {
-        setRecoveryMsg({ ok: false, text: res.message });
-      }
-      return;
-    }
-
     if (recoveryOtpSent) {
       const res = await saasSubscriptionService.verifyRecoveryOtp(val, recoveryOtpCode);
       setRecoveryBusy(false);
       if (res.verified) {
+        if (res.recoveryToken) setRecoveryToken(res.recoveryToken);
         setRecoveryVerified(true);
-        setRecoveryMsg({ ok: true, text: res.message });
+        setRecoveryMsg({ ok: true, text: isEn ? res.message : 'OTP تصدیق ہو گئی! اب نیا ایڈمن پاس ورڈ سیٹ کریں۔' });
       } else {
-        setRecoveryMsg({ ok: false, text: res.message });
+        setRecoveryMsg({ ok: false, text: isEn ? res.message : 'غلط یا مدت ختم OTP کوڈ۔' });
       }
       return;
     }
 
-    if (!val.includes('@')) {
-      const saas = saasSubscriptionService.getSaasCache();
-      const isPaidNonTrial = Boolean(saas && saas.licenseKey && !saas.isTrial && !saas.isLocked);
-      if (isPaidNonTrial) {
-        setRecoveryBusy(false);
-        setRecoveryMsg({
-          ok: false,
-          text: tr(
-            'Paid portals require your Cloud License Key (MBA-SAAS-SCH-...) or registered Email OTP.',
-            'پیڈ پورٹل کے لیے کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) یا رجسٹرڈ ای میل OTP درج کریں۔'
-          ),
-        });
-        return;
-      }
-      const normDigits = (s: string) => String(s || '').replace(/[^0-9]/g, '').replace(/^0+/, '').slice(-10);
-      const normInput = normDigits(val);
-      const regPhones = [
-        settings.phonePrimary,
-        settings.phoneSecondary,
-        sessionStorage.getItem('mba_school_phone') || '',
-        dataService.getAdminUser().phone || '',
-      ]
-        .map(normDigits)
-        .filter((p) => p.length >= 6);
-
+    if (val.includes('@')) {
+      const otpRes = await saasSubscriptionService.requestRecoveryOtp(val);
       setRecoveryBusy(false);
-      if (normInput.length >= 6 && regPhones.some((rp) => rp === normInput)) {
-        setRecoveryVerified(true);
-        setRecoveryMsg({
-          ok: true,
-          text: tr(
-            'Trial phone verified! Set your new Admin password below.',
-            'رجسٹرڈ فون نمبر کی تصدیق ہو گئی! اب نیا ایڈمن پاس ورڈ سیٹ کریں۔'
-          ),
-        });
+      if (otpRes.sent) {
+        setRecoveryOtpSent(true);
+        setRecoveryMsg({ ok: true, text: otpRes.message });
       } else {
         setRecoveryMsg({
           ok: false,
-          text: tr(
-            'Phone number did not match registered School Phone. Enter your registered Trial Phone/Email or Cloud License Key.',
-            'فون نمبر رجسٹرڈ اسکول فون سے مطابقت نہیں رکھتا۔ درست رجسٹرڈ فون، ای میل یا کلاؤڈ لائسنس کی درج کریں۔'
-          ),
+          text: isEn ? otpRes.message : 'ای میل OTP دستیاب نہیں ہے۔ براہ کرم اپنا کلاؤڈ لائسنس کی یا ریکوری کی درج کریں۔',
         });
       }
       return;
     }
 
-    const saasEmailCheck = saasSubscriptionService.getSaasCache();
-    const isTrialWorkspace = !saasEmailCheck || saasEmailCheck.isTrial || !saasEmailCheck.licenseKey;
-    const regEmails = [
-      settings.email,
-      sessionStorage.getItem('mba_school_email') || '',
-    ]
-      .map((em) => String(em || '').trim().toLowerCase())
-      .filter((em) => em.includes('@'));
-
-    if (isTrialWorkspace && regEmails.includes(val.toLowerCase())) {
-      setRecoveryBusy(false);
-      setRecoveryVerified(true);
-      setRecoveryMsg({
-        ok: true,
-        text: tr(
-          'Registered Trial Email verified! Set your new Admin password below.',
-          'رجسٹرڈ ٹرائل ای میل کی تصدیق ہو گئی! اب نیا ایڈمن پاس ورڈ سیٹ کریں۔'
-        ),
-      });
-      return;
-    }
-
-    const otpRes = await saasSubscriptionService.requestRecoveryOtp(val);
+    const res = await saasSubscriptionService.verifyRecoveryKey(val);
     setRecoveryBusy(false);
-    if (otpRes.sent) {
-      setRecoveryOtpSent(true);
-      setRecoveryMsg({ ok: true, text: otpRes.message });
+    if (res.verified) {
+      if (res.recoveryToken) setRecoveryToken(res.recoveryToken);
+      setRecoveryVerified(true);
+      setRecoveryMsg({ ok: true, text: isEn ? res.message : 'لائسنس / ریکوری کی تصدیق ہو گئی! اب نیا پاس ورڈ سیٹ کریں۔' });
     } else {
-      setRecoveryMsg({ ok: false, text: otpRes.message });
+      setRecoveryMsg({
+        ok: false,
+        text: isEn
+          ? 'Verification failed. Please check your Cloud License Key or Recovery Key, or request an Email OTP.'
+          : 'تصدیق ناکام رہی۔ اپنا کلاؤڈ لائسنس کی یا ریکوری کی چیک کریں، یا ای میل OTP استعمال کریں۔',
+      });
     }
   };
 
@@ -195,22 +136,36 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     if (!recoveryVerified) return;
     const adminUser = dataService.getAdminUser();
     const cleanPwd = recoveryNewPwd.trim();
+    if (cleanPwd.length < 4) {
+      setRecoveryMsg({ ok: false, text: isEn ? 'Password must be at least 4 characters long.' : 'پاس ورڈ کم از کم 4 حروف پر مشتمل ہونا چاہیے۔' });
+      return;
+    }
     const res = dataService.updateAdminCredentials(adminUser.username, cleanPwd);
     if (!res.success) {
-      setRecoveryMsg({ ok: false, text: res.message });
+      setRecoveryMsg({ ok: false, text: isEn ? res.message : 'پاس ورڈ محفوظ کرنے میں ناکامی۔' });
       return;
     }
     fetch(`${CLOUD_BACKEND_URL}/api/saas/update-tenant-password`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ domain: getTenantDomain(), username: adminUser.username, newPassword: cleanPwd }),
+      body: JSON.stringify({ domain: getTenantDomain(), username: adminUser.username, newPassword: cleanPwd, recoveryToken }),
     }).catch(() => {});
     setSelectedRole('admin');
     setUsername(adminUser.username);
     setPassword(cleanPwd);
+    setRecoveryToken('');
     setShowRecovery(false);
     setErrorMessage('');
   };
+
+  const [recoveryToken, setRecoveryToken] = useState<string>('');
+  const [showRecoveryPwd, setShowRecoveryPwd] = useState<boolean>(false);
+  const [saasHealth, setSaasHealth] = useState(() => saasSubscriptionService.getHealth());
+  React.useEffect(() => {
+    const refresh = () => setSaasHealth(saasSubscriptionService.getHealth());
+    window.addEventListener('school_subscription_changed', refresh);
+    return () => window.removeEventListener('school_subscription_changed', refresh);
+  }, []);
 
   const handleRoleTabChange = (role: Role) => {
     setSelectedRole(role);
@@ -265,8 +220,26 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
             const d = await r.json().catch(() => null);
             if (r.ok && d?.authenticated) {
               const adm = dataService.getAdminUser();
-              dataService.updateAdminCredentials(username.trim() || adm.username, password.trim());
-              user = dataService.authenticate(username.trim() || adm.username, password.trim());
+              const resolvedUser = d.adminUser || adm.username || 'admin';
+              dataService.updateAdminCredentials(resolvedUser, password.trim());
+              if (d.shopName || d.ownerName || d.phone || d.email || d.city) {
+                const curS = dataService.getSettings();
+                const isPlaceholderName = !curS.schoolNameEn || curS.schoolNameEn.endsWith(' Educational Institute') || curS.schoolNameEn === 'Oxford Grammar Public School';
+                dataService.updateSettings({
+                  ...(d.shopName && isPlaceholderName ? {
+                    schoolNameEn: d.shopName,
+                    schoolNameUr: d.shopName,
+                    madrasaNameEn: d.shopName,
+                    madrasaNameUr: d.shopName,
+                    dmcHeaderNote: d.shopName,
+                  } : {}),
+                  ...(d.ownerName && (!curS.principalNameEn || curS.principalNameEn === 'Principal / Administrator') ? { principalNameEn: d.ownerName } : {}),
+                  ...(d.phone && !curS.phonePrimary ? { phonePrimary: d.phone } : {}),
+                  ...(d.email && !curS.email ? { email: d.email } : {}),
+                  ...(d.city && (!curS.address || curS.address === 'Main Campus') ? { address: d.city } : {}),
+                });
+              }
+              user = dataService.authenticate(resolvedUser, password.trim());
             }
           } catch {}
         }
@@ -425,10 +398,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                 <div className="mt-2.5 flex items-center gap-2">
                   <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/40 border border-white/25 text-white/90 ${fontCls}`}>
                     {tr(
-                      `Academic Session ${settings.academicYear || '2025/2026'}`,
-                      `تعلیمی سال ${settings.academicYear || '2025/2026'}`,
-                      `تعلیمي کال ${settings.academicYear || '2025/2026'}`,
-                      `العام الدراسي ${settings.academicYear || '2025/2026'}`
+                      `Academic Session ${settings.academicYear || '2026/2027'}`,
+                      `تعلیمی سال ${settings.academicYear || '2026/2027'}`,
+                      `تعلیمي کال ${settings.academicYear || '2026/2027'}`,
+                      `العام الدراسي ${settings.academicYear || '2026/2027'}`
                     )}
                   </span>
                 </div>
@@ -451,32 +424,33 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
         {/* Right Form Panel */}
         <div className="md:w-5/12 p-6 sm:p-8 flex flex-col justify-between bg-white dark:bg-stone-900">
           <div>
-            {(() => {
-              const qp = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-              const customShop = qp?.get('shop');
-              const isTrialLink = qp?.get('trial') === '1' || Boolean(customShop);
-              if (!isTrialLink) return null;
-              return (
-                <div dir={isEn ? 'ltr' : 'rtl'} className="mb-3.5 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-lime-400/20 to-emerald-500/15 border border-emerald-500/35 text-xs flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className={`text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-lime-300 ${fontCls}`}>
-                      ⚡ {tr('1-Month Campus Trial Workspace', '1 ماہ کا کیمپس ٹرائل ورک اسپیس', 'د ۱ میاشتې ازمایښتي کیمپس', 'مساحة تجربة الحرم لمدة شهر')}
-                    </div>
-                    <div className="font-bold text-stone-900 dark:text-white truncate">
-                      {customShop || (isEn ? instituteNameEn : instituteNameUr)}
-                    </div>
-                    <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 mt-0.5">
-                      {isEn
-                        ? 'Default Admin: admin / madrasa@123 (or signup password · Change in Settings)'
-                        : 'ڈیفالٹ ایڈمن: admin / madrasa@123 (یا ٹرائل پاس ورڈ · سیٹنگز سے تبدیل کریں)'}
-                    </div>
+            {saasHealth.isCloudSaas && (saasHealth.isTrial || saasHealth.isLocked) && (
+              <div dir={isEn ? 'ltr' : 'rtl'} className={`mb-3.5 px-3.5 py-2.5 rounded-2xl border text-xs flex items-center justify-between gap-2 ${
+                saasHealth.isLocked
+                  ? 'bg-rose-500/10 border-rose-500/40'
+                  : 'bg-gradient-to-r from-lime-400/20 to-emerald-500/15 border-emerald-500/35'
+              }`}>
+                <div className="min-w-0">
+                  <div className={`text-[10px] font-black uppercase tracking-wider ${saasHealth.isLocked ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-lime-300'} ${fontCls}`}>
+                    ⚡ {saasHealth.isLocked
+                      ? tr('Trial Expired / Activation Required', 'ٹرائل ختم / ایکٹیویشن درکار ہے', 'ازمایښت پای ته ورسېد', 'انتهت الفترة التجريبية')
+                      : tr('1-Month Campus Trial Workspace', '1 ماہ کا کیمپس ٹرائل ورک اسپیس', 'د ۱ میاشتې ازمایښتي کیمپس', 'مساحة تجربة الحرم لمدة شهر')}
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 dark:bg-lime-400 text-white dark:text-slate-950 font-black text-[10px] shrink-0">
-                    {tr('30D ACTIVE', '30 دن فعال', '۳۰ ورځې فعال', '30 يوماً نشط')}
-                  </span>
+                  <div className="font-bold text-stone-900 dark:text-white truncate">
+                    {saasHealth.clientName || (isEn ? instituteNameEn : instituteNameUr)}
+                  </div>
                 </div>
-              );
-            })()}
+                <span className={`px-2 py-0.5 rounded-full font-black text-[10px] shrink-0 ${
+                  saasHealth.isLocked
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-emerald-600 dark:bg-lime-400 text-white dark:text-slate-950'
+                }`}>
+                  {saasHealth.isLocked
+                    ? tr('EXPIRED', 'ختم شدہ', 'ختم شوی', 'منتهي')
+                    : `${saasHealth.daysRemaining}D ACTIVE`}
+                </span>
+              </div>
+            )}
             {/* Header with Dark Mode & Language Switcher */}
             <div className="flex items-start justify-between gap-2 pb-2">
               <div className="space-y-1">
@@ -660,7 +634,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                 {selectedRole === 'admin' ? (
                   <div className="p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 text-xs flex items-center gap-2">
                     <ShieldCheck className="h-4 w-4 text-[#0A6B63] shrink-0" />
-                    <span>{isEn ? 'Secure Admin Portal — 2FA & encrypted data protection' : 'محفوظ ایڈمن پورٹل — براہ کرم اپنی تصدیق شدہ شناخت اور پاس ورڈ درج کریں۔'}</span>
+                    <span>
+                      {(settings.twoFactorAdminRequired || dataService.getAdminUser()?.twoFactorEnabled)
+                        ? tr('Secure Admin Portal — 2FA & private tenant session protection', 'محفوظ ایڈمن پورٹل — 2FA و پرائیویٹ سیشن پروٹیکشن')
+                        : tr('Secure Admin Portal — Private tenant session protection', 'محفوظ ایڈمن پورٹل — پرائیویٹ سیشن پروٹیکشن')}
+                    </span>
                   </div>
                 ) : selectedRole === 'teacher' ? (
                   <div className="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 text-teal-900 dark:text-teal-200 text-xs space-y-1">
@@ -798,8 +776,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                 support@mbasofthub.com
               </a>
               <span>•</span>
-              <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-700 dark:text-emerald-400 font-mono font-semibold hover:underline">
-                +92 303 7700067
+              <a href="https://wa.me/14706857449" target="_blank" rel="noopener noreferrer" className="text-emerald-700 dark:text-emerald-400 font-mono font-semibold hover:underline">
+                +1 470 685 7449
               </a>
             </div>
           </div>
@@ -826,8 +804,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
 
             <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
               {isEn
-                ? 'Admin / Owner: Enter your Portal Cloud License Key (MBA-SAAS-SCH-...) OR your registered Admin Email to receive a 6-digit verification OTP.'
-                : 'ایڈمن / اونر: پاس ورڈ ری سیٹ کے لیے اپنا کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) یا رجسٹرڈ ای میل درج کر کے 6 ہندسوں کا OTP حاصل کریں۔'}
+                ? 'Admin / Owner: Enter your One-Time Recovery Key (MBA-REC-...), Portal Cloud License Key (MBA-SAAS-SCH-...), or registered Admin Email (OTP).'
+                : 'ایڈمن / اونر: اپنا ون ٹائم ریکوری کی (MBA-REC-...)، کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) یا رجسٹرڈ ای میل (OTP) درج کریں۔'}
             </p>
 
             {!recoveryVerified ? (
@@ -838,7 +816,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                   disabled={recoveryOtpSent}
                   value={recoveryInput}
                   onChange={(e) => setRecoveryInput(e.target.value)}
-                  placeholder={isEn ? 'Enter MBA-SAAS-SCH-... key or registered Email' : 'MBA-SAAS-SCH-... یا رجسٹرڈ ای میل'}
+                  placeholder={isEn ? 'Enter MBA-REC-... or MBA-SAAS-... key or Email' : 'MBA-REC-... / MBA-SAAS-... یا رجسٹرڈ ای میل'}
                   className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono"
                 />
                 {recoveryOtpSent && (
@@ -866,19 +844,25 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               </form>
             ) : (
               <form onSubmit={handleResetAdminPassword} className="space-y-2.5">
-                <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between">
-                  <span className="text-stone-600 dark:text-stone-300">{isEn ? 'Your Admin User ID:' : 'آپ کا ایڈمن یوزر آئی ڈی:'}</span>
-                  <strong className="font-mono text-emerald-700 dark:text-emerald-300 text-sm">{dataService.getAdminUser().username}</strong>
+                <div className="relative">
+                  <input
+                    type={showRecoveryPwd ? 'text' : 'password'}
+                    required
+                    minLength={4}
+                    autoComplete="new-password"
+                    value={recoveryNewPwd}
+                    onChange={(e) => setRecoveryNewPwd(e.target.value)}
+                    placeholder={isEn ? 'Enter New Password (min 4 chars)' : 'نیا پاس ورڈ درج کریں (کم از کم 4 حروف)'}
+                    className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl px-3 pe-10 py-2 text-stone-900 dark:text-stone-100 font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRecoveryPwd(!showRecoveryPwd)}
+                    className="absolute end-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 cursor-pointer"
+                  >
+                    {showRecoveryPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
-                <input
-                  type="text"
-                  required
-                  minLength={4}
-                  value={recoveryNewPwd}
-                  onChange={(e) => setRecoveryNewPwd(e.target.value)}
-                  placeholder={isEn ? 'Enter New Password (min 4 chars)' : 'نیا پاس ورڈ درج کریں (کم از کم 4 حروف)'}
-                  className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono"
-                />
                 <button
                   type="submit"
                   style={theme.buttonStyle}
@@ -899,7 +883,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               <span>{tr('MBA SoftHub Helpdesk:', 'ایم بی اے سافٹ ہب ہیلپ ڈیسک:', 'د MBA SoftHub مرسته:', 'دعم MBA SoftHub:')}</span>
               <div className="flex items-center gap-2 font-bold" dir="ltr">
                 <a href="https://wa.me/14706857449" target="_blank" rel="noopener noreferrer" className="text-emerald-600 dark:text-emerald-400 hover:underline">WhatsApp +1 470 685 7449</a>
-                <a href="mailto:info@mbasofthub.com" className="text-sky-600 dark:text-sky-400 hover:underline">info@mbasofthub.com</a>
+                <a href="mailto:support@mbasofthub.com" className="text-sky-600 dark:text-sky-400 hover:underline">support@mbasofthub.com</a>
               </div>
             </div>
           </div>

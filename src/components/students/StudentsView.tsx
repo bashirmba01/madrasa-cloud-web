@@ -203,6 +203,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [promoSourceClassId, setPromoSourceClassId] = useState<number>(classes[0]?.id || 1);
   const [promoTargetClassId, setPromoTargetClassId] = useState<number>(classes[1]?.id || classes[0]?.id || 1);
   const [promoAcademicYear, setPromoAcademicYear] = useState<string>(currentSettings.academicYear || '2026-2027');
+  const [promoPreserveFees, setPromoPreserveFees] = useState<boolean>(true);
   const [selectedPromoStudents, setSelectedPromoStudents] = useState<number[]>([]);
   const [promotionHistory, setPromotionHistory] = useState<AcademicPromotionHistory[]>(() => dataService.getPromotionHistory());
   const [activePromoTab, setActivePromoTab] = useState<'promote' | 'history'>('promote');
@@ -239,6 +240,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       studentId,
       toClassId: mode === 'Graduated' ? promoSourceClassId : promoTargetClassId,
       status: mode,
+      preserveFees: promoPreserveFees,
       remarks: mode === 'Graduated'
         ? `Graduated from session ${promoAcademicYear}`
         : `Promoted to ${classes.find(c => c.id === promoTargetClassId)?.name || 'Next Class'} for session ${promoAcademicYear}`,
@@ -254,7 +256,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           : {
               classId: promoTargetClassId,
               className: tgtCls?.name,
-              ...(tgtCls && tgtCls.feeAmount > 0 ? { monthlyFee: tgtCls.feeAmount } : {}),
+              ...(!promoPreserveFees && tgtCls && tgtCls.feeAmount > 0 ? { monthlyFee: tgtCls.feeAmount } : {}),
             }
       );
     });
@@ -1113,6 +1115,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       />
                     </div>
                   </div>
+
+                  <label className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2 rounded-xl cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={promoPreserveFees}
+                      onChange={(e) => setPromoPreserveFees(e.target.checked)}
+                      className="rounded text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span>
+                      {language === 'en'
+                        ? 'Preserve existing student fees, sibling concessions & scholarships (uncheck to apply target class fee)'
+                        : 'طلباء کی موجودہ فیس اور بہن بھائیوں کی رعایت برقرار رکھیں (نئی کلاس کی فیس لگانے کے لیے ان چیک کریں)'}
+                    </span>
+                  </label>
 
                   {/* Student list selection header */}
                   <div className="flex items-center justify-between px-1">

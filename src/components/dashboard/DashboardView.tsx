@@ -1539,16 +1539,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </button>
           </div>
-        ) : (
-          <StatCard
-            title={isEn ? 'Syllabus Coverage' : 'نصاب و لیکچرز'}
-            value="85%"
-            subtitle={isEn ? 'Curriculum Completion Rate' : 'سلیبس کوریج شرح'}
-            icon={TrendingUp}
-            accent="emerald"
-            onClick={() => onNavigate('portal')}
-          />
-        )}
+        ) : (() => {
+          const tTopics = dataService.getSyllabusTopics(undefined, currentUser?.teacherId);
+          const totalLec = tTopics.reduce((s, tp) => s + Number(tp.totalLectures || 0), 0);
+          const doneLec = tTopics.reduce((s, tp) => s + Number(tp.completedLectures || 0), 0);
+          const pct = totalLec > 0
+            ? Math.round((doneLec / totalLec) * 100)
+            : (tTopics.length > 0 ? Math.round((tTopics.filter(tp => tp.status === 'Completed').length / tTopics.length) * 100) : 0);
+          return (
+            <StatCard
+              title={isEn ? 'Syllabus Coverage' : 'نصاب و لیکچرز'}
+              value={`${pct}%`}
+              subtitle={tTopics.length > 0 ? (isEn ? 'Curriculum Completion Rate' : 'سلیبس کوریج شرح') : (isEn ? 'No syllabus topics yet' : 'ابھی نصاب شامل نہیں')}
+              icon={TrendingUp}
+              accent="emerald"
+              onClick={() => onNavigate('portal')}
+            />
+          );
+        })()}
       </div>
 
       {/* Admin Feature: Teacher Daily Attendance Breakdown (Today) */}
@@ -1564,7 +1572,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {isUrdu ? 'اساتذہ کی کلاس وار حاضری رپورٹ' : "Today's Attendance by Teacher"}
                 </h3>
                 <p className="text-xs text-stone-500 dark:text-stone-400">
-                  {isUrdu ? 'کس استاد کی کلاس کے کتنے طلباء حاضر اور کتنے غیر حاضر ہیں' : 'Classroom presence summary for each assigned teacher'}
+                  {(() => {
+                    const todayKey = getLocalTodayIso();
+                    const uniqMap = new Map<number, AttendanceRecord>();
+                    attendanceRecords.forEach((a) => {
+                      if (a.date === todayKey) uniqMap.set(a.studentId, a);
+                    });
+                    const uniqArr = Array.from(uniqMap.values());
+                    const uPres = uniqArr.filter((a) => a.status === 'Present').length;
+                    const uAbs = uniqArr.filter((a) => a.status === 'Absent').length;
+                    return isUrdu
+                      ? `مجموعی طلباء: ${students.length} • آج حاضر: ${uPres} • غیر حاضر: ${uAbs}`
+                      : `Total Enrolled: ${students.length} unique students • Marked Today: ${uPres} Present / ${uAbs} Absent`;
+                  })()}
                 </p>
               </div>
             </div>

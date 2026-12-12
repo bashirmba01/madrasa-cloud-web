@@ -103,7 +103,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       bankAccount: '',
       status: 'Active',
       username: `teacher${nextNum}`,
-      password: `TCH${Math.floor(100000 + Math.random() * 900000)}`,
+      password: '',
       assignedClassId: classes[0]?.id || 1,
       assignedClassIds: classes[0]?.id ? [classes[0].id] : [],
       twoFactorEnabled: false,
@@ -284,8 +284,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                       {teacherAnalytics.syllabusProgressPct}%
                     </span>
                   </div>
-                  <div className="p-1.5 rounded-xl bg-stone-50 dark:bg-stone-800/60">
-                    <span className="text-stone-400 block font-semibold">{isEn ? 'Pending Handover' : 'ہینڈ اوور بقایا'}</span>
+                  <div className="p-1.5 rounded-xl bg-stone-50 dark:bg-stone-800/60" title={isEn ? 'Classroom fees collected by teacher awaiting deposit to Admin' : 'استاد کی وصول کردہ فیس جو ایڈمن کو جمع کرانا باقی ہے'}>
+                    <span className="text-stone-400 block font-semibold">{isEn ? 'Cash Handover' : 'ہینڈ اوور بقایا'}</span>
                     <span className="font-bold text-amber-600 font-mono text-xs">
                       {formatCurrency(teacherAnalytics.pendingAmount)}
                     </span>
@@ -843,15 +843,25 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-semibold text-stone-600 dark:text-stone-400 mb-1">
-                      {editingTeacher ? (isEn ? 'New Password (leave blank to keep)' : 'نیا پاس ورڈ (نہ بدلنے کے لیے خالی چھوڑیں)') : (isEn ? 'Password *' : 'پاس ورڈ (Password) *')}
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[10px] font-semibold text-stone-600 dark:text-stone-400">
+                        {editingTeacher ? (isEn ? 'New Password (leave blank to keep)' : 'نیا پاس ورڈ (نہ بدلنے کے لیے خالی چھوڑیں)') : (isEn ? 'Password *' : 'پاس ورڈ (Password) *')}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setFormData({ ...formData, password: `Tch#${Math.random().toString(36).slice(2, 8)}` })}
+                        className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                      >
+                        {isEn ? 'Generate' : 'پاس ورڈ بنائیں'}
+                      </button>
+                    </div>
                     <input
                       type="password"
                       required={!editingTeacher}
+                      autoComplete="new-password"
                       value={formData.password}
                       onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      placeholder={editingTeacher ? 'Leave blank to keep current password' : 'Set initial password'}
+                      placeholder={editingTeacher ? 'Leave blank to keep current password' : 'Set unique password'}
                       className="w-full font-mono bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>

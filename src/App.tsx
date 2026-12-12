@@ -99,14 +99,34 @@ const AppContent: React.FC = () => {
   // Multi-Tenant Cloud SaaS Subscription Sync & Revocation Watchdog
   useEffect(() => {
     if (!isCloudSaasMode()) return;
-    void saasSubscriptionService.syncSaasDomainStatus().then(() => refreshSaasHealth());
-    const onSubChanged = () => refreshSaasHealth();
-    window.addEventListener('school_subscription_changed', onSubChanged);
+    const syncBranding = () => {
+      const h = saasSubscriptionService.getHealth();
+      setSaasHealth(h);
+      if (h.isCloudSaas && h.clientName) {
+        const cur = dataService.getSettings();
+        const isGeneric =
+          !cur.schoolNameEn ||
+          cur.schoolNameEn === 'Oxford Grammar Public School' ||
+          cur.schoolNameEn.endsWith(' Educational Institute');
+        if (isGeneric && !h.clientName.endsWith(' Institute')) {
+          const updated = dataService.updateSettings({
+            schoolNameEn: h.clientName,
+            schoolNameUr: h.clientName,
+            madrasaNameEn: h.clientName,
+            madrasaNameUr: h.clientName,
+            dmcHeaderNote: h.clientName,
+          });
+          setSettings(updated);
+        }
+      }
+    };
+    void saasSubscriptionService.syncSaasDomainStatus().then(syncBranding);
+    window.addEventListener('school_subscription_changed', syncBranding);
     const timer = setInterval(() => {
       void saasSubscriptionService.syncSaasDomainStatus();
     }, 30000);
     return () => {
-      window.removeEventListener('school_subscription_changed', onSubChanged);
+      window.removeEventListener('school_subscription_changed', syncBranding);
       clearInterval(timer);
     };
   }, []);
@@ -388,10 +408,14 @@ const AppContent: React.FC = () => {
     ? progress.filter((p) => scopedStudentIds.includes(p.studentId) || p.teacherId === currentTeacherId)
     : progress;
 
-  // Attendance rate for current context (Institutional for admin, classroom for teacher)
+  // Attendance rate for current context (Institutional for admin, classroom for teacher — deduplicated by studentId)
   const todayStr = getLocalTodayIso();
   const contextAttendance = isTeacher ? scopedAttendance : attendance;
-  const todayContextAtt = contextAttendance.filter((a) => a.date === todayStr);
+  const todayDedupMap = new Map<number, AttendanceRecord>();
+  contextAttendance.forEach((a) => {
+    if (a.date === todayStr) todayDedupMap.set(a.studentId, a);
+  });
+  const todayContextAtt = Array.from(todayDedupMap.values());
   const presentCount = todayContextAtt.filter((a) => a.status === 'Present').length;
   const attendanceRate = todayContextAtt.length > 0 ? Math.round((presentCount / todayContextAtt.length) * 100) : 0;
 
