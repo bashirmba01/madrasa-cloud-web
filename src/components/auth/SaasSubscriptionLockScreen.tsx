@@ -264,8 +264,8 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
         </div>
 
         <div className="flex flex-wrap items-center justify-between text-[11px] text-slate-400">
-          <span className="flex items-center gap-1"><Phone className="w-3 h-3 text-emerald-400" /> +92 303 7700067</span>
-          <span className="flex items-center gap-1"><Mail className="w-3 h-3 text-cyan-400" /> mbasofthub@gmail.com</span>
+          <span className="flex items-center gap-1"><Phone className="w-3 h-3 text-emerald-400" /> +1 470 685 7449</span>
+          <span className="flex items-center gap-1"><Mail className="w-3 h-3 text-cyan-400" /> info@mbasofthub.com</span>
         </div>
       </div>
     </div>

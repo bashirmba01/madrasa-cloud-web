@@ -241,7 +241,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     for (let offset = 6; offset >= 0; offset--) {
       const d = new Date();
       d.setDate(d.getDate() - offset);
-      const dayKey = d.toISOString().split('T')[0];
+      const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       const label = offset === 0 ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short' });
       const dayFees = allFees
         .filter(f => f.paymentDate?.startsWith(dayKey))
@@ -289,7 +289,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [radarTab, setRadarTab] = useState<'attendance' | 'fees' | 'exams'>('attendance');
 
   // Today Attendance stats calculation
-  const todayDateStr = React.useMemo(() => new Date().toISOString().split('T')[0], []);
+  const todayDateStr = React.useMemo(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }, []);
   const todayRecords = React.useMemo(() => {
     return (attendanceRecords && attendanceRecords.length > 0)
       ? attendanceRecords.filter((a) => a.date === todayDateStr)

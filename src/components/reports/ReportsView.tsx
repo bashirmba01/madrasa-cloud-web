@@ -125,8 +125,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </h3>
             <p className="text-xs text-stone-500">کلاؤڈ ڈیٹا بیس سے خودکار حساب کتاب</p>
           </div>
-          <span className="font-mono text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-            Status: Balanced
+          <span className={`font-mono text-xs font-bold px-3 py-1 rounded-full border ${totalIncome - totalExpense >= 0 ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'}`}>
+            {totalIncome - totalExpense >= 0 ? 'Status: Surplus / Balanced' : 'Status: Deficit'}
           </span>
         </div>
 

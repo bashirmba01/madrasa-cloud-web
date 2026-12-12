@@ -667,12 +667,17 @@ export const FeesView: React.FC<FeesViewProps> = ({
                   onChange={(e) => handleStudentChange(Number(e.target.value))}
                   className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                 >
-                  {students.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {language === 'en' ? s.fullName : (s.fullNameUrdu || s.fullName)} ({s.admissionNo}) — {t('OriginalFee')}:{' '}
-                      {formatCurrency(s.monthlyFee)}
-                    </option>
-                  ))}
+                  {students.map((s) => {
+                    const eff = dataService.getStudentEffectiveFeeDetails(s, selectedMonth, selectedYear, students, fees);
+                    const adv = Number(s.advanceCredit || 0);
+                    return (
+                      <option key={s.id} value={s.id}>
+                        {language === 'en' ? s.fullName : (s.fullNameUrdu || s.fullName)} ({s.admissionNo}) — {language === 'en' ? 'Net Due' : 'واجب الادا'}: {formatCurrency(eff.remainingBalance)}
+                        {eff.concessionPct > 0 ? ` (${eff.concessionPct}% Off Net: ${formatCurrency(eff.netDue)})` : ''}
+                        {adv > 0 ? ` · Credit: ${formatCurrency(adv)}` : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 

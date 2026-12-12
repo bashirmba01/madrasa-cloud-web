@@ -51,6 +51,7 @@ export interface Student {
   password?: string;
   className?: string;
   rollNumber?: string;
+  advanceCredit?: number;
 }
 
 export interface Teacher {

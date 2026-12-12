@@ -316,7 +316,28 @@ export const EnterpriseServicesView: React.FC = () => {
 
               <button
                 onClick={() => {
-                  const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(localStorage));
+                  const redacted: Record<string, any> = {};
+                  for (let idx = 0; idx < localStorage.length; idx++) {
+                    const k = localStorage.key(idx);
+                    if (!k) continue;
+                    const rawVal = localStorage.getItem(k);
+                    if (/(pin|secret|password|token|key)/i.test(k)) {
+                      redacted[k] = '***REDACTED***';
+                    } else if (rawVal) {
+                      try {
+                        const parsed = JSON.parse(rawVal);
+                        if (parsed && typeof parsed === 'object') {
+                          const strip = (obj: any): any => Array.isArray(obj) ? obj.map(strip) : (obj && typeof obj === 'object' ? Object.fromEntries(Object.entries(obj).map(([ok, ov]) => [ok, /(pin|secret|password|backupCode)/i.test(ok) && ov ? '***REDACTED***' : strip(ov)])) : obj);
+                          redacted[k] = strip(parsed);
+                        } else {
+                          redacted[k] = parsed;
+                        }
+                      } catch {
+                        redacted[k] = rawVal;
+                      }
+                    }
+                  }
+                  const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(redacted, null, 2));
                   const dlAnchor = document.createElement('a');
                   dlAnchor.setAttribute('href', dataStr);
                   dlAnchor.setAttribute('download', `school_backup_${new Date().toISOString().split('T')[0]}.json`);

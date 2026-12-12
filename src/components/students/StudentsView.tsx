@@ -56,7 +56,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   // Form State (clean empty defaults for optional DOB/Blood/Gender so cards never fabricate values)
   const [formData, setFormData] = useState({
-    admissionNo: `STD-${String(students.length + 1).padStart(4, '0')}`,
+    admissionNo: dataService.getNextAdmissionNo(),
     fullName: '',
     fullNameUrdu: '',
     fatherName: '',
@@ -71,6 +71,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     guardianPhone: '',
     whatsapp: '',
     bloodGroup: '',
+    portalPin: '1234',
     monthlyFee: 3500,
     feeConcessionPct: 0,
     feeConcessionReason: '' as ConcessionReason | '',
@@ -83,7 +84,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setEditingStudent(null);
     setStudentFormErr('');
     setFormData({
-      admissionNo: `STD-${String(students.length + 1).padStart(4, '0')}`,
+      admissionNo: dataService.getNextAdmissionNo(),
       fullName: '',
       fullNameUrdu: '',
       fatherName: '',
@@ -98,6 +99,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       guardianPhone: '',
       whatsapp: '',
       bloodGroup: '',
+      portalPin: String(Math.floor(1000 + Math.random() * 9000)),
       monthlyFee: classes[0]?.feeAmount ?? 3500,
       feeConcessionPct: 0,
       feeConcessionReason: '',
@@ -133,6 +135,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       guardianPhone: student.guardianPhone || '',
       whatsapp: student.whatsapp || '',
       bloodGroup: student.bloodGroup || '',
+      portalPin: student.portalPin || student.password || '1234',
       monthlyFee: student.monthlyFee,
       feeConcessionPct: student.feeConcessionPct,
       feeConcessionReason: (student.feeConcessionReason as ConcessionReason) || '',
@@ -156,20 +159,40 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       return;
     }
 
+    const cleanAdm = String(formData.admissionNo || '').trim();
+    if (!cleanAdm) {
+      setStudentFormErr(language === 'en' ? 'Admission No is required.' : 'داخلہ نمبر ضروری ہے۔');
+      return;
+    }
+    const dupAdm = students.some(
+      (s) => s.admissionNo.trim().toLowerCase() === cleanAdm.toLowerCase() && (!editingStudent || s.id !== editingStudent.id)
+    );
+    if (dupAdm) {
+      setStudentFormErr(language === 'en' ? `Admission No "${cleanAdm}" is already assigned to another student.` : `داخلہ نمبر "${cleanAdm}" پہلے سے موجود ہے۔`);
+      return;
+    }
+
     const cleanPayload: any = {
       ...formData,
+      admissionNo: cleanAdm,
       gender: formData.gender || undefined,
       dob: formData.dob || undefined,
       bloodGroup: formData.bloodGroup || undefined,
+      portalPin: (formData.portalPin || '').trim() || '1234',
       guardianPhone: formData.guardianPhone || formData.whatsapp || formData.phone || undefined,
     };
 
-    if (editingStudent) {
-      onUpdateStudent(editingStudent.id, cleanPayload);
-      setStudentToast(language === 'en' ? `Updated ${formData.fullName}` : `${formData.fullName} کا ریکارڈ اپ ڈیٹ ہو گیا`);
-    } else {
-      onAddStudent(cleanPayload);
-      setStudentToast(language === 'en' ? `Admitted ${formData.fullName}` : `${formData.fullName} کا داخلہ محفوظ ہو گیا`);
+    try {
+      if (editingStudent) {
+        onUpdateStudent(editingStudent.id, cleanPayload);
+        setStudentToast(language === 'en' ? `Updated ${formData.fullName}` : `${formData.fullName} کا ریکارڈ اپ ڈیٹ ہو گیا`);
+      } else {
+        onAddStudent(cleanPayload);
+        setStudentToast(language === 'en' ? `Admitted ${formData.fullName}` : `${formData.fullName} کا داخلہ محفوظ ہو گیا`);
+      }
+    } catch (err: any) {
+      setStudentFormErr(err?.message || 'Could not save student record.');
+      return;
     }
     setTimeout(() => setStudentToast(''), 3500);
     setIsModalOpen(false);
@@ -257,9 +280,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   };
 
   const handleExportCsv = () => {
-    const headers = ['admissionNo', 'fullName', 'fatherName', 'gender', 'classId', 'guardianPhone', 'monthlyFee', 'status'];
+    const headers = ['admissionNo', 'fullName', 'fatherName', 'gender', 'className', 'guardianPhone', 'monthlyFee', 'status'];
     const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = filtered.map((s) => headers.map((h) => esc((s as any)[h])).join(','));
+    const rows = filtered.map((s) => {
+      const clsName = classes.find((c) => c.id === s.classId)?.name || s.className || '';
+      const phone = s.guardianPhone || s.whatsapp || s.phone || '';
+      const rowMap: Record<string, any> = { ...s, className: clsName, guardianPhone: phone, gender: s.gender || '' };
+      return headers.map((h) => esc(rowMap[h])).join(',');
+    });
     const csv = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
@@ -328,17 +356,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         const fatherName = row.fathername || row.father_name || '';
         if (!fullName) continue;
         const clsMatch = classes.find((c) => c.name.toLowerCase() === String(row.classname || row.class || '').toLowerCase());
+        const rawG = String(row.gender || '').trim().toLowerCase();
+        const parsedGender = rawG.startsWith('m') ? 'Male' : rawG.startsWith('f') ? 'Female' : undefined;
         onAddStudent({
-          admissionNo: row.admissionno || row.admission_no || `STD-${String(students.length + added + 1).padStart(4, '0')}`,
+          admissionNo: row.admissionno || row.admission_no || dataService.getNextAdmissionNo(),
           fullName,
           fullNameUrdu: row.fullnameurdu || '',
           fatherName: fatherName || '—',
           fatherNameUrdu: '',
           dob: row.dob || '',
-          gender: String(row.gender || '').toLowerCase().startsWith('m') ? 'Male' : 'Female',
+          gender: parsedGender,
           cnicFormB: row.b_form || row.cnicformb || '',
           classId: Number(row.classid) || clsMatch?.id || classes[0]?.id || 1,
-          admissionDate: new Date().toISOString().split('T')[0],
+          admissionDate: getLocalTodayIso(),
           address: row.address || '',
           phone: row.phone || row.guardianphone || '',
           guardianPhone: row.guardianphone || row.guardian_phone || row.phone || '',
@@ -489,9 +519,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-stone-400 text-xs">
-                    {language === 'en'
-                      ? 'No students found matching your filter. Click "+ New Admission" to enroll your first student.'
-                      : 'کوئی طالب علم ریکارڈ موجود نہیں ہے۔ نیا داخلہ شامل کرنے کے لیے اوپر بٹن پر کلک کریں۔'}
+                    {students.length === 0
+                      ? (language === 'en'
+                          ? 'No students enrolled yet. Click "+ New Admission" to enroll your first student.'
+                          : 'ابھی کوئی طالب علم شامل نہیں ہے۔ نیا داخلہ درج کریں۔')
+                      : (language === 'en'
+                          ? 'No students match your current search or class filter.'
+                          : 'تلاش یا کلاس فلٹر کے مطابق کوئی طالب علم نہیں ملا۔')}
                   </td>
                 </tr>
               ) : filtered.map((student) => {
@@ -876,6 +910,18 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     value={formData.admissionDate}
                     onChange={(e) => setFormData({ ...formData, admissionDate: e.target.value })}
                     className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2.5 py-2 text-stone-800 dark:text-stone-200"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {language === 'en' ? 'Student/Parent Portal PIN' : 'اسٹوڈنٹ / پیرنٹ پورٹل پن'}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.portalPin}
+                    onChange={(e) => setFormData({ ...formData, portalPin: e.target.value })}
+                    placeholder="1234"
+                    className="w-full text-xs font-mono bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2.5 py-2 text-stone-800 dark:text-stone-200"
                   />
                 </div>
               </div>

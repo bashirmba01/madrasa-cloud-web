@@ -13,7 +13,6 @@ export function getTenantDomain(): string {
       ['phone', 'mba_school_phone'],
       ['city', 'mba_school_city'],
       ['email', 'mba_school_email'],
-      ['exp', 'mba_school_exp'],
       ['trial', 'mba_school_trial'],
       ['user', 'mba_school_admin_user'],
       ['pass', 'mba_school_admin_pass'],

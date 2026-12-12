@@ -822,10 +822,27 @@ class DataService {
     return list;
   }
 
+  getNextAdmissionNo(): string {
+    const list = this.getStudents();
+    const maxNum = list.reduce((acc, s) => {
+      const m = String(s.admissionNo || '').match(/(\d+)$/);
+      return m ? Math.max(acc, Number(m[1])) : acc;
+    }, list.length);
+    let candidate = maxNum + 1;
+    while (list.some((s) => s.admissionNo.toLowerCase() === `std-${String(candidate).padStart(4, '0')}`)) {
+      candidate++;
+    }
+    return `STD-${String(candidate).padStart(4, '0')}`;
+  }
+
   addStudent(student: Omit<Student, 'id'>): Student {
     const list = this.getStudents();
+    const adm = String(student.admissionNo || '').trim() || this.getNextAdmissionNo();
+    if (list.some((s) => s.admissionNo.trim().toLowerCase() === adm.toLowerCase())) {
+      throw new Error(`Duplicate admission number (${adm}). Please use a unique Admission No.`);
+    }
     const newId = list.length > 0 ? Math.max(...list.map((s) => s.id)) + 1 : 1;
-    const newStudent: Student = { ...student, id: newId };
+    const newStudent: Student = { ...student, id: newId, admissionNo: adm };
     const updated = [newStudent, ...list];
     this.setStorage('students', updated);
     return newStudent;
@@ -835,6 +852,12 @@ class DataService {
     const list = this.getStudents();
     const index = list.findIndex((s) => s.id === id);
     if (index === -1) throw new Error('Student not found');
+    if (student.admissionNo) {
+      const cleanAdm = student.admissionNo.trim();
+      if (list.some((s) => s.id !== id && s.admissionNo.trim().toLowerCase() === cleanAdm.toLowerCase())) {
+        throw new Error(`Duplicate admission number (${cleanAdm}). Please choose a unique Admission No.`);
+      }
+    }
     list[index] = { ...list[index], ...student };
     this.setStorage('students', list);
     return list[index];
@@ -1253,7 +1276,10 @@ class DataService {
 
     const netDue = priorSummary ? priorSummary.netDue : Math.round((fee.monthlyFee || 0) * (1 - (fee.concessionPct || 0) / 100));
     const previouslyPaid = priorSummary ? priorSummary.paidAmount : 0;
-    const remainingBalance = Math.max(0, netDue - (previouslyPaid + (Number(fee.amountPaid) || 0)));
+    const prevCredit = Number(student?.advanceCredit || 0);
+    const totalTowardFee = previouslyPaid + prevCredit + (Number(fee.amountPaid) || 0);
+    const remainingBalance = Math.max(0, netDue - totalTowardFee);
+    const excessOverpayment = Math.max(0, totalTowardFee - netDue);
 
     const newFee: StudentFee = {
       ...fee,
@@ -1265,13 +1291,14 @@ class DataService {
       remainingBalance,
       paymentDate: fee.paymentDate || getLocalTodayIso(),
       handoverStatus: fee.handoverStatus || 'deposited_to_admin',
+      notes: excessOverpayment > 0 ? `${fee.notes ? fee.notes + ' · ' : ''}Advance Credit Saved: Rs. ${excessOverpayment}` : fee.notes,
     };
     this.setStorage('fees', [newFee, ...list]);
 
     if (student && student.status !== 'Graduated') {
       const nextStatus = remainingBalance > 0 ? 'FeeDue' : 'Regular';
-      if (student.status !== nextStatus) {
-        this.updateStudent(student.id, { status: nextStatus });
+      if (student.status !== nextStatus || Number(student.advanceCredit || 0) !== excessOverpayment) {
+        this.updateStudent(student.id, { status: nextStatus, advanceCredit: excessOverpayment });
       }
     }
 
@@ -1301,7 +1328,10 @@ class DataService {
 
     const netDue = priorSummary ? priorSummary.netDue : Math.round((fee.monthlyFee || 0) * (1 - (fee.concessionPct || 0) / 100));
     const previouslyPaid = priorSummary ? priorSummary.paidAmount : 0;
-    const remainingBalance = Math.max(0, netDue - (previouslyPaid + (Number(fee.amountPaid) || 0)));
+    const prevCredit = Number(student?.advanceCredit || 0);
+    const totalTowardFee = previouslyPaid + prevCredit + (Number(fee.amountPaid) || 0);
+    const remainingBalance = Math.max(0, netDue - totalTowardFee);
+    const excessOverpayment = Math.max(0, totalTowardFee - netDue);
 
     const newFee: StudentFee = {
       ...fee,
@@ -1313,6 +1343,7 @@ class DataService {
       remainingBalance,
       collectedByTeacherId: teacherId,
       collectedByTeacherName: teacherName,
+      notes: excessOverpayment > 0 ? `${fee.notes ? fee.notes + ' · ' : ''}Advance Credit Saved: Rs. ${excessOverpayment}` : fee.notes,
       handoverStatus: 'pending_with_teacher',
       paymentDate: fee.paymentDate || getLocalTodayIso(),
     };

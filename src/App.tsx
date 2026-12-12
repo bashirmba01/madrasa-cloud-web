@@ -246,14 +246,32 @@ const AppContent: React.FC = () => {
     setPrintModalOpen(true);
   };
 
-  // Full Backup Export Handler
+  // Full Backup Export Handler (redact sensitive credentials/secrets)
   const handleExportBackup = () => {
+    const safeSettings = {
+      ...settings,
+      financialPin: settings.financialPin ? '***REDACTED***' : '',
+      lanSyncPin: settings.lanSyncPin ? '***REDACTED***' : '',
+      twoFactorAdminSecret: settings.twoFactorAdminSecret ? '***REDACTED***' : '',
+      twoFactorAdminBackupCode: settings.twoFactorAdminBackupCode ? '***REDACTED***' : '',
+    };
+    const safeTeachers = teachers.map((tc) => ({
+      ...tc,
+      password: tc.password ? '***REDACTED***' : undefined,
+      twoFactorSecret: tc.twoFactorSecret ? '***REDACTED***' : undefined,
+      twoFactorBackupCode: tc.twoFactorBackupCode ? '***REDACTED***' : undefined,
+    }));
+    const safeStudents = students.map((st) => ({
+      ...st,
+      password: st.password ? '***REDACTED***' : undefined,
+      portalPin: st.portalPin ? '***REDACTED***' : undefined,
+    }));
     const fullBackup = {
       version: '2.0-cloud',
       exportedAt: new Date().toISOString(),
-      settings,
-      students,
-      teachers,
+      settings: safeSettings,
+      students: safeStudents,
+      teachers: safeTeachers,
       classes,
       attendance,
       progress,

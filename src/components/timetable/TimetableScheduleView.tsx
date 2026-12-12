@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
@@ -48,6 +48,15 @@ export const TimetableScheduleView: React.FC = () => {
   const activeTeacherId = currentTeacher?.id;
 
   const [periods, setPeriods] = useState<TimetablePeriod[]>(() => dataService.getTimetablePeriods());
+  useEffect(() => {
+    const refresh = () => setPeriods(dataService.getTimetablePeriods());
+    window.addEventListener('madrasa_db_ready', refresh);
+    window.addEventListener('madrasa_data_updated', refresh);
+    return () => {
+      window.removeEventListener('madrasa_db_ready', refresh);
+      window.removeEventListener('madrasa_data_updated', refresh);
+    };
+  }, []);
   const [selectedClassId, setSelectedClassId] = useState<number | 'all'>(() => {
     if (isStudent && studentClass?.id) return studentClass.id;
     return 'all';

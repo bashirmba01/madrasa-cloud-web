@@ -124,6 +124,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // Student & Faculty ID Card Studio Side States
   const [studentCardSide, setStudentCardSide] = useState<'front' | 'back'>('front');
   const [teacherCardSide, setTeacherCardSide] = useState<'front' | 'back'>('front');
+  const previewStudents = dataService.getStudents();
+  const previewClasses = dataService.getClasses();
+  const [selectedCardStudentId, setSelectedCardStudentId] = useState<number>(() => previewStudents[0]?.id || 0);
+  const selectedCardStudent = previewStudents.find(s => s.id === selectedCardStudentId) || previewStudents[0];
+  const selectedCardClass = previewClasses.find(c => c.id === selectedCardStudent?.classId);
+  const [studentCardQrUrl, setStudentCardQrUrl] = useState<string>('');
+  useEffect(() => {
+    const adm = selectedCardStudent?.admissionNo || 'STD-0001';
+    const name = selectedCardStudent?.fullName || 'Sample Student';
+    generateQrDataUrl(`ID:${adm}|NAME:${name}|SCH:${formData.schoolNameEn || 'MBA'}`).then(setStudentCardQrUrl).catch(() => {});
+  }, [selectedCardStudent?.admissionNo, selectedCardStudent?.fullName, formData.schoolNameEn]);
 
   // 2FA State & Handlers
   const adminSecret = formData.twoFactorAdminSecret || 'JBSWY3DPEHPK3PXP';
@@ -1698,16 +1709,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               {/* LIVE STUDENT CARD PREVIEW (FRONT & BACK) */}
               <div className="pt-2">
-                <div className="flex items-center justify-between pb-2 mb-2 border-b border-blue-200 dark:border-blue-800/40">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-blue-200 dark:border-blue-800/40">
                   <div className="flex items-center gap-2">
                     <Eye className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                     <span className="text-xs font-black text-stone-900 dark:text-stone-100">
                       {isEn ? `Live Student Card Preview (${studentCardSide.toUpperCase()} VIEW)` : `طلباء شناختی کارڈ پیش نظارہ (${studentCardSide === 'front' ? 'اگلا رُخ' : 'پچھلا رُخ'})`}
                     </span>
                   </div>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30">
-                    Theme: {(formData.studentCardTheme || 'navy_gold').replace('_', ' ').toUpperCase()}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {previewStudents.length > 0 && (
+                      <select
+                        value={selectedCardStudent?.id || 0}
+                        onChange={(e) => setSelectedCardStudentId(Number(e.target.value))}
+                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white dark:bg-stone-800 border border-blue-300 dark:border-blue-700 text-stone-800 dark:text-stone-200"
+                      >
+                        {previewStudents.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.fullName} ({st.admissionNo})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30">
+                      Theme: {(formData.studentCardTheme || 'navy_gold').replace('_', ' ').toUpperCase()}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Card Canvas */}
@@ -1768,24 +1794,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                           <div>
                             <h5 className="font-black text-sm text-white tracking-wide">
-                              Sample Student
+                              {selectedCardStudent?.fullName || 'Sample Student'}
                             </h5>
-                            <p className="text-[10px] text-amber-300 font-urdu font-bold">طالب علم کا نام</p>
+                            <p className="text-[10px] text-amber-300 font-urdu font-bold">
+                              {selectedCardStudent?.fullNameUrdu || selectedCardStudent?.fullName || 'طالب علم کا نام'}
+                            </p>
                           </div>
 
                           <div className="w-full grid grid-cols-2 gap-1.5 text-[10px] bg-white/10 p-2 rounded-xl border border-white/10">
                             <div className="text-start">
                               <span className="text-stone-400 block text-[8px] uppercase">Roll No</span>
-                              <span className="font-mono font-black text-white">STD-0001</span>
+                              <span className="font-mono font-black text-white">{selectedCardStudent?.admissionNo || 'STD-0001'}</span>
                             </div>
                             <div className="text-end">
                               <span className="text-stone-400 block text-[8px] uppercase">Class</span>
-                              <span className="font-bold text-white">Sample Class</span>
+                              <span className="font-bold text-white">{selectedCardClass?.name || selectedCardStudent?.className || 'Assigned Class'}</span>
                             </div>
                             {formData.studentCardShowBloodGroup !== false && (
                               <div className="text-start pt-1 border-t border-white/10">
                                 <span className="text-stone-400 block text-[8px] uppercase">Blood Group</span>
-                                <span className="font-bold text-rose-400">—</span>
+                                <span className="font-bold text-rose-400">{selectedCardStudent?.bloodGroup || '—'}</span>
                               </div>
                             )}
                             <div className="text-end pt-1 border-t border-white/10">
@@ -1800,7 +1828,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           {formData.studentCardShowBarcode !== false ? (
                             <div className="space-y-0.5">
                               <div className="font-mono text-[8px] tracking-widest text-stone-400">||| | | || ||| || |||</div>
-                              <span className="text-[7px] text-stone-400 font-mono">STD-0001</span>
+                              <span className="text-[7px] text-stone-400 font-mono">{selectedCardStudent?.admissionNo || 'STD-0001'}</span>
                             </div>
                           ) : <div />}
 
@@ -1824,7 +1852,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <div className="space-y-3 py-3 text-center">
                           <div className="flex justify-center">
                             <div className="p-1.5 rounded-xl bg-white border border-stone-200">
-                              <QrCode className="w-14 h-14 text-stone-900" />
+                              {studentCardQrUrl ? (
+                                <img src={studentCardQrUrl} alt="Student ID QR" className="w-16 h-16 object-contain" />
+                              ) : (
+                                <QrCode className="w-14 h-14 text-stone-900" />
+                              )}
                             </div>
                           </div>
 
@@ -2127,7 +2159,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <div className="space-y-3 py-3 text-center">
                           <div className="flex justify-center">
                             <div className="p-1.5 rounded-xl bg-white border border-stone-200">
-                              <QrCode className="w-14 h-14 text-stone-900" />
+                              {studentCardQrUrl ? (
+                                <img src={studentCardQrUrl} alt="Student ID QR" className="w-16 h-16 object-contain" />
+                              ) : (
+                                <QrCode className="w-14 h-14 text-stone-900" />
+                              )}
                             </div>
                           </div>
 

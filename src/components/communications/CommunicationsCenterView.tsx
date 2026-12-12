@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 import { SchoolNotice, SmsAlertRecord, HomeworkDiaryEntry } from '../../types';
@@ -27,6 +27,16 @@ import {
 export const CommunicationsCenterView: React.FC = () => {
   const { language } = useLanguage();
   const isEn = language === 'en';
+  const [syncTick, setSyncTick] = useState(0);
+  useEffect(() => {
+    const refresh = () => setSyncTick((n) => n + 1);
+    window.addEventListener('madrasa_db_ready', refresh);
+    window.addEventListener('madrasa_data_updated', refresh);
+    return () => {
+      window.removeEventListener('madrasa_db_ready', refresh);
+      window.removeEventListener('madrasa_data_updated', refresh);
+    };
+  }, []);
 
   const settings = dataService.getSettings();
   const classes = dataService.getClasses();
@@ -361,6 +371,11 @@ export const CommunicationsCenterView: React.FC = () => {
                 </div>
               );
             })}
+            {filteredNotices.length === 0 && (
+              <div className="col-span-full py-12 text-center rounded-2xl border border-dashed border-stone-200 dark:border-stone-800 text-stone-400 text-xs">
+                {isEn ? 'No school notices published yet. Click "+ Publish Notice" to create one.' : 'ابھی کوئی کیمپس نوٹس شائع نہیں ہوا۔'}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -542,6 +557,11 @@ export const CommunicationsCenterView: React.FC = () => {
                 </div>
               </div>
             ))}
+            {filteredDiary.length === 0 && (
+              <div className="col-span-full py-12 text-center rounded-2xl border border-dashed border-stone-200 dark:border-stone-800 text-stone-400 text-xs">
+                {isEn ? 'No homework diary entries yet for this class. Click "Assign Class Homework" above.' : 'اس کلاس کے لیے ابھی کوئی ہوم ورک ڈائری موجود نہیں۔'}
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -112,12 +112,69 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     }
 
     if (!val.includes('@')) {
+      const saas = saasSubscriptionService.getSaasCache();
+      const isPaidNonTrial = Boolean(saas && saas.licenseKey && !saas.isTrial && !saas.isLocked);
+      if (isPaidNonTrial) {
+        setRecoveryBusy(false);
+        setRecoveryMsg({
+          ok: false,
+          text: tr(
+            'Paid portals require your Cloud License Key (MBA-SAAS-SCH-...) or registered Email OTP.',
+            'پیڈ پورٹل کے لیے کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) یا رجسٹرڈ ای میل OTP درج کریں۔'
+          ),
+        });
+        return;
+      }
+      const normInput = val.replace(/[\s\-()]/g, '').toLowerCase();
+      const regPhones = [
+        settings.phonePrimary,
+        settings.phoneSecondary,
+        sessionStorage.getItem('mba_school_phone') || '',
+      ]
+        .map((p) => String(p || '').replace(/[\s\-()]/g, '').toLowerCase())
+        .filter((p) => p.length >= 6);
+      const adminPhone = String(dataService.getAdminUser().phone || '').replace(/[\s\-()]/g, '').toLowerCase();
+      if (adminPhone.length >= 6) regPhones.push(adminPhone);
+
       setRecoveryBusy(false);
+      if (normInput.length >= 6 && regPhones.some((rp) => rp === normInput || rp.endsWith(normInput) || normInput.endsWith(rp))) {
+        setRecoveryVerified(true);
+        setRecoveryMsg({
+          ok: true,
+          text: tr(
+            'Trial phone verified! Set your new Admin password below.',
+            'رجسٹرڈ فون نمبر کی تصدیق ہو گئی! اب نیا ایڈمن پاس ورڈ سیٹ کریں۔'
+          ),
+        });
+      } else {
+        setRecoveryMsg({
+          ok: false,
+          text: tr(
+            'Phone number did not match registered School Phone. Enter your registered Trial Phone/Email or Cloud License Key.',
+            'فون نمبر رجسٹرڈ اسکول فون سے مطابقت نہیں رکھتا۔ درست رجسٹرڈ فون، ای میل یا کلاؤڈ لائسنس کی درج کریں۔'
+          ),
+        });
+      }
+      return;
+    }
+
+    const saasEmailCheck = saasSubscriptionService.getSaasCache();
+    const isTrialWorkspace = !saasEmailCheck || saasEmailCheck.isTrial || !saasEmailCheck.licenseKey;
+    const regEmails = [
+      settings.email,
+      sessionStorage.getItem('mba_school_email') || '',
+    ]
+      .map((em) => String(em || '').trim().toLowerCase())
+      .filter((em) => em.includes('@'));
+
+    if (isTrialWorkspace && regEmails.includes(val.toLowerCase())) {
+      setRecoveryBusy(false);
+      setRecoveryVerified(true);
       setRecoveryMsg({
-        ok: false,
+        ok: true,
         text: tr(
-          'Phone-only reset is disabled for security. Enter your registered Email (for OTP) or Cloud License Key (MBA-SAAS-SCH-...).',
-          'سیکیورٹی کے لیے صرف فون نمبر سے پاس ورڈ ری سیٹ بند ہے۔ رجسٹرڈ ای میل (OTP کے لیے) یا کلاؤڈ لائسنس کی (MBA-SAAS-SCH-...) درج کریں۔'
+          'Registered Trial Email verified! Set your new Admin password below.',
+          'رجسٹرڈ ٹرائل ای میل کی تصدیق ہو گئی! اب نیا ایڈمن پاس ورڈ سیٹ کریں۔'
         ),
       });
       return;
@@ -137,14 +194,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     e.preventDefault();
     if (!recoveryVerified) return;
     const adminUser = dataService.getAdminUser();
-    const res = dataService.updateAdminCredentials(adminUser.username, recoveryNewPwd);
+    const cleanPwd = recoveryNewPwd.trim();
+    const res = dataService.updateAdminCredentials(adminUser.username, cleanPwd);
     if (!res.success) {
       setRecoveryMsg({ ok: false, text: res.message });
       return;
     }
+    fetch(`${CLOUD_BACKEND_URL}/api/saas/update-tenant-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ domain: getTenantDomain(), username: adminUser.username, newPassword: cleanPwd }),
+    }).catch(() => {});
     setSelectedRole('admin');
     setUsername(adminUser.username);
-    setPassword(recoveryNewPwd.trim());
+    setPassword(cleanPwd);
     setShowRecovery(false);
     setErrorMessage('');
   };
@@ -835,8 +898,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
             <div className={`pt-2 border-t border-stone-200 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2 text-[10px] text-stone-500 ${fontCls}`}>
               <span>{tr('MBA SoftHub Helpdesk:', 'ایم بی اے سافٹ ہب ہیلپ ڈیسک:', 'د MBA SoftHub مرسته:', 'دعم MBA SoftHub:')}</span>
               <div className="flex items-center gap-2 font-bold" dir="ltr">
-                <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-600 dark:text-emerald-400 hover:underline">WhatsApp +92 303 7700067</a>
-                <a href="mailto:support@mbasofthub.com" className="text-sky-600 dark:text-sky-400 hover:underline">support@mbasofthub.com</a>
+                <a href="https://wa.me/14706857449" target="_blank" rel="noopener noreferrer" className="text-emerald-600 dark:text-emerald-400 hover:underline">WhatsApp +1 470 685 7449</a>
+                <a href="mailto:info@mbasofthub.com" className="text-sky-600 dark:text-sky-400 hover:underline">info@mbasofthub.com</a>
               </div>
             </div>
           </div>

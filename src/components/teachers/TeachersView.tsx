@@ -62,8 +62,6 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   const [qrTeacherModal, setQrTeacherModal] = useState<Teacher | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedSecret, setCopiedSecret] = useState(false);
-  const [showModalPassword, setShowModalPassword] = useState(false);
-  const [showDetailPassword, setShowDetailPassword] = useState(false);
   const [teacherFormError, setTeacherFormError] = useState('');
 
   const [formData, setFormData] = useState({
@@ -105,12 +103,12 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       bankAccount: '',
       status: 'Active',
       username: `teacher${nextNum}`,
-      password: 'teacher@123',
+      password: `TCH${Math.floor(100000 + Math.random() * 900000)}`,
       assignedClassId: classes[0]?.id || 1,
       assignedClassIds: classes[0]?.id ? [classes[0].id] : [],
       twoFactorEnabled: false,
-      twoFactorSecret: 'JBSWY3DPEHPK3PXP',
-      twoFactorBackupCode: '87654321',
+      twoFactorSecret: '',
+      twoFactorBackupCode: '',
     });
     setIsModalOpen(true);
   };
@@ -133,12 +131,12 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       bankAccount: teacher.bankAccount || '',
       status: teacher.status,
       username: teacher.username || '',
-      password: teacher.password || '',
+      password: '',
       assignedClassId: firstAssigned?.id || 0,
       assignedClassIds: assignedList.map((c) => c.id),
       twoFactorEnabled: teacher.twoFactorEnabled || false,
-      twoFactorSecret: teacher.twoFactorSecret || 'JBSWY3DPEHPK3PXP',
-      twoFactorBackupCode: teacher.twoFactorBackupCode || '87654321',
+      twoFactorSecret: teacher.twoFactorSecret || '',
+      twoFactorBackupCode: teacher.twoFactorBackupCode || '',
     });
     setIsModalOpen(true);
   };
@@ -164,7 +162,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
         bankAccount: formData.bankAccount,
         status: formData.status,
         username: formData.username,
-        password: formData.password,
+        ...(formData.password.trim() ? { password: formData.password.trim() } : {}),
         assignedClassId: formData.assignedClassIds[0] || formData.assignedClassId || undefined,
         assignedClassIds: formData.assignedClassIds,
         twoFactorEnabled: formData.twoFactorEnabled,
@@ -187,7 +185,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
         bankAccount: formData.bankAccount,
         status: formData.status,
         username: formData.username,
-        password: formData.password,
+        ...(formData.password.trim() ? { password: formData.password.trim() } : {}),
         assignedClassId: formData.assignedClassIds[0] || formData.assignedClassId || undefined,
         assignedClassIds: formData.assignedClassIds,
         twoFactorEnabled: formData.twoFactorEnabled,
@@ -287,7 +285,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                     </span>
                   </div>
                   <div className="p-1.5 rounded-xl bg-stone-50 dark:bg-stone-800/60">
-                    <span className="text-stone-400 block font-semibold">{isEn ? 'Pending Fee' : 'پینڈنگ فیس'}</span>
+                    <span className="text-stone-400 block font-semibold">{isEn ? 'Pending Handover' : 'ہینڈ اوور بقایا'}</span>
                     <span className="font-bold text-amber-600 font-mono text-xs">
                       {formatCurrency(teacherAnalytics.pendingAmount)}
                     </span>
@@ -654,18 +652,14 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                       </span>
                     </div>
                     <div>
-                      <span className="text-stone-400 block text-[11px]">{isEn ? 'Password:' : 'پاس ورڈ (Password):'}</span>
+                      <span className="text-stone-400 block text-[11px]">{isEn ? 'Security Status:' : 'پاس ورڈ اسٹیٹس:'}</span>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-sm text-stone-800 dark:text-stone-200">
-                          {showDetailPassword ? (selectedTeacherForDetail.password || '—') : '••••••••'}
+                        <span className="font-mono font-bold text-xs text-stone-700 dark:text-stone-200">
+                          {selectedTeacherForDetail.password ? (isEn ? 'Protected (Hidden)' : 'محفوظ (خفیہ)') : 'Not Set'}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => setShowDetailPassword(v => !v)}
-                          className="text-[10px] px-2 py-0.5 rounded bg-stone-200 dark:bg-stone-700 text-stone-700 dark:text-stone-200 font-bold cursor-pointer"
-                        >
-                          {showDetailPassword ? (isEn ? 'Hide' : 'چھپائیں') : (isEn ? 'Show' : 'دیکھیں')}
-                        </button>
+                        <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${selectedTeacherForDetail.twoFactorEnabled ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-stone-200 text-stone-600 dark:bg-stone-800 dark:text-stone-400'}`}>
+                          {selectedTeacherForDetail.twoFactorEnabled ? '2FA Active' : '2FA Off'}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -850,25 +844,16 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-[10px] font-semibold text-stone-600 dark:text-stone-400 mb-1">
-                      {isEn ? 'Password *' : 'پاس ورڈ (Password) *'}
+                      {editingTeacher ? (isEn ? 'New Password (leave blank to keep)' : 'نیا پاس ورڈ (نہ بدلنے کے لیے خالی چھوڑیں)') : (isEn ? 'Password *' : 'پاس ورڈ (Password) *')}
                     </label>
-                    <div className="relative">
-                      <input
-                        type={showModalPassword ? 'text' : 'password'}
-                        required
-                        value={formData.password}
-                        onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                        placeholder="••••••"
-                        className="w-full font-mono bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 pe-14 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-indigo-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowModalPassword(v => !v)}
-                        className="absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded cursor-pointer"
-                      >
-                        {showModalPassword ? (isEn ? 'Hide' : 'چھپائیں') : (isEn ? 'Show' : 'دیکھیں')}
-                      </button>
-                    </div>
+                    <input
+                      type="password"
+                      required={!editingTeacher}
+                      value={formData.password}
+                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                      placeholder={editingTeacher ? 'Leave blank to keep current password' : 'Set initial password'}
+                      className="w-full font-mono bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-indigo-500"
+                    />
                   </div>
                 </div>
               </div>

@@ -82,9 +82,9 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
     });
   }, [examResults, selectedExam]);
 
-  // Students belonging to the exam's assigned class
+  // Students belonging to the exam's class OR who already appeared/have results in this exam (keeps promoted students editable)
   const classStudents = selectedExam
-    ? students.filter((s) => s.classId === selectedExam.classId)
+    ? students.filter((s) => s.classId === selectedExam.classId || examResults.some((r) => r.studentId === s.id))
     : students;
 
   useEffect(() => {
@@ -414,11 +414,11 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                         <button
                           onClick={() => {
                             const stu = students.find((s) => s.id === res.studentId);
-                            const cls = classes.find((c) => c.id === (stu?.classId || selectedExam?.classId));
+                            const cls = classes.find((c) => c.id === (selectedExam?.classId || stu?.classId));
                             onPrintResult({
                               ...res,
                               fatherName: stu?.fatherNameUrdu || stu?.fatherName || '—',
-                              className: cls?.name || selectedExam?.className || '—',
+                              className: selectedExam?.className || cls?.name || '—',
                               percentage: res.computedPct,
                               position: res.computedPosition,
                               examName: selectedExam?.name,

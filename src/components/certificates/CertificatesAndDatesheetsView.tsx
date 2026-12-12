@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 import { StudentCertificate, ExamDatesheetItem, Student, Teacher } from '../../types';
@@ -64,6 +64,15 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
 
   // ===================== 1. CERTIFICATE MANAGEMENT STATE =====================
   const [certificates, setCertificates] = useState<StudentCertificate[]>(() => dataService.getCertificates());
+  useEffect(() => {
+    const refresh = () => setCertificates(dataService.getCertificates());
+    window.addEventListener('madrasa_db_ready', refresh);
+    window.addEventListener('madrasa_data_updated', refresh);
+    return () => {
+      window.removeEventListener('madrasa_db_ready', refresh);
+      window.removeEventListener('madrasa_data_updated', refresh);
+    };
+  }, []);
   const [certSearch, setCertSearch] = useState('');
   const [selectedCertFilter, setSelectedCertFilter] = useState<string>('all');
   const [isStudioOpen, setIsStudioOpen] = useState(false);
