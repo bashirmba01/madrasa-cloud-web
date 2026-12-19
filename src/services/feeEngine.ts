@@ -127,6 +127,13 @@ export interface PeriodCreditState {
   creditRecorded: number;
   /** Σ advanceDeposited already recorded for the period. */
   depositedRecorded: number;
+  /**
+   * Round-16: false for a billed month with no fee record yet (an
+   * unpaid month nobody collected). Such months still participate in
+   * FIFO allocation — credit must land on the FIRST unpaid billed
+   * month, not the first month that happens to have a record.
+   */
+  hasRecords?: boolean;
 }
 
 export interface PeriodCreditAdjustment {
@@ -138,6 +145,33 @@ export interface PeriodCreditAdjustment {
   depositDelta: number;
   /** Remaining balance for the period after reconciliation. */
   remaining: number;
+  /**
+   * Round-16: total creditApplied this period should carry after
+   * reconciliation (FIFO-allowed recorded credit + applyDelta).
+   */
+  creditAppliedTarget: number;
+  /**
+   * Round-16: recorded credit above what FIFO allows at this period
+   * (a previous reconcile stamped it here because an earlier billed
+   * month had no record). The caller must REMOVE this much
+   * creditApplied from the period's records — the credit belongs to
+   * the earlier month.
+   */
+  creditCorrection: number;
+  /** Wallet balance after this period's allocation step. */
+  walletAfter: number;
+}
+
+/** One FIFO credit application, for explainable ledger history lines. */
+export interface CreditAllocation {
+  periodMonth: number;
+  periodYear: number;
+  /** Credit applied to this period (recorded-allowed + newly allocated). */
+  amount: number;
+  /** Portion that was already recorded on fee records (FIFO-allowed). */
+  recordedPart: number;
+  /** Portion newly allocated by this reconciliation. */
+  allocatedPart: number;
 }
 
 /**
@@ -169,6 +203,8 @@ export function reconcileStudentCredit(
   adjustments: PeriodCreditAdjustment[];
   walletBalance: number;
   externalDepositApplied: number;
+  /** Round-16: every period that received credit, oldest first. */
+  allocations: CreditAllocation[];
 } {
   const sorted = [...periods].sort((a, b) => a.periodYear - b.periodYear || a.periodMonth - b.periodMonth);
   const externalDeposit = Math.max(0, Number(opts?.externalDeposit) || 0);
@@ -186,6 +222,7 @@ export function reconcileStudentCredit(
   }
   let wallet = sorted.length === 0 ? externalDeposit : 0;
   const adjustments: PeriodCreditAdjustment[] = [];
+  const allocations: CreditAllocation[] = [];
   for (const p of sorted) {
     const net = Math.max(0, Number(p.net) || 0);
     const paid = Math.max(0, Number(p.paid) || 0);
@@ -193,10 +230,21 @@ export function reconcileStudentCredit(
     const depositedRecorded = Math.max(0, Number(p.depositedRecorded) || 0);
     const externalHere = externalKey === `${p.periodYear}:${p.periodMonth}` ? externalDeposit : 0;
 
-    // Credit already recorded on this period was funded by the wallet.
-    wallet = Math.max(0, wallet - creditRecorded);
+    // Round-16 FIFO guard: recorded credit is only honoured up to what
+    // the wallet actually holds at this point in the chronological
+    // walk. A previous reconcile (record-bearing months only) could
+    // stamp Bilal's Rs 500 onto a later month because January 2026 —
+    // the first unpaid billed month — had no fee record and was
+    // skipped. That stamp is a misallocation: the excess over the
+    // FIFO-allowed amount is corrected away here, and the wallet it
+    // wrongly consumed is freed for the earlier month (which the walk
+    // has already visited, so the correction is what makes the total
+    // applied equal total deposits exactly once).
+    const allowedRecorded = Math.min(creditRecorded, wallet);
+    const creditCorrection = creditRecorded - allowedRecorded;
+    wallet -= allowedRecorded;
 
-    let uncovered = net - paid - creditRecorded;
+    let uncovered = net - paid - allowedRecorded;
     let applyDelta = 0;
     if (uncovered > 0 && wallet > 0) {
       applyDelta = Math.min(wallet, uncovered);
@@ -208,20 +256,113 @@ export function reconcileStudentCredit(
     // cash excess beyond net — whichever proves more. The external
     // deposit and the cash excess are usually the SAME money (the
     // overpayment that created the wallet), so they must never add up.
-    const excess = paid + creditRecorded + applyDelta - net;
+    const excess = paid + allowedRecorded + applyDelta - net;
     const totalDepositThisPeriod = Math.max(depositedRecorded + externalHere, excess > 0 ? excess : 0);
     const depositDelta = totalDepositThisPeriod - depositedRecorded;
     wallet += totalDepositThisPeriod;
 
+    const creditAppliedTarget = allowedRecorded + applyDelta;
+    if (creditAppliedTarget > 0) {
+      allocations.push({
+        periodMonth: p.periodMonth,
+        periodYear: p.periodYear,
+        amount: creditAppliedTarget,
+        recordedPart: allowedRecorded,
+        allocatedPart: applyDelta,
+      });
+    }
     adjustments.push({
       periodMonth: p.periodMonth,
       periodYear: p.periodYear,
       applyDelta,
       depositDelta,
       remaining: Math.max(0, uncovered),
+      creditAppliedTarget,
+      creditCorrection,
+      walletAfter: wallet,
     });
   }
-  return { adjustments, walletBalance: wallet, externalDepositApplied: externalKey ? externalDeposit : 0 };
+  return { adjustments, walletBalance: wallet, externalDepositApplied: externalKey ? externalDeposit : 0, allocations };
+}
+
+/**
+ * Round-17: synthesize every BILLED month for the FIFO walk.
+ *
+ * Round-16 synthesized recordless months only from the earliest RECORD
+ * through the CURRENT month. Two live failures followed (real backup
+ * shapes, 2026-12-19):
+ *   - Ahmed (Dec 2026 record, Rs 500 deposit): January 2027 — the
+ *     month being viewed — is after the current month, so no
+ *     allocation entry existed; the credit rendered as "available
+ *     500" and was never deducted (base 1,500 instead of 1,000).
+ *   - Bilal (no fee records at all; his Rs 500 lives only as an
+ *     external/audit-proven deposit): no periods were built, so the
+ *     deposit never allocated (base 2,250 instead of 1,750) and no
+ *     Family-ledger credit line appeared.
+ *
+ * The walk now starts at the admission month (or earliest record,
+ * whichever is earlier) and ends at the latest of: latest record,
+ * next month (the next billed month), and the period being viewed.
+ * Lifecycle-ended students stop at their latest record month.
+ */
+export function synthesizeBilledPeriods(
+  recordStates: PeriodCreditState[],
+  opts: {
+    /** Billed net for synthesized months (gross − concession + transport). */
+    billedNet: number;
+    /** Student admission month (walk start when earlier than records). */
+    admissionPeriod?: { periodMonth: number; periodYear: number } | null;
+    /** Period being viewed/computed — always covered by the walk. */
+    throughPeriod?: { periodMonth: number; periodYear: number } | null;
+    /** "Today" for the current-month bound (injectable for tests). */
+    now?: Date;
+    /** Graduated/left students: no synthesized future months. */
+    lifecycleEnded?: boolean;
+  }
+): PeriodCreditState[] {
+  const idx = (y: number, m: number) => y * 12 + (m - 1);
+  const now = opts.now instanceof Date && !Number.isNaN(opts.now.getTime()) ? opts.now : new Date();
+  const currentIdx = idx(now.getFullYear(), now.getMonth() + 1);
+  const recordIdx = recordStates.map((p) => idx(p.periodYear, p.periodMonth));
+  const admissionIdx =
+    opts.admissionPeriod &&
+    Number.isInteger(opts.admissionPeriod.periodMonth) &&
+    opts.admissionPeriod.periodMonth >= 1 &&
+    opts.admissionPeriod.periodMonth <= 12
+      ? idx(opts.admissionPeriod.periodYear, opts.admissionPeriod.periodMonth)
+      : null;
+  const startIdx = Math.min(
+    ...(recordIdx.length > 0 ? recordIdx : [currentIdx]),
+    ...(admissionIdx !== null ? [admissionIdx] : [])
+  );
+  const latestIdx = recordIdx.length > 0 ? Math.max(...recordIdx) : startIdx;
+  const throughIdx = opts.throughPeriod
+    ? idx(opts.throughPeriod.periodYear, opts.throughPeriod.periodMonth)
+    : null;
+  // Active students: cover through the next billed month (current+1)
+  // and the viewed period, whichever is later — credit must be able
+  // to land on the next billed month, not sit "available" forever.
+  const endIdx = opts.lifecycleEnded
+    ? latestIdx
+    : Math.max(latestIdx, currentIdx + 1, throughIdx ?? 0);
+  const have = new Set(recordIdx);
+  const synthesized: PeriodCreditState[] = [];
+  // Cap the walk at 60 months so a stray legacy period cannot blow up.
+  for (let i = startIdx; i <= endIdx && i - startIdx < 60; i++) {
+    if (have.has(i)) continue;
+    synthesized.push({
+      periodMonth: (i % 12) + 1,
+      periodYear: Math.floor(i / 12),
+      net: Math.max(0, Number(opts.billedNet) || 0),
+      paid: 0,
+      creditRecorded: 0,
+      depositedRecorded: 0,
+      hasRecords: false,
+    });
+  }
+  return [...recordStates, ...synthesized].sort(
+    (a, b) => a.periodYear - b.periodYear || a.periodMonth - b.periodMonth
+  );
 }
 
 /**
@@ -621,6 +762,87 @@ export function computePeriodLateFine(input: {
       ? 0
       : computeLateFine(dueDate, asOf, input.ratePerDay, input.cap);
   return { dueDate, daysOverdue: overdue, lateFine };
+}
+
+export interface PeriodFineTotal {
+  /** Total fine assessed for the period (settled + still due). */
+  fineTotal: number;
+  /** Fine still due (fineTotal − fine cash already settled). */
+  lateFine: number;
+  /** Days overdue at settlement (or today when still outstanding). */
+  daysOverdue: number;
+  dueDate: string;
+}
+
+/**
+ * Round-17: total late fine for a period, including a fine earned by
+ * a LATE SETTLEMENT. The old accrual zeroed the fine once the tuition
+ * balance reached zero, so a fee paid 2 days late (Fatima
+ * FEE-261212050649: due Dec 10, paid Dec 12) showed Rs 100 fine in
+ * Fees Details but Rs 0 on the printed voucher (Net 1,500 vs 1,600).
+ * The fine is assessed at the moment the balance was settled: days
+ * overdue on the settlement date × rate. While still outstanding it
+ * keeps accruing to today. Assessed/settled record fields can only
+ * raise the total (freeze), never lower it.
+ */
+export function computePeriodFineTotal(input: {
+  periodMonth: number;
+  periodYear: number;
+  dueDayOfMonth: number;
+  ratePerDay: number;
+  cap?: number;
+  asOf?: string | Date;
+  /** Billed net before fine (tuition after concession + transport − credit). */
+  netBeforeFine: number;
+  /** Tuition cash payments for the period (fine cash excluded). */
+  payments: { date?: string | null; amount: number }[];
+  /** Fine cash already settled on the period's records. */
+  fineSettled?: number;
+  /** Fine total already assessed on the period's records (freeze floor). */
+  assessedRecorded?: number;
+}): PeriodFineTotal {
+  const dueDate = feeDueDateIso(input.periodMonth, input.periodYear, input.dueDayOfMonth);
+  const net = Math.max(0, Number(input.netBeforeFine) || 0);
+  const fineSettled = Math.max(0, Number(input.fineSettled) || 0);
+  const assessed = Math.max(0, Number(input.assessedRecorded) || 0);
+  const pays = (input.payments || [])
+    .map((p) => ({ date: p.date || null, amount: Math.max(0, Number(p.amount) || 0) }))
+    .filter((p) => p.amount > 0)
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  const totalPaid = pays.reduce((s, p) => s + p.amount, 0);
+
+  let settlementFine = 0;
+  let settlementDays = 0;
+  if (net > 0) {
+    let cum = 0;
+    for (const p of pays) {
+      cum += p.amount;
+      if (cum >= net) {
+        // Settled on this payment's date (today when undated).
+        const settleDate = p.date || input.asOf || new Date();
+        settlementDays = daysOverdue(dueDate, settleDate);
+        settlementFine = computeLateFine(dueDate, settleDate, input.ratePerDay, input.cap);
+        break;
+      }
+    }
+  }
+  const outstanding = Math.max(0, net - totalPaid);
+  const accrued = computePeriodLateFine({
+    periodMonth: input.periodMonth,
+    periodYear: input.periodYear,
+    dueDayOfMonth: input.dueDayOfMonth,
+    ratePerDay: input.ratePerDay,
+    cap: input.cap,
+    asOf: input.asOf,
+    outstandingBeforeFine: outstanding,
+  });
+  const fineTotal = Math.max(accrued.lateFine, settlementFine, assessed);
+  return {
+    fineTotal,
+    lateFine: Math.max(0, fineTotal - fineSettled),
+    daysOverdue: outstanding > 0 ? accrued.daysOverdue : settlementDays || accrued.daysOverdue,
+    dueDate,
+  };
 }
 
 // ---------------------------------------------------------------------------
