@@ -6,6 +6,8 @@ import {
   migrateLegacyFeeCredit,
   reconcileStudentCredit,
   computeStudentWallet,
+  computeCashExcessDeposits,
+  portalAdvanceCreditLabel,
   textMatchesStudent,
   FeeRecordLike,
 } from '../src/services/feeEngine';
@@ -387,5 +389,117 @@ describe('Round-11 Bilal credit matching (live shape)', () => {
     const wallet = computeStudentWallet(fees, { storedAdvanceCredit: 0, ledgerAdvanceTotal: 500, auditWalletProof: 500 });
     expect(wallet.totalDeposits).toBe(500);
     expect(wallet.walletBalance).toBe(0);
+  });
+});
+
+describe('Round-13 first-principles credit (Bilal live shape)', () => {
+  it('Bilal: Dec gross 3000 concession 750 net 2250 paid 2750 -> Jan credit 500 -> Jan net 1750', () => {
+    // Billed net from first principles: 3000 − 25% = 2250. The stored
+    // netDue on the legacy record was 2750 (amount paid) — the old
+    // max() reconstruction used it and the excess vanished.
+    const billedNet = Math.round(3000 * (1 - 25 / 100));
+    expect(billedNet).toBe(2250);
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: billedNet, paid: 2750, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    expect(computeCashExcessDeposits(periods)).toBe(500);
+
+    // No recorded proof anywhere: stored 0, ledger 0, audit 0, notes none.
+    const fees: FeeRecordLike[] = [dec({ amountPaid: 2750, creditApplied: 0, advanceDeposited: 0 })];
+    const wallet = computeStudentWallet(fees, {
+      storedAdvanceCredit: 0,
+      ledgerAdvanceTotal: 0,
+      auditWalletProof: 0,
+      computedExcessDeposits: computeCashExcessDeposits(periods),
+    });
+    expect(wallet.totalDeposits).toBe(500);
+    expect(wallet.walletBalance).toBe(500);
+    expect(wallet.externalDeposit).toBe(500);
+    expect(wallet.sources).toContain('computed cash excess (payments − billed net)');
+
+    // January has no fee record yet: wallet covers 500 of the 2,250 net.
+    const janComp = computeFeeDetails({ grossFee: 3000, concessionPct: 25, transportFee: 0, walletBalance: wallet.walletBalance, periodFees: [] });
+    expect(janComp.creditAvailableNow).toBe(500);
+    expect(janComp.netDue).toBe(1750);
+    expect(janComp.remainingBalance).toBe(1750);
+
+    // Reconcile writes the deposit + Jan application, idempotently.
+    const withJan = [...periods, { periodMonth: 1, periodYear: 2027, net: billedNet, paid: 0, creditRecorded: 0, depositedRecorded: 0 }];
+    const r = reconcileStudentCredit(withJan, { externalDeposit: wallet.externalDeposit });
+    expect(r.adjustments[0].depositDelta).toBe(500);
+    expect(r.adjustments[1].applyDelta).toBe(500);
+    expect(r.adjustments[1].remaining).toBe(1750);
+    const written = [
+      { periodMonth: 12, periodYear: 2026, net: billedNet, paid: 2750, creditRecorded: 0, depositedRecorded: 500 },
+      { periodMonth: 1, periodYear: 2027, net: billedNet, paid: 0, creditRecorded: 500, depositedRecorded: 0 },
+    ];
+    const wallet2 = computeStudentWallet(
+      [dec({ amountPaid: 2750, advanceDeposited: 500 }), jan({ amountPaid: 0, creditApplied: 500 })],
+      { computedExcessDeposits: computeCashExcessDeposits(written) }
+    );
+    expect(wallet2.externalDeposit).toBe(0);
+    expect(wallet2.walletBalance).toBe(0);
+    const r2 = reconcileStudentCredit(written, { externalDeposit: wallet2.externalDeposit });
+    expect(r2.adjustments.every((a) => a.applyDelta === 0 && a.depositDelta === 0)).toBe(true);
+    expect(r2.adjustments[1].remaining).toBe(1750);
+  });
+
+  it('Ahmed regression: Dec net 1500 paid 2000 -> Jan net 1000 (first principles, no other proof)', () => {
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 1500, paid: 2000, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    expect(computeCashExcessDeposits(periods)).toBe(500);
+    const wallet = computeStudentWallet([dec({ amountPaid: 2000 })], {
+      computedExcessDeposits: computeCashExcessDeposits(periods),
+    });
+    expect(wallet.walletBalance).toBe(500);
+    const janComp = computeFeeDetails({ grossFee: 2000, concessionPct: 25, transportFee: 0, walletBalance: wallet.walletBalance, periodFees: [] });
+    expect(janComp.netDue).toBe(1000);
+    expect(janComp.remainingBalance).toBe(1000);
+  });
+
+  it('computed excess never double-counts recorded deposits of the same money', () => {
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 2750, creditRecorded: 0, depositedRecorded: 500 },
+    ];
+    const wallet = computeStudentWallet([dec({ amountPaid: 2750, advanceDeposited: 500 })], {
+      computedExcessDeposits: computeCashExcessDeposits(periods),
+    });
+    expect(wallet.totalDeposits).toBe(500);
+    expect(wallet.externalDeposit).toBe(0);
+    expect(wallet.walletBalance).toBe(500);
+  });
+
+  it('underpayment creates no phantom credit', () => {
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 1000, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    expect(computeCashExcessDeposits(periods)).toBe(0);
+    const wallet = computeStudentWallet([dec({ amountPaid: 1000 })], {
+      computedExcessDeposits: computeCashExcessDeposits(periods),
+    });
+    expect(wallet.walletBalance).toBe(0);
+  });
+});
+
+describe('Round-13 portal Advance credit line', () => {
+  it('applied credit shows as a deduction', () => {
+    expect(portalAdvanceCreditLabel({ creditApplied: 500, creditAvailable: 500, currency: 'Rs', isEn: true })).toBe('−Rs 500');
+  });
+
+  it('available-but-unapplied credit shows amount + next-month note (never a dash)', () => {
+    expect(portalAdvanceCreditLabel({ creditApplied: 0, creditAvailable: 500, currency: 'Rs', isEn: true })).toBe('Rs 500 (adjusts next month)');
+    expect(portalAdvanceCreditLabel({ creditApplied: 0, creditAvailable: 500, currency: 'Rs', isEn: false })).toContain('500');
+  });
+
+  it('dash only when no credit exists at all', () => {
+    expect(portalAdvanceCreditLabel({ creditApplied: 0, creditAvailable: 0, currency: 'Rs', isEn: true })).toBe('—');
+  });
+
+  it('Ahmed portal shape: credit 500 applied against Jan net 1500 -> line −500, net payable 1000', () => {
+    const comp = computeFeeDetails({ grossFee: 2000, concessionPct: 25, transportFee: 0, walletBalance: 500, periodFees: [] });
+    expect(comp.netDue).toBe(1000);
+    expect(portalAdvanceCreditLabel({ creditApplied: comp.creditApplied, creditAvailable: comp.advanceCreditAvailable, currency: 'Rs', isEn: true })).toBe('−Rs 500');
   });
 });
