@@ -17,6 +17,7 @@ import { dataService } from '../../services/dataService';
 import {
   resolveFeePeriod,
   computePeriodLateFine,
+  feeDueDateIso,
   buildReceiptLines,
   ReceiptLines,
 } from '../../services/feeEngine';
@@ -162,10 +163,22 @@ export const FeesView: React.FC<FeesViewProps> = ({
         paidNow,
       });
     }
+    // Round-17: fallback (student record gone) must still carry the
+    // late fine — assessed on the record, or earned by paying after
+    // the due date (same rule as the live path).
+    const recordFine = Math.max(fee.lateFine || 0, fee.lateFineAssessed || 0, fee.lateFinePaid || 0);
+    const netBeforeFine = Math.round((fee.monthlyFee || 0) * (1 - (fee.concessionPct || 0) / 100)) - (fee.creditApplied || 0);
+    const settledFine = lateFineFor(
+      fee.periodMonth,
+      fee.periodYear,
+      Math.max(0, netBeforeFine - (fee.previouslyPaid || 0)),
+      fee.paymentDate || getLocalTodayIso()
+    ).lateFine;
     return buildReceiptLines({
       grossFee: fee.monthlyFee || 0,
       concessionPct: fee.concessionPct || 0,
       creditApplied: fee.creditApplied || 0,
+      lateFine: Math.max(recordFine, settledFine),
       previouslyPaid: fee.previouslyPaid || 0,
       paidNow,
     });
@@ -212,7 +225,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
   // period (current month by default) and its total includes the late
   // fine, exactly like the challan and Pending.
   const selectedFine = selectedFeeInfo
-    ? lateFineFor(selectedMonth, selectedYear, selectedFeeInfo.remainingBalance)
+    ? { dueDate: feeDueDateIso(selectedMonth, selectedYear, challanCfg.dueDayOfMonth || 10), daysOverdue: selectedFeeInfo.daysOverdue, lateFine: selectedFeeInfo.lateFine }
     : { dueDate: '', daysOverdue: 0, lateFine: 0 };
   const selectedRemainingWithFine = selectedFeeInfo
     ? selectedFeeInfo.remainingBalance + selectedFine.lateFine
@@ -225,7 +238,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
     if (targetStudent) {
       setFormStudentId(targetStudent.id);
       const info = dataService.getStudentEffectiveFeeDetails(targetStudent, selectedMonth, selectedYear, students, fees);
-      const fine = lateFineFor(selectedMonth, selectedYear, info.remainingBalance);
+      const fine = { dueDate: feeDueDateIso(selectedMonth, selectedYear, challanCfg.dueDayOfMonth || 10), daysOverdue: info.daysOverdue, lateFine: info.lateFine }; // Round-17: settlement-aware fine from eff
       const due = info.remainingBalance + fine.lateFine;
       setFormAmount(due > 0 ? due : 0);
     }
@@ -238,7 +251,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
     const target = students.find((s) => s.id === id);
     if (target) {
       const info = dataService.getStudentEffectiveFeeDetails(target, selectedMonth, selectedYear, students, fees);
-      const fine = lateFineFor(selectedMonth, selectedYear, info.remainingBalance);
+      const fine = { dueDate: feeDueDateIso(selectedMonth, selectedYear, challanCfg.dueDayOfMonth || 10), daysOverdue: info.daysOverdue, lateFine: info.lateFine }; // Round-17: settlement-aware fine from eff
       const due = info.remainingBalance + fine.lateFine;
       setFormAmount(due > 0 ? due : 0);
     }
@@ -255,7 +268,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
     const info = dataService.getStudentEffectiveFeeDetails(selectedStudent, selectedMonth, selectedYear, students, fees);
     // Round-15 D6: Collect total = remaining balance + late fine, the
     // same total the challan and Pending show.
-    const fine = lateFineFor(selectedMonth, selectedYear, info.remainingBalance);
+    const fine = { dueDate: feeDueDateIso(selectedMonth, selectedYear, challanCfg.dueDayOfMonth || 10), daysOverdue: info.daysOverdue, lateFine: info.lateFine }; // Round-17: settlement-aware fine from eff
     const remainingWithFine = info.remainingBalance + fine.lateFine;
     if (remainingWithFine <= 0 && !allowAdvanceCredit) {
       showToast(
@@ -338,7 +351,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
     .filter((s) => s.status !== 'Graduated' && s.status !== 'LeftMadrasa')
     .map((s) => {
       const info = dataService.getStudentEffectiveFeeDetails(s, selectedMonth, selectedYear, students, fees);
-      const fine = lateFineFor(selectedMonth, selectedYear, info.remainingBalance);
+      const fine = { dueDate: feeDueDateIso(selectedMonth, selectedYear, challanCfg.dueDayOfMonth || 10), daysOverdue: info.daysOverdue, lateFine: info.lateFine }; // Round-17: settlement-aware fine from eff
       return {
         student: s,
         ...info,
@@ -400,7 +413,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-20 lg:pb-8">
+    <div className="space-y-6 pb-40">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -776,8 +789,9 @@ export const FeesView: React.FC<FeesViewProps> = ({
           </div>
         </div>
       ) : (
-        /* Pending Challans Table */
-        <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
+        /* Pending Challans Table — Round-16: pb-40 bottom spacer so the
+           last row scrolls clear of the fixed AI pill (bottom-[140px]). */
+        <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs pb-40">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col">
               <thead>
@@ -989,7 +1003,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                   {students.map((s) => {
                     const eff = dataService.getStudentEffectiveFeeDetails(s, selectedMonth, selectedYear, students, fees);
                     const adv = eff.advanceCreditAvailable;
-                    const fine = lateFineFor(selectedMonth, selectedYear, eff.remainingBalance);
+                    const fine = { dueDate: feeDueDateIso(selectedMonth, selectedYear, challanCfg.dueDayOfMonth || 10), daysOverdue: eff.daysOverdue, lateFine: eff.lateFine }; // Round-17
                     return (
                       <option key={s.id} value={s.id}>
                         {language === 'en' ? s.fullName : (s.fullNameUrdu || s.fullName)} ({s.admissionNo}) — {language === 'en' ? 'Net Due' : 'واجب الادا'}: {formatCurrency(eff.remainingBalance + fine.lateFine)}
