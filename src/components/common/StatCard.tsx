@@ -1,5 +1,47 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { LucideIcon } from 'lucide-react';
+
+/** Animate the numeric part of a KPI value (e.g. "Rs 12,400", "95%"). */
+function useCountUp(value: string | number): string {
+  const raw = String(value);
+  const match = raw.match(/-?[\d,]*\.?\d+/);
+  const target = match ? parseFloat(match[0].replace(/,/g, '')) : NaN;
+  const [display, setDisplay] = useState(raw);
+  const rafRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!match || Number.isNaN(target)) {
+      setDisplay(raw);
+      return;
+    }
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setDisplay(raw);
+      return;
+    }
+    const prefix = raw.slice(0, match.index ?? 0);
+    const suffix = raw.slice((match.index ?? 0) + match[0].length);
+    const decimals = match[0].includes('.') ? (match[0].split('.')[1]?.length ?? 0) : 0;
+    const duration = 650;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const current = target * eased;
+      const formatted = current.toLocaleString('en-US', {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      });
+      setDisplay(`${prefix}${formatted}${suffix}`);
+      if (p < 1) rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [raw]);
+
+  return display;
+}
 
 interface StatCardProps {
   title: string;
@@ -20,6 +62,7 @@ export const StatCard: React.FC<StatCardProps> = ({
   accent = 'emerald',
   onClick,
 }) => {
+  const animatedValue = useCountUp(value);
   const accentStyles = {
     emerald: {
       bg: 'bg-emerald-500/15 dark:bg-[#39FFC8]/15 text-emerald-700 dark:text-[#39FFC8] shadow-xs dark:shadow-[0_0_12px_rgba(57,255,200,0.25)]',
@@ -51,7 +94,10 @@ export const StatCard: React.FC<StatCardProps> = ({
   return (
     <div
       onClick={onClick}
-      className={`group relative overflow-hidden rounded-2xl bg-white/95 dark:bg-[#071916]/80 backdrop-blur-xl border border-stone-200/80 dark:border-emerald-950/70 p-5 shadow-xs transition-all duration-300 hover:-translate-y-0.5 ${
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}
+      className={`group relative overflow-hidden rounded-2xl bg-white/95 dark:bg-[#071916]/80 backdrop-blur-xl border border-stone-200/80 dark:border-emerald-950/70 p-5 shadow-xs transition-all duration-300 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-emerald-400 ${
         accentStyles.border
       } ${onClick ? 'cursor-pointer' : ''}`}
     >
@@ -61,8 +107,8 @@ export const StatCard: React.FC<StatCardProps> = ({
             {title}
           </p>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-black tracking-tight text-stone-900 dark:text-stone-100 font-sans">
-              {value}
+            <span className="kpi-value text-2xl lg:text-3xl font-black tracking-tight text-stone-900 dark:text-stone-100 font-sans">
+              {animatedValue}
             </span>
             {trend && (
               <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${accentStyles.pill}`}>
