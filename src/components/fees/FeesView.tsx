@@ -545,7 +545,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                 <tr className="border-b border-stone-200 dark:border-stone-800 bg-amber-500/10 dark:bg-amber-500/5 text-stone-700 dark:text-stone-300 font-bold">
                   <th className="py-3 px-4 text-start">{language === 'en' ? 'Admission #' : 'داخلہ نمبر'}</th>
                   <th className="py-3 px-3 text-start">{language === 'en' ? 'Student & Father' : 'طالب علم و ولدیت'}</th>
-                  <th className="py-3 px-3 text-start">{language === 'en' ? 'Standard Fee' : 'ماہانہ فیس'}</th>
+                  <th className="py-3 px-3 text-start">{language === 'en' ? 'Tuition' : 'ٹیوشن فیس'}</th>
                   <th className="py-3 px-3 text-start">{language === 'en' ? 'Concession' : 'رعایت'}</th>
                   <th className="py-3 px-3 text-start">{language === 'en' ? 'Net Due Amount' : 'خالص واجب الادا'}</th>
                   <th className="py-3 px-3 text-start">{language === 'en' ? 'Status' : 'حیثیت'}</th>
@@ -563,7 +563,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                   </tr>
                 ) : (
                   pendingRows.map((row) => {
-                    const { student, grossFee, concessionPct, concessionReason, netDue, paidAmount, remainingBalance } = row;
+                    const { student, grossFee, discountedTuition, transportFee, creditApplied, concessionPct, concessionReason, netDue, paidAmount, remainingBalance } = row;
                     const sName = language === 'en' ? student.fullName : (student.fullNameUrdu || student.fullName);
                     const waChallanText = `محترم سرپرست! طالب علم ${sName} (داخلہ نمبر: ${student.admissionNo}) کی ماہ ${selectedMonth}/${selectedYear} کی اسکول فیس بقایا مبلغ ${formatCurrency(
                       remainingBalance
@@ -588,7 +588,20 @@ export const FeesView: React.FC<FeesViewProps> = ({
                           </span>
                         </td>
                         <td className="py-3 px-3 text-stone-600 dark:text-stone-300 font-medium">
-                          {formatCurrency(grossFee)}
+                          {formatCurrency(discountedTuition)}
+                          {grossFee !== discountedTuition && (
+                            <span className="block text-[10px] text-stone-400 line-through">{formatCurrency(grossFee)}</span>
+                          )}
+                          {transportFee > 0 && (
+                            <span className="block text-[10px] text-teal-600 font-bold">
+                              {language === 'en' ? `+ Transport ${formatCurrency(transportFee)}` : `+ ٹرانسپورٹ ${formatCurrency(transportFee)}`}
+                            </span>
+                          )}
+                          {creditApplied > 0 && (
+                            <span className="block text-[10px] text-emerald-600 font-bold">
+                              {language === 'en' ? `Advance credit −${formatCurrency(creditApplied)}` : `ایڈوانس کریڈٹ −${formatCurrency(creditApplied)}`}
+                            </span>
+                          )}
                           {paidAmount > 0 && (
                             <span className="block text-[10px] text-emerald-600 font-bold">
                               {language === 'en' ? `Paid: ${formatCurrency(paidAmount)}` : `وصول: ${formatCurrency(paidAmount)}`}
