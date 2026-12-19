@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { getTenantDomain, CLOUD_BACKEND_URL } from '../../utils/apiConfig';
+import { getTenantDomain, CLOUD_BACKEND_URL, authHeaders, captureTenantToken, getTenantToken, isCloudSaasMode } from '../../utils/apiConfig';
 import {
   Lock,
   User as UserIcon,
@@ -169,7 +169,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     }
     fetch(`${CLOUD_BACKEND_URL}/api/saas/update-tenant-password`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ domain: getTenantDomain(), username: adminUser.username, newPassword: cleanPwd, recoveryToken }),
     }).catch(() => {});
     setSelectedRole('admin');
@@ -228,6 +228,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
             });
             const d = await r.json().catch(() => null);
             if (r.ok && d?.authenticated) {
+              captureTenantToken(d);
               const adm = dataService.getAdminUser();
               const resolvedUser = d.adminUser || adm.username || 'admin';
               dataService.updateAdminCredentials(resolvedUser, password.trim());
@@ -271,6 +272,24 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
             : `یہ اکاؤنٹ '${user.role}' کا ہے — آپ نے '${selectedRole}' ٹیب منتخب کیا ہے۔`
         );
         return;
+      }
+
+      // Cloud tenants: obtain/refresh the tenant sync token from the
+      // backend so /api/school/* sync calls carry Authorization. A
+      // server rejection never blocks the local session — sync simply
+      // retries after a later successful login.
+      if (selectedRole === 'admin' && isCloudSaasMode()) {
+        try {
+          const r = await fetch(`${CLOUD_BACKEND_URL}/api/saas/verify-tenant-login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ domain: getTenantDomain(), username: username.trim(), password: password.trim() }),
+          });
+          const d = await r.json().catch(() => null);
+          if (r.ok && d?.authenticated && captureTenantToken(d)) {
+            dataService.retryCloudSyncAfterLogin().catch(() => {});
+          }
+        } catch {}
       }
 
       // Seeded/default accounts must set a new password before entering.
