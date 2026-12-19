@@ -213,11 +213,61 @@ export function reconcileStudentCredit(
   return { adjustments, walletBalance: wallet, externalDepositApplied: externalKey ? externalDeposit : 0 };
 }
 
+/**
+ * Round-13 first-principles deposit proof: for each billed period, cash
+ * paid beyond the period's net (after recorded credit) is an advance
+ * deposit — Σ max(0, paid + creditRecorded − net). This needs no notes,
+ * ledger, audit or stored-field proof: the money itself is the proof.
+ * Period `net` MUST be the billed net (gross − concession − discount +
+ * transport), never a stored payable that was inflated to the amount
+ * paid (that reconstruction swallowed Bilal's overpayment: stored
+ * netDue 2,750 vs billed net 2,250 → excess 0).
+ */
+export function computeCashExcessDeposits(periods: PeriodCreditState[]): number {
+  return periods.reduce((sum, p) => {
+    const net = Math.max(0, Number(p.net) || 0);
+    const paid = Math.max(0, Number(p.paid) || 0);
+    const creditRecorded = Math.max(0, Number(p.creditRecorded) || 0);
+    return sum + Math.max(0, paid + creditRecorded - net);
+  }, 0);
+}
+
+/**
+ * Student-portal "Advance credit" breakdown line (Round-13). The line
+ * must never show a dash while credit exists: applied credit shows as a
+ * deduction, unapplied-but-available credit shows its amount with a
+ * next-month note. Returns the display text (currency passed in).
+ */
+export function portalAdvanceCreditLabel(input: {
+  creditApplied: number;
+  creditAvailable: number;
+  currency: string;
+  isEn: boolean;
+}): string {
+  const applied = Math.max(0, Number(input.creditApplied) || 0);
+  const available = Math.max(0, Number(input.creditAvailable) || 0);
+  if (applied > 0) return `−${input.currency} ${applied.toLocaleString()}`;
+  if (available > 0) {
+    return input.isEn
+      ? `${input.currency} ${available.toLocaleString()} (adjusts next month)`
+      : `${input.currency} ${available.toLocaleString()} (اگلے ماہ ایڈجسٹ)`;
+  }
+  return '—';
+}
+
 export interface WalletSources {
   /** Student-level stored wallet balance (Round-5 credit wallet field). */
   storedAdvanceCredit?: number;
   /** Σ accounts-ledger 'Advance Fee Credit' entries for the student. */
   ledgerAdvanceTotal?: number;
+  /**
+   * Deposits proven from first principles (Round-13): cash actually paid
+   * beyond each period's billed net (gross − concession − discount +
+   * transport). Authoritative when larger than every recorded source —
+   * Bilal's Rs 500 existed only as paid 2,750 vs billed net 2,250, and
+   * every recorded proof (notes/ledger/audit/stored field) missed it.
+   */
+  computedExcessDeposits?: number;
   /**
    * Deposits proven by the audit log: max over matching 'Fee Payment'
    * entries of (wallet balance after that payment + credit already
@@ -326,13 +376,15 @@ export function computeStudentWallet(allFees: FeeRecordLike[], sources: WalletSo
   const stored = Math.max(0, Number(sources.storedAdvanceCredit) || 0);
   const ledgerTotal = Math.max(0, Number(sources.ledgerAdvanceTotal) || 0);
   const auditProof = Math.max(0, Number(sources.auditWalletProof) || 0);
+  const computedExcess = Math.max(0, Number(sources.computedExcessDeposits) || 0);
   const storedImpliedDeposits = stored + appliedRecorded;
-  const totalDeposits = Math.max(feeDeposits, ledgerTotal, storedImpliedDeposits, auditProof);
+  const totalDeposits = Math.max(feeDeposits, ledgerTotal, storedImpliedDeposits, auditProof, computedExcess);
   const names: string[] = [];
   if (feeDeposits > 0) names.push('fee-record deposits');
   if (ledgerTotal > 0) names.push('accounts ledger Advance Fee Credit');
   if (stored > 0) names.push('student advanceCredit field');
   if (auditProof > 0) names.push('audit log wallet proof');
+  if (computedExcess > 0) names.push('computed cash excess (payments − billed net)');
   return {
     walletBalance: Math.max(0, totalDeposits - appliedRecorded),
     totalDeposits,

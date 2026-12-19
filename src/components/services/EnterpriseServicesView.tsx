@@ -162,15 +162,15 @@ export const EnterpriseServicesView: React.FC = () => {
       {/* Header Banner */}
       <div className="preserve-dark relative overflow-hidden rounded-3xl bg-gradient-to-br from-stone-900 via-indigo-950 to-stone-950 p-6 sm:p-8 text-white shadow-2xl border border-indigo-500/20">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div>
+          <div className="min-w-0">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 text-xs font-bold uppercase tracking-wider mb-2">
               <Server className="w-3.5 h-3.5" />
               {isEn ? 'Enterprise Cloud & Support Center' : 'کلاؤڈ ہوسٹنگ، ڈیٹا انٹری سروسز و 24/7 سپورٹ'}
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-3">
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex flex-wrap items-center gap-3 break-words">
               {isEn ? 'Server Hosting, Custom Reports & 24/7 Support' : 'کلاؤڈ سرور ہوسٹنگ، کسٹم رپورٹس و ترجیحی سپورٹ'}
             </h1>
-            <p className="text-stone-300 text-sm mt-1 max-w-2xl">
+            <p className="text-stone-300 text-sm mt-1 max-w-2xl whitespace-normal break-words">
               {isEn
                 ? 'High-availability cloud backup nodes, bulk CSV migration tools, downloadable school resources, and 24/7 priority VIP assistance.'
                 : 'آن لائن کلاؤڈ بیک اپ، بلک سی ایس وی ڈیٹا انٹری سروسز، کسٹم تعلیمی رپورٹس، اور 24/7 وی آئی پی سپورٹ ڈیسک۔'}

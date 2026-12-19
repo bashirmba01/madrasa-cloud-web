@@ -1720,8 +1720,8 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
       const dy = my - dragStartRef.current.startY;
       if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
         dragStartRef.current.hasMoved = true;
-        const newX = Math.max(12, Math.min(window.innerWidth - 64, dragStartRef.current.left + dx));
-        const newY = Math.max(12, Math.min(window.innerHeight - 64, dragStartRef.current.top + dy));
+        const newX = Math.max(12, Math.min(window.innerWidth - 92, dragStartRef.current.left + dx));
+        const newY = Math.max(12, Math.min(window.innerHeight - 56, dragStartRef.current.top + dy));
         curPosRef.current = { x: newX, y: newY };
         setDragPos({ x: newX, y: newY });
       }
@@ -1756,7 +1756,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
       {/* Universal Floating Draggable Robot AI Launcher */}
       <div
         style={dragPos ? { position: 'fixed', left: `${dragPos.x}px`, top: `${dragPos.y}px`, zIndex: 60 } : undefined}
-        className={`z-50 select-none touch-none ${!dragPos ? 'fixed bottom-24 md:bottom-6 end-4 sm:end-6' : ''}`}
+        className={`z-50 select-none touch-none ${!dragPos ? 'fixed bottom-24 md:bottom-[88px] end-4 sm:end-6' : ''}`}
       >
         <button
           type="button"
@@ -1770,7 +1770,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
             }
             setIsOpen((prev) => !prev);
           }}
-          className={`relative w-12 h-12 rounded-full text-white shadow-2xl border-2 transition-transform duration-200 hover:scale-110 active:scale-95 cursor-grab active:cursor-grabbing flex items-center justify-center backdrop-blur-md ${
+          className={`relative h-10 px-3 rounded-full text-white shadow-2xl border-2 transition-transform duration-200 hover:scale-105 active:scale-95 cursor-grab active:cursor-grabbing flex items-center justify-center gap-1.5 backdrop-blur-md ${
             isOpen
               ? 'bg-amber-500 border-amber-300 ring-4 ring-amber-400/40 shadow-amber-500/50'
               : 'bg-gradient-to-tr from-blue-600 via-indigo-600 to-emerald-600 border-white/40 shadow-blue-500/40'
@@ -1778,7 +1778,8 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
           title={isUrduBase ? 'اسکول AI روبوٹ (ڈریگ کر کے کہیں بھی لے جائیں / کلک کریں)' : 'Smart AI Copilot (Drag to reposition / Click to open)'}
           aria-label="AI Assistant"
         >
-          <span className="text-2xl leading-none select-none">🤖</span>
+          <span className="text-lg leading-none select-none">🤖</span>
+          <span className="text-xs font-black tracking-wide select-none">AI</span>
           <span className="flex h-2.5 w-2.5 absolute top-0 end-0">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500 border border-white" />
@@ -1792,7 +1793,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
           className={`fixed z-50 transition-all duration-300 flex flex-col bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-2xl overflow-hidden backdrop-blur-2xl ${
             displayMode === 'drawer'
               ? 'inset-y-0 end-0 w-full sm:w-[460px] border-s'
-              : 'bottom-20 lg:bottom-22 end-4 sm:end-6 w-[94vw] sm:w-[440px] max-h-[82vh] h-[640px] rounded-3xl'
+              : 'bottom-[140px] end-4 sm:end-6 w-[94vw] sm:w-[440px] max-h-[82vh] h-[640px] rounded-3xl'
           }`}
         >
           {/* Header Bar */}
