@@ -7,7 +7,7 @@ import {
   CheckCircle2, CreditCard, Sparkles, Shirt, BookOpen, 
   Pencil, Coffee, X, Receipt, Tag, ArrowRight, UserCheck
 } from 'lucide-react';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
 
 export const StorePosView: React.FC = () => {
   const { t, language } = useLanguage();
@@ -90,7 +90,7 @@ export const StorePosView: React.FC = () => {
         type: 'Expense',
         category: 'Campus Store Purchase',
         amount: Math.round(prod.stockQty * prod.costPrice),
-        date: new Date().toISOString().split('T')[0],
+        date: getLocalTodayIso(),
         description: `Store Stock Purchase: ${prod.name} (x${prod.stockQty})`,
         partyName: 'Store Supplier',
       });
@@ -109,7 +109,7 @@ export const StorePosView: React.FC = () => {
         type: 'Expense',
         category: 'Campus Store Purchase',
         amount: Math.round(addQty * p.costPrice),
-        date: new Date().toISOString().split('T')[0],
+        date: getLocalTodayIso(),
         description: `Restock: ${p.name} (+${addQty})`,
         partyName: 'Store Supplier',
       });
