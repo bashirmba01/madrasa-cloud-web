@@ -2,6 +2,7 @@ import React from 'react';
 import { X, Printer } from 'lucide-react';
 import { MadrasaSettings } from '../../types';
 import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
+import { buildReceiptLines } from '../../services/feeEngine';
 import { toAssetUrl } from '../../utils/assets';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -46,12 +47,14 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   };
 
   const isEnglish = language === 'en';
+  // D10: ID/admission card orientation from settings drives the print layout.
+  const cardHorizontal = type === 'admission' && settings.studentCardOrientation === 'horizontal';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-white dark:bg-stone-900 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden border border-stone-200 dark:border-stone-800 animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-stone-900 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 dark:border-stone-800 animate-in fade-in zoom-in-95 duration-150">
         {/* Modal Header */}
-        <div className="no-print flex items-center justify-between px-6 py-4 border-b border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
+        <div className="no-print shrink-0 flex items-center justify-between px-6 py-4 border-b border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
           <div className="flex items-center gap-2">
             <Printer className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
             <h3 className="font-bold text-stone-900 dark:text-stone-100">
@@ -76,10 +79,10 @@ export const PrintModal: React.FC<PrintModalProps> = ({
         </div>
 
         {/* Printable Paper Content (A5 Format with dynamic language & direction) */}
-        <div className="flex-1 overflow-y-auto p-6 bg-stone-100 dark:bg-stone-950/70 flex justify-center">
+        <div className="flex-1 overflow-y-auto min-h-0 p-6 bg-stone-100 dark:bg-stone-950/70 flex justify-center">
           <div
             dir={dir}
-            className={`print-page-a5 w-full max-w-[148mm] bg-white text-stone-900 p-6 rounded-xl shadow-md border border-stone-200 print:border-none print:shadow-none ${
+            className={`${cardHorizontal ? 'print-page-a4-landscape w-full max-w-[210mm]' : 'print-page-a5 w-full max-w-[148mm]'} bg-white text-stone-900 p-6 rounded-xl shadow-md border border-stone-200 print:border-none print:shadow-none ${
               isEnglish ? 'font-sans' : 'font-serif'
             }`}
           >
@@ -98,9 +101,13 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               <h2 className="text-xl font-bold text-emerald-900 tracking-wide font-sans">
                 {isEnglish ? (settings.schoolNameEn || settings.madrasaNameEn) : (settings.schoolNameUr || settings.madrasaNameUr)}
               </h2>
-              <p className="text-xs font-semibold text-stone-700 mt-0.5 font-sans">
-                {isEnglish ? (settings.schoolNameUr || settings.madrasaNameUr) : (settings.schoolNameEn || settings.madrasaNameEn)}
-              </p>
+              {(() => {
+                const primary = isEnglish ? (settings.schoolNameEn || settings.madrasaNameEn) : (settings.schoolNameUr || settings.madrasaNameUr);
+                const secondary = isEnglish ? (settings.schoolNameUr || settings.madrasaNameUr) : (settings.schoolNameEn || settings.madrasaNameEn);
+                return secondary && secondary !== primary ? (
+                  <p className="text-xs font-semibold text-stone-700 mt-0.5 font-sans">{secondary}</p>
+                ) : null;
+              })()}
               <p className="text-[11px] text-stone-500 mt-0.5">
                 {(isEnglish ? (settings.principalNameEn || settings.principalNameUr || settings.founderUr) : (settings.principalNameUr || settings.principalNameEn || settings.founderUr))} • {(isEnglish ? (settings.address || settings.addressUr) : (settings.addressUr || settings.address))}
               </p>
@@ -151,57 +158,81 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   </div>
                 </div>
 
-                {/* Amount Details Table */}
-                <table className="w-full text-xs text-start border-collapse my-2">
-                  <tbody>
-                    <tr className="border-b border-stone-200">
-                      <td className="py-1.5 text-stone-600">{t('OriginalFee')}</td>
-                      <td className="py-1.5 text-end font-semibold">{formatCurrency(data.monthlyFee)}</td>
-                    </tr>
-                    {data.concessionPct > 0 && (
-                      <tr className="border-b border-stone-200 text-emerald-700">
-                        <td className="py-1.5">{t('ConcessionScholarship')} ({data.concessionPct}%{data.concessionReason ? ` · ${data.concessionReason}` : ''})</td>
-                        <td className="py-1.5 text-end font-semibold">-{formatCurrency((data.monthlyFee || 0) - Math.round((data.monthlyFee || 0) * (1 - (data.concessionPct || 0) / 100)))}</td>
-                      </tr>
-                    )}
-                    {(data.creditApplied || 0) > 0 && (
-                      <tr className="border-b border-stone-200 text-indigo-700">
-                        <td className="py-1.5">{language === 'en' ? 'Advance Credit' : 'ایڈوانس کریڈٹ'}</td>
-                        <td className="py-1.5 text-end font-semibold">-{formatCurrency(data.creditApplied)}</td>
-                      </tr>
-                    )}
-                    <tr className="border-b border-stone-200">
-                      <td className="py-1.5 text-stone-600">{language === 'en' ? 'Net Payable' : 'کل واجب الادا'}</td>
-                      <td className="py-1.5 text-end font-bold">{formatCurrency(data.netDue ?? Math.max(0, Math.round((data.monthlyFee || 0) * (1 - (data.concessionPct || 0) / 100)) - (data.creditApplied || 0)))}</td>
-                    </tr>
-                    {(data.advanceDeposited || 0) > 0 && (
-                      <tr className="border-b border-stone-200 text-indigo-700">
-                        <td className="py-1.5">{language === 'en' ? 'Advance Credit Saved' : 'ایڈوانس کریڈٹ محفوظ'}</td>
-                        <td className="py-1.5 text-end font-semibold">+{formatCurrency(data.advanceDeposited)}</td>
-                      </tr>
-                    )}
-                    {(data.previouslyPaid || 0) > 0 && (
-                      <tr className="border-b border-stone-200 text-stone-600">
-                        <td className="py-1.5">{language === 'en' ? 'Previously Paid' : 'پہلے سے ادا شدہ'}</td>
-                        <td className="py-1.5 text-end font-semibold">{formatCurrency(data.previouslyPaid)}</td>
-                      </tr>
-                    )}
-                    <tr className="border-t-2 border-emerald-800 font-bold text-sm text-emerald-950 bg-emerald-50/50">
-                      <td className="py-2 px-1">{t('PaidAmount')}</td>
-                      <td className="py-2 px-1 text-end text-base">{formatCurrency(data.amountPaid)}</td>
-                    </tr>
-                    <tr className="border-b border-stone-200 font-bold text-xs text-rose-700 bg-rose-50/40">
-                      <td className="py-1.5 px-1">{language === 'en' ? 'Remaining Balance' : 'بقایا بیلنس'}</td>
-                      <td className="py-1.5 px-1 text-end font-mono">
-                        {formatCurrency(
-                          data.remainingBalance !== undefined
-                            ? data.remainingBalance
-                            : Math.max(0, Math.round((data.monthlyFee || 0) * (1 - (data.concessionPct || 0) / 100)) - (data.amountPaid || 0))
+                {/* Amount Details Table — Round-16: rendered from
+                    buildReceiptLines (the same builder as Fees Details /
+                    challan / Collect) so Gross, Concession, Transport,
+                    Advance Credit, Late Fine, Net, Paid and Balance can
+                    never disagree with the screen. The old hand-built
+                    rows used the stored netDue, which excludes the fine. */}
+                {(() => {
+                  const receipt = buildReceiptLines({
+                    grossFee: data.monthlyFee || 0,
+                    concessionPct: data.concessionPct || 0,
+                    transportFee: data.transportFee || 0,
+                    creditApplied: data.creditApplied || 0,
+                    lateFine: Math.max(data.lateFine || 0, data.lateFineAssessed || 0, data.lateFinePaid || 0),
+                    previouslyPaid: data.previouslyPaid || 0,
+                    paidNow: data.amountPaid || 0,
+                  });
+                  const labelFor = (key: string): string => {
+                    switch (key) {
+                      case 'gross': return t('OriginalFee');
+                      case 'concession': return `${t('ConcessionScholarship')} (${data.concessionPct || 0}%${data.concessionReason ? ` · ${data.concessionReason}` : ''})`;
+                      case 'transport': return language === 'en' ? 'Transport Fee' : 'ٹرانسپورٹ فیس';
+                      case 'advanceCredit': return language === 'en' ? 'Advance Credit' : 'ایڈوانس کریڈٹ';
+                      case 'lateFine': return language === 'en' ? 'Late Fine' : 'تاخیری جرمانہ';
+                      case 'net': return language === 'en' ? 'Net Payable' : 'کل واجب الادا';
+                      case 'previouslyPaid': return language === 'en' ? 'Previously Paid' : 'پہلے سے ادا شدہ';
+                      case 'paid': return t('PaidAmount');
+                      case 'balance': return language === 'en' ? 'Remaining Balance' : 'بقایا بیلنس';
+                      default: return key;
+                    }
+                  };
+                  return (
+                    <table className="w-full min-w-[300px] print:min-w-0 text-xs text-start border-collapse my-2">
+                      <tbody>
+                        {receipt.lines.map((line) => {
+                          if (line.key === 'paid') {
+                            return (
+                              <tr key={line.key} className="border-t-2 border-emerald-800 font-bold text-sm text-emerald-950 bg-emerald-50/50">
+                                <td className="py-2 px-1">{labelFor(line.key)}</td>
+                                <td className="py-2 px-1 text-end text-base money">{formatCurrency(line.amount)}</td>
+                              </tr>
+                            );
+                          }
+                          if (line.key === 'balance') {
+                            return (
+                              <tr key={line.key} className="border-b border-stone-200 font-bold text-xs text-rose-700 bg-rose-50/40">
+                                <td className="py-1.5 px-1">{labelFor(line.key)}</td>
+                                <td className="py-1.5 px-1 text-end money">{formatCurrency(line.amount)}</td>
+                              </tr>
+                            );
+                          }
+                          const tone =
+                            line.key === 'concession' ? 'text-emerald-700'
+                            : line.key === 'advanceCredit' ? 'text-indigo-700'
+                            : line.key === 'lateFine' ? 'text-rose-700'
+                            : line.key === 'net' ? 'font-bold'
+                            : 'text-stone-600';
+                          return (
+                            <tr key={line.key} className={`border-b border-stone-200 ${tone}`}>
+                              <td className="py-1.5">{labelFor(line.key)}</td>
+                              <td className="py-1.5 text-end font-semibold money">
+                                {line.amount < 0 ? `-${formatCurrency(Math.abs(line.amount))}` : line.key === 'lateFine' || line.key === 'transport' ? `+${formatCurrency(line.amount)}` : formatCurrency(line.amount)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {(data.advanceDeposited || 0) > 0 && (
+                          <tr className="border-b border-stone-200 text-indigo-700">
+                            <td className="py-1.5">{language === 'en' ? 'Advance Credit Saved' : 'ایڈوانس کریڈٹ محفوظ'}</td>
+                            <td className="py-1.5 text-end font-semibold">+{formatCurrency(data.advanceDeposited)}</td>
+                          </tr>
                         )}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                      </tbody>
+                    </table>
+                  );
+                })()}
 
                 {data.notes && (
                   <p className="text-[11px] text-stone-500 italic bg-stone-50 p-2 rounded">
@@ -219,8 +250,8 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   <span>{t('AdmissionNo')}: {data.admissionNo}</span>
                 </div>
 
-                <div className="flex gap-4 items-start py-2 border-b border-stone-200">
-                  <div className="h-24 w-20 rounded-lg border border-stone-300 overflow-hidden bg-stone-100 shrink-0">
+                <div className={`flex gap-4 items-start py-2 border-b border-stone-200 ${cardHorizontal ? 'flex-row' : 'flex-col sm:flex-row'}`}>
+                  <div className={`${cardHorizontal ? 'h-28 w-24' : 'h-24 w-20'} rounded-lg border border-stone-300 overflow-hidden bg-stone-100 shrink-0`}>
                     <img
                       src={toAssetUrl(data.photoPath)}
                       alt="Student"
@@ -230,7 +261,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                       }}
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-xs flex-1">
+                  <div className={`grid ${cardHorizontal ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-xs flex-1`}>
                     <div>
                       <span className="text-stone-500">{t('StudentName')}:</span>
                       <p className="font-bold text-sm text-stone-900">
@@ -268,7 +299,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   </p>
                   <p>
                     <span className="text-stone-500">{t('OriginalFee')}:</span>{' '}
-                    <span className="font-bold">{formatCurrency(data.monthlyFee)}</span>
+                    <span className="font-bold money">{formatCurrency(data.monthlyFee)}</span>
                   </p>
                 </div>
               </div>
@@ -293,7 +324,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   </div>
                 </div>
 
-                <table className="w-full text-xs text-start border-collapse my-2">
+                <table className="w-full min-w-[300px] print:min-w-0 text-xs text-start border-collapse my-2">
                   <tbody>
                     <tr className="border-b border-stone-200">
                       <td className="py-1.5 text-stone-600">{t('BasicPay')}</td>
@@ -309,7 +340,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                     </tr>
                     <tr className="border-t-2 border-emerald-800 font-bold text-sm text-emerald-950 bg-emerald-50/50">
                       <td className="py-2 px-1">{t('NetAmountPaid')}</td>
-                      <td className="py-2 px-1 text-end text-base">{formatCurrency(data.netAmount)}</td>
+                      <td className="py-2 px-1 text-end text-base money">{formatCurrency(data.netAmount)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -343,7 +374,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   </div>
                 </div>
 
-                <table className="w-full text-xs text-center border-collapse my-3">
+                <div className="overflow-x-auto print:overflow-visible"><table className="w-full min-w-[420px] print:min-w-0 text-xs text-center border-collapse my-3">
                   <thead>
                     <tr className="bg-stone-100 font-bold border border-stone-300">
                       <th className="p-2 border border-stone-300">{t('ExamDepartment')}</th>
@@ -384,12 +415,12 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                       <td className="p-2.5 border border-stone-300 text-base">{data.totalMarks} ({data.percentage !== undefined ? `${data.percentage}%` : '—'}{data.position ? ` • Pos #${data.position}` : ''})</td>
                     </tr>
                   </tbody>
-                </table>
+                </table></div>
 
                 <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex justify-between items-center text-xs">
                   <div>
                     <span className="text-stone-500 block">{t('GradeResult')}</span>
-                    <span className="font-bold text-emerald-800 text-sm">{data.grade}</span>
+                    <span className={`font-bold text-sm ${/\(F\)|^F$|FAIL|راسب/i.test(String(data.grade || '')) ? 'text-rose-700' : 'text-emerald-800'}`}>{data.grade}</span>
                   </div>
                   <div>
                     <span className="text-stone-500 block">{t('RemarksResult')}</span>
@@ -412,6 +443,11 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                 </span>
               </div>
               <div>
+                {(settings.principalNameEn || settings.principalNameUr) && (
+                  <div className="font-serif italic text-stone-700 text-[11px] mb-0.5">
+                    {isEnglish ? (settings.principalNameEn || settings.principalNameUr) : (settings.principalNameUr || settings.principalNameEn)}
+                  </div>
+                )}
                 <div className="w-28 border-b border-stone-400 mx-auto mb-1"></div>
                 <span className="text-stone-500 font-sans">{t('SignPrincipal')}</span>
               </div>
@@ -421,6 +457,23 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               {t('ComputerGeneratedNotice')}
             </div>
           </div>
+        </div>
+
+        {/* D8: sticky footer — Print/Close always visible */}
+        <div className="no-print shrink-0 flex flex-wrap items-center justify-end gap-2 px-6 py-3 border-t border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 font-semibold text-sm hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+          >
+            {t('Cancel')}
+          </button>
+          <button
+            onClick={handlePrint}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-sm transition-colors shadow-xs cursor-pointer"
+          >
+            <Printer className="h-4 w-4" />
+            {t('Print')}
+          </button>
         </div>
       </div>
     </div>
