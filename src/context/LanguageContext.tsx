@@ -13,7 +13,7 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [language, setLanguageState] = useState<Language>(() => {
     const saved = localStorage.getItem('madrasa_lang') as Language;
-    return saved && ['ur', 'ps', 'ar', 'en'].includes(saved) ? saved : 'en';
+    return saved && ['ur', 'ps', 'ar', 'en', 'ru'].includes(saved) ? saved : 'en';
   });
 
   const currentMeta = LANGUAGES.find((l) => l.code === language) || LANGUAGES.find((l) => l.code === 'en') || LANGUAGES[0];
