@@ -501,12 +501,74 @@ html:not(.dark) .tokari-wallet-card {
   transform: scale(0.94);
 }
 
+/* View transitions: fade + gentle rise on tab change (150-250ms) */
+@keyframes viewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.view-enter {
+  animation: viewEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Animated tab underline (slides in under the active tab) */
+@keyframes tabUnderlineIn {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.tab-underline-active {
+  position: relative;
+}
+
+.tab-underline-active::after {
+  content: '';
+  position: absolute;
+  inset-inline: 18%;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f5c542, #39ffc8);
+  animation: tabUnderlineIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center;
+}
+
+/* Skeleton shimmer */
+@keyframes skeletonShimmer {
+  from {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+
+.skeleton-shimmer {
+  animation: skeletonShimmer 1.4s ease-in-out infinite;
+}
+
 /* Respect reduced motion (generator + Emil Kowalski checklist) */
 @media (prefers-reduced-motion: reduce) {
   .sidebar-active-pill,
   .sidebar-nav-item,
   .animate-neon-pulse,
-  .bento-capsule-bar {
+  .bento-capsule-bar,
+  .view-enter,
+  .tab-underline-active::after,
+  .skeleton-shimmer {
     animation: none !important;
   }
   .modern-card:hover {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { getTenantDomain, CLOUD_BACKEND_URL, authHeaders, captureTenantToken, getTenantToken, isCloudSaasMode } from '../../utils/apiConfig';
+import { getTenantDomain, getTenantSlug, CLOUD_BACKEND_URL, authHeaders, captureTenantToken, getTenantToken, isCloudSaasMode } from '../../utils/apiConfig';
 import {
   Lock,
   User as UserIcon,
@@ -40,10 +40,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     language === 'ru' ? (ruText || enText) : language === 'ur' ? urText : language === 'ps' ? (psText || urText) : language === 'ar' ? (arText || urText) : enText;
   const fontCls = isEn ? '' : 'font-urdu';
 
-  // Smart login: remember last role + username on this device (never the password).
+  // Smart login: remember last role + username on this device (never the
+  // password). Scoped per tenant so one school's user never surfaces on
+  // another school's login.
+  const rememberedKey = `school_last_login_${getTenantSlug()}`;
   const remembered = (() => {
     try {
-      const raw = localStorage.getItem('school_last_login');
+      const raw = localStorage.getItem(rememberedKey);
       return raw ? (JSON.parse(raw) as { role: Role; username: string }) : null;
     } catch {
       return null;
@@ -56,7 +59,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
 
   const rememberLogin = (role: Role, user: string) => {
     try {
-      localStorage.setItem('school_last_login', JSON.stringify({ role, username: user }));
+      localStorage.setItem(rememberedKey, JSON.stringify({ role, username: user }));
     } catch {
       /* storage unavailable — login still proceeds */
     }
@@ -577,7 +580,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
             </div>
 
             {/* Remembered school/user chip (smart login) */}
-            {step === 'credentials' && remembered?.username && (
+            {step === 'credentials' && remembered?.username && remembered.role === selectedRole && (
               <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-xs font-bold text-emerald-900 dark:text-emerald-200">
                 <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span className="truncate">

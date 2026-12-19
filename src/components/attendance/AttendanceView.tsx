@@ -174,13 +174,18 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       const tStudentIds = tStudents.map((s) => s.id);
 
       const records = dayAttendance.filter((a) => tStudentIds.includes(a.studentId));
-      const isMarked = records.length > 0;
+      const markedCount = new Set(records.map((r) => r.studentId)).size;
+      // Tri-state: "Attendance Marked" only when every student has a
+      // record; some records = partial; none = not marked yet.
+      const markState: 'marked' | 'partial' | 'unmarked' =
+        markedCount === 0 ? 'unmarked' : markedCount >= tStudents.length ? 'marked' : 'partial';
+      const isMarked = markState === 'marked';
 
       const presentCount = records.filter((r) => r.status === 'Present').length;
       const absentCount = records.filter((r) => r.status === 'Absent').length;
       const lateCount = records.filter((r) => r.status === 'Late').length;
       const leaveCount = records.filter((r) => r.status === 'Leave').length;
-      const rate = isMarked && tStudents.length > 0 ? Math.round((presentCount / tStudents.length) * 100) : null;
+      const rate = markedCount > 0 && tStudents.length > 0 ? Math.round((presentCount / tStudents.length) * 100) : null;
       const lastMarker = records.find((r) => r.markedByName)?.markedByName;
 
       return {
@@ -194,6 +199,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
         leaveCount,
         rate,
         isMarked,
+        markedCount,
+        markState,
         lastMarker,
       };
     });
@@ -377,7 +384,7 @@ ${instName}`;
               <span className="text-xs font-semibold text-teal-700 dark:text-teal-300 block">{t('TotalPresentStudents')}</span>
               <p className="text-2xl font-black text-teal-800 dark:text-teal-200 mt-1">{totalAllPresent}</p>
               <span className="text-[10px] text-teal-600 dark:text-teal-400 mt-0.5 block">
-                {totalAllStudents > 0 ? `${Math.round((totalAllPresent / totalAllStudents) * 100)}% ${t('AttendanceRate')}` : '0%'}
+                {uniqueSummary.marked > 0 ? `${Math.round((totalAllPresent / totalAllStudents) * 100)}% ${t('AttendanceRate')}` : (language === 'en' ? 'Not marked yet' : 'ابھی درج نہیں')}
               </span>
             </div>
 
@@ -431,15 +438,20 @@ ${instName}`;
                             <span className="text-[11px] px-2 py-0.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 font-semibold">
                               {teacher.designation || 'استاد'}
                             </span>
-                            {item.isMarked ? (
+                            {item.markState === 'marked' ? (
                               <span className="inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold border border-emerald-300 dark:border-emerald-800">
                                 <CheckCircle2 className="h-3 w-3 text-emerald-600" />
                                 {t('AttendanceMarked')}
                               </span>
+                            ) : item.markState === 'partial' ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 font-bold border border-sky-300 dark:border-sky-800">
+                                <Clock className="h-3 w-3 text-sky-600" />
+                                {language === 'en' ? `Partially marked (${item.markedCount}/${item.totalStudents})` : `جزوی درج (${item.markedCount}/${item.totalStudents})`}
+                              </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold border border-amber-300 dark:border-amber-800 animate-pulse">
                                 <Clock className="h-3 w-3 text-amber-600" />
-                                {t('AttendancePending')}
+                                {language === 'en' ? 'Not marked yet' : 'ابھی درج نہیں'}
                               </span>
                             )}
                           </div>
@@ -483,7 +495,7 @@ ${instName}`;
                               {t('Present')}
                             </span>
                             <span className="text-base font-black text-emerald-800 dark:text-emerald-200">
-                              {item.isMarked ? item.presentCount : '—'}
+                              {item.markedCount > 0 ? item.presentCount : '—'}
                             </span>
                           </div>
 
@@ -492,7 +504,7 @@ ${instName}`;
                               {t('Absent')}
                             </span>
                             <span className="text-base font-black text-rose-800 dark:text-rose-200">
-                              {item.isMarked ? item.absentCount : '—'}
+                              {item.markedCount > 0 ? item.absentCount : '—'}
                             </span>
                           </div>
 

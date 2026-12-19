@@ -31,6 +31,8 @@ interface StudentsViewProps {
   onUpdateStudent: (id: number, student: Partial<Student>) => void;
   onDeleteStudent: (id: number) => void;
   onPrintAdmission: (student: Student) => void;
+  /** CSV import path: creates or updates without opening the admission card. */
+  onImportStudent?: (student: Omit<Student, 'id'>, existingId?: number) => Student;
   role?: Role;
 }
 
@@ -41,6 +43,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onUpdateStudent,
   onDeleteStudent,
   onPrintAdmission,
+  onImportStudent,
   role = 'admin',
 }) => {
   const { t, language } = useLanguage();
@@ -320,12 +323,21 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   // CSV import: parse -> preview -> confirm. Rejected rows are reported
   // in-app with reasons and a downloadable error-report CSV (never silent).
   interface CsvRejectedRow { rowNum: number; name: string; reasons: string[]; raw: string }
+  interface CsvValidRow {
+    rowNum: number;
+    payload: Omit<Student, 'id'>;
+    /** Explicit upsert: 'update' when admission no / identity matches an existing student. */
+    action: 'create' | 'update';
+    existingId?: number;
+    /** Human-readable field changes for update rows (e.g. "Fee Rs 2,250 → Rs 3,000"). */
+    changes: string[];
+  }
   interface CsvPreview {
-    valid: { rowNum: number; payload: Omit<Student, 'id'> }[];
+    valid: CsvValidRow[];
     rejected: CsvRejectedRow[];
     headerWarnings: string[];
     fileError?: string;
-    done?: number;
+    done?: { created: Student[]; updated: number; skipped: CsvRejectedRow[] };
   }
   const [csvPreview, setCsvPreview] = useState<CsvPreview | null>(null);
 
@@ -364,7 +376,31 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       return { valid: [], rejected: [], headerWarnings, fileError: `Missing required column(s): ${missing}. Download the sample template and match its headers.` };
     }
 
-    const existingAdms = new Set(students.map((s) => s.admissionNo.trim().toLowerCase()));
+    const byAdmissionNo = new Map(students.map((s) => [s.admissionNo.trim().toLowerCase(), s]));
+    const normKey = (v: string) => v.trim().toLowerCase().replace(/\s+/g, ' ');
+    const identityKey = (name: string, father: string, phone: string) =>
+      `${normKey(name)}|${normKey(father)}|${phone.replace(/[^0-9]/g, '')}`;
+    const byIdentity = new Map(
+      students
+        .filter((s) => s.fatherName && (s.guardianPhone || s.phone))
+        .map((s) => [identityKey(s.fullName, s.fatherName, s.guardianPhone || s.phone || ''), s])
+    );
+    const fileAdms = new Set<string>();
+    // Sequential admission numbers for create rows (getNextAdmissionNo is
+    // stateless, so track the sequence locally to avoid duplicate IDs).
+    let nextSeq = (() => {
+      const m = dataService.getNextAdmissionNo().match(/(\d+)$/);
+      return m ? parseInt(m[1], 10) : students.length + 1;
+    })();
+    const allocAdmissionNo = (): string => {
+      let candidate = `STD-${String(nextSeq).padStart(4, '0')}`;
+      while (byAdmissionNo.has(candidate.toLowerCase()) || fileAdms.has(candidate.toLowerCase())) {
+        nextSeq++;
+        candidate = `STD-${String(nextSeq).padStart(4, '0')}`;
+      }
+      nextSeq++;
+      return candidate;
+    };
     const valid: CsvPreview['valid'] = [];
     const rejected: CsvRejectedRow[] = [];
 
@@ -398,8 +434,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       }
 
       const rawAdm = String(row.admissionno || row.admission_no || '').trim();
-      if (rawAdm && existingAdms.has(rawAdm.toLowerCase())) {
-        rowErrors.push(`duplicate admission no "${rawAdm}"`);
+      if (rawAdm && fileAdms.has(rawAdm.toLowerCase())) {
+        rowErrors.push(`duplicate admission no "${rawAdm}" in this file`);
       }
 
       const rawG = String(row.gender || '').trim().toLowerCase();
@@ -418,10 +454,29 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         continue;
       }
 
-      const admToUse = rawAdm || dataService.getNextAdmissionNo();
-      existingAdms.add(admToUse.toLowerCase());
+      // Explicit upsert: admission-no match wins; otherwise an identity
+      // match (name + father + guardian phone) updates that student.
+      const matched =
+        (rawAdm ? byAdmissionNo.get(rawAdm.toLowerCase()) : undefined) ||
+        (fatherName && rawPhone ? byIdentity.get(identityKey(fullName, fatherName, rawPhone)) : undefined);
+      const admToUse = matched ? matched.admissionNo : rawAdm || allocAdmissionNo();
+      fileAdms.add(admToUse.toLowerCase());
+      const changes: string[] = [];
+      if (matched) {
+        if (Number(matched.monthlyFee) !== parsedFee) {
+          changes.push(`Fee ${formatCurrency(Number(matched.monthlyFee) || 0)} → ${formatCurrency(parsedFee)}`);
+        }
+        if (clsMatch && matched.classId !== clsMatch.id) {
+          changes.push(`Class ${classes.find((c) => c.id === matched.classId)?.name || matched.classId} → ${clsMatch.name}`);
+        }
+        if (normKey(matched.fullName) !== normKey(fullName)) changes.push(`Name ${matched.fullName} → ${fullName}`);
+        if (changes.length === 0) changes.push('No field changes');
+      }
       valid.push({
         rowNum: i + 1,
+        action: matched ? 'update' : 'create',
+        existingId: matched?.id,
+        changes,
         payload: {
           admissionNo: admToUse,
           fullName,
@@ -432,15 +487,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           gender: parsedGender,
           cnicFormB: row.b_form || row.cnicformb || '',
           classId: clsMatch!.id,
-          admissionDate: getLocalTodayIso(),
+          admissionDate: matched?.admissionDate || getLocalTodayIso(),
           address: row.address || '',
           phone: rawPhone,
           guardianPhone: String(row.guardianphone || row.guardian_phone || rawPhone).trim(),
           whatsapp: String(row.whatsapp || row.guardianphone || rawPhone).trim(),
           bloodGroup: row.bloodgroup || row.blood_group || '',
           monthlyFee: parsedFee,
-          feeConcessionPct: 0,
-          status: 'Regular',
+          feeConcessionPct: matched?.feeConcessionPct ?? 0,
+          status: matched?.status ?? 'Regular',
           notes: '',
           photoPath: '',
         },
@@ -463,8 +518,38 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   const confirmCsvImport = () => {
     if (!csvPreview) return;
-    csvPreview.valid.forEach((v) => onAddStudent(v.payload));
-    setCsvPreview({ ...csvPreview, done: csvPreview.valid.length, valid: [] });
+    const created: Student[] = [];
+    let updated = 0;
+    const skipped: CsvRejectedRow[] = [];
+    for (const v of csvPreview.valid) {
+      try {
+        if (onImportStudent) {
+          const saved = onImportStudent(v.payload, v.existingId);
+          if (v.action === 'update') updated++;
+          else created.push(saved);
+        } else if (v.action === 'update' && v.existingId) {
+          onUpdateStudent(v.existingId, v.payload);
+          updated++;
+        } else {
+          onAddStudent(v.payload);
+          created.push({ ...v.payload, id: 0 } as Student);
+        }
+      } catch (err) {
+        skipped.push({
+          rowNum: v.rowNum,
+          name: v.payload.fullName,
+          reasons: [err instanceof Error ? err.message : 'import failed'],
+          raw: '',
+        });
+      }
+    }
+    setCsvPreview({ ...csvPreview, done: { created, updated, skipped }, valid: [] });
+  };
+
+  const closeCsvSummaryAndPrint = () => {
+    const first = csvPreview?.done?.created[0];
+    setCsvPreview(null);
+    if (first) onPrintAdmission(first);
   };
 
   const downloadCsvErrorReport = () => {
@@ -472,7 +557,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     const esc = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
     const rows = [
       ['Row', 'Student Name', 'Rejection Reasons', 'Original Line'].map(esc).join(','),
-      ...csvPreview.rejected.map((r) => [String(r.rowNum), r.name, r.reasons.join('; '), r.raw].map(esc).join(',')),
+      ...[...csvPreview.rejected, ...(csvPreview.done?.skipped || [])].map((r) => [String(r.rowNum), r.name, r.reasons.join('; '), r.raw].map(esc).join(',')),
     ];
     const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
@@ -798,15 +883,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-bold flex items-center gap-2">
                   <CheckCircle2 className="h-5 w-5" />
                   {language === 'en'
-                    ? `Import complete: ${csvPreview.done} student(s) added, ${csvPreview.rejected.length} rejected.`
-                    : `درآمد مکمل: ${csvPreview.done} طلباء شامل، ${csvPreview.rejected.length} مسترد۔`}
+                    ? `Import complete: ${csvPreview.done.created.length} created, ${csvPreview.done.updated} updated, ${csvPreview.rejected.length + csvPreview.done.skipped.length} skipped/rejected.`
+                    : `درآمد مکمل: ${csvPreview.done.created.length} نئے، ${csvPreview.done.updated} اپڈیٹ، ${csvPreview.rejected.length + csvPreview.done.skipped.length} مسترد۔`}
                 </div>
               )}
               {!csvPreview.fileError && csvPreview.done === undefined && (
                 <div className="grid grid-cols-2 gap-3">
                   <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-center">
                     <p className="text-2xl font-black text-emerald-700 dark:text-emerald-300">{csvPreview.valid.length}</p>
-                    <p className="font-bold text-emerald-800 dark:text-emerald-200">{language === 'en' ? 'Ready to import' : 'درآمد کے لیے تیار'}</p>
+                    <p className="font-bold text-emerald-800 dark:text-emerald-200">{language === 'en' ? `Ready: ${csvPreview.valid.filter((v) => v.action === 'create').length} new, ${csvPreview.valid.filter((v) => v.action === 'update').length} updates` : 'درآمد کے لیے تیار'}</p>
                   </div>
                   <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-center">
                     <p className="text-2xl font-black text-rose-700 dark:text-rose-300">{csvPreview.rejected.length}</p>
@@ -825,7 +910,21 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   <div className="max-h-40 overflow-y-auto rounded-xl border border-stone-200 dark:border-stone-800 divide-y divide-stone-100 dark:divide-stone-800">
                     {csvPreview.valid.slice(0, 20).map((v) => (
                       <div key={v.rowNum} className="px-3 py-2 flex justify-between gap-2">
-                        <span className="font-semibold text-stone-800 dark:text-stone-100">{v.payload.fullName}</span>
+                        <span className="font-semibold text-stone-800 dark:text-stone-100">
+                          {v.payload.fullName}{' '}
+                          {v.action === 'update' ? (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 font-bold border border-sky-300 dark:border-sky-800">
+                              {language === 'en' ? 'Update existing' : 'موجودہ اپڈیٹ'}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold border border-emerald-300 dark:border-emerald-800">
+                              {language === 'en' ? 'New' : 'نیا'}
+                            </span>
+                          )}
+                          {v.action === 'update' && v.changes.length > 0 && (
+                            <span className="block text-[10px] font-semibold text-sky-700 dark:text-sky-300">{v.changes.join(' · ')}</span>
+                          )}
+                        </span>
                         <span className="text-stone-500">{v.payload.admissionNo} • {classes.find((c) => c.id === v.payload.classId)?.name || ''} • {formatCurrency(v.payload.monthlyFee)}</span>
                       </div>
                     ))}
@@ -835,11 +934,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   </div>
                 </div>
               )}
-              {csvPreview.rejected.length > 0 && (
+              {(csvPreview.rejected.length > 0 || (csvPreview.done?.skipped.length ?? 0) > 0) && (
                 <div>
-                  <p className="font-bold text-rose-700 dark:text-rose-300 mb-2">{language === 'en' ? 'Rejected rows — fix these and re-import' : 'مسترد قطاریں — درست کر کے دوبارہ درآمد کریں'}</p>
+                  <p className="font-bold text-rose-700 dark:text-rose-300 mb-2">{language === 'en' ? 'Rejected / skipped rows — fix these and re-import' : 'مسترد قطاریں — درست کر کے دوبارہ درآمد کریں'}</p>
                   <div className="max-h-48 overflow-y-auto rounded-xl border border-rose-200 dark:border-rose-800 divide-y divide-rose-100 dark:divide-rose-900">
-                    {csvPreview.rejected.map((r) => (
+                    {[...csvPreview.rejected, ...(csvPreview.done?.skipped || [])].map((r) => (
                       <div key={r.rowNum} className="px-3 py-2">
                         <span className="font-bold text-stone-800 dark:text-stone-100">{language === 'en' ? 'Row' : 'قطار'} {r.rowNum} — {r.name}:</span>{' '}
                         <span className="text-rose-700 dark:text-rose-300 font-semibold">{r.reasons.join('; ')}</span>
@@ -850,13 +949,22 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               )}
             </div>
             <div className="p-6 border-t border-stone-200 dark:border-stone-800 flex flex-wrap gap-3 justify-end">
-              {csvPreview.rejected.length > 0 && (
+              {(csvPreview.rejected.length > 0 || (csvPreview.done?.skipped.length ?? 0) > 0) && (
                 <button
                   onClick={downloadCsvErrorReport}
                   className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs cursor-pointer"
                 >
                   <Download className="h-4 w-4" />
                   {language === 'en' ? 'Download Error Report (CSV)' : 'غلطیوں کی رپورٹ ڈاؤن لوڈ کریں'}
+                </button>
+              )}
+              {csvPreview.done !== undefined && csvPreview.done.created.length > 0 && (
+                <button
+                  onClick={closeCsvSummaryAndPrint}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
+                >
+                  <Printer className="h-4 w-4" />
+                  {language === 'en' ? 'Close & Print Admission Card' : 'بند کر کے داخلہ کارڈ چھاپیں'}
                 </button>
               )}
               {csvPreview.done === undefined && !csvPreview.fileError && csvPreview.valid.length > 0 && (

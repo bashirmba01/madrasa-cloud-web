@@ -162,6 +162,16 @@ const AppContent: React.FC = () => {
     setStudents(dataService.getStudents());
   };
 
+  // CSV import path: explicit create/update without opening the admission
+  // card (the import summary closes first, then the card can print).
+  const handleImportStudent = (payload: Omit<Student, 'id'>, existingId?: number): Student => {
+    const saved = existingId
+      ? dataService.updateStudent(existingId, payload)
+      : dataService.addStudent(payload);
+    setStudents(dataService.getStudents());
+    return saved;
+  };
+
   const handleDeleteStudent = (id: number) => {
     dataService.deleteStudent(id);
     setStudents(dataService.getStudents());
@@ -627,6 +637,7 @@ const AppContent: React.FC = () => {
         />
 
         <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-24 md:pb-6 w-full max-w-[1920px] mx-auto min-h-0">
+          <div key={activeTab} className="view-enter">
           {activeTab === 'dashboard' && (
             <DashboardView
               role={currentUser.role}
@@ -654,6 +665,7 @@ const AppContent: React.FC = () => {
               students={scopedStudents}
               classes={scopedClasses}
               onAddStudent={handleAddStudent}
+              onImportStudent={handleImportStudent}
               onUpdateStudent={handleUpdateStudent}
               onDeleteStudent={handleDeleteStudent}
               onPrintAdmission={handlePrintAdmission}
@@ -794,6 +806,7 @@ const AppContent: React.FC = () => {
           {activeTab === 'student_portal' && (
             <StudentParentPortalView />
           )}
+          </div>
         </main>
 
         {/* Mobile Floating Bottom Bar */}

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LucideIcon } from 'lucide-react';
+import { Sparkline } from './Charts';
 
 /** Animate the numeric part of a KPI value (e.g. "Rs 12,400", "95%"). */
 function useCountUp(value: string | number): string {
@@ -51,6 +52,8 @@ interface StatCardProps {
   trend?: string;
   accent?: 'emerald' | 'blue' | 'amber' | 'purple' | 'rose';
   onClick?: () => void;
+  /** Real 7-day series for the sparkline (hidden when all zero). */
+  spark?: number[];
 }
 
 export const StatCard: React.FC<StatCardProps> = ({
@@ -61,6 +64,7 @@ export const StatCard: React.FC<StatCardProps> = ({
   trend,
   accent = 'emerald',
   onClick,
+  spark,
 }) => {
   const animatedValue = useCountUp(value);
   const accentStyles = {
@@ -101,6 +105,8 @@ export const StatCard: React.FC<StatCardProps> = ({
         accentStyles.border
       } ${onClick ? 'cursor-pointer' : ''}`}
     >
+      {/* Gradient accent bar (Awais emerald -> gold) */}
+      <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-[#d4af37] opacity-80" />
       <div className="flex items-start justify-between">
         <div className="space-y-2">
           <p className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-emerald-300/70">
@@ -120,6 +126,9 @@ export const StatCard: React.FC<StatCardProps> = ({
             <p className="text-xs font-semibold text-stone-500 dark:text-stone-400 line-clamp-1">
               {subtitle}
             </p>
+          )}
+          {spark && spark.some((v) => v > 0) && (
+            <Sparkline values={spark} stroke={accent === 'amber' ? '#f59e0b' : accent === 'rose' ? '#f43f5e' : accent === 'blue' ? '#38bdf8' : '#10b981'} fill={accent === 'amber' ? 'rgba(245,158,11,0.16)' : 'rgba(16,185,129,0.16)'} />
           )}
         </div>
         <div className={`rounded-2xl p-3.5 ${accentStyles.bg} transition-all duration-300 group-hover:scale-110`}>

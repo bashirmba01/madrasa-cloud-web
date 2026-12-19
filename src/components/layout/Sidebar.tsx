@@ -19,6 +19,8 @@ import {
   LogOut,
   Lock,
   ChevronLeft,
+  ChevronsLeft,
+  ChevronsRight,
   Crown,
   ShoppingBag,
   CalendarDays,
@@ -64,6 +66,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isEn = language === 'en' || isRu;
   const pick = (en: string, ur: string, ru: string) => (isRu ? ru : language === 'en' ? en : ur);
   const [logoError, setLogoError] = React.useState(false);
+  // Collapsible icon-rail (desktop), preference persisted per device.
+  const [collapsed, setCollapsed] = React.useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mba_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      try {
+        localStorage.setItem('mba_sidebar_collapsed', prev ? '0' : '1');
+      } catch {}
+      return !prev;
+    });
+  };
 
   const settings = dataService.getSettings();
 
@@ -144,7 +162,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     : settings.schoolNameUr || madrasaNameUr;
 
   return (
-    <aside className="glass-sidebar no-print hidden md:flex flex-col w-72 h-screen sticky top-0 border-e border-stone-200/90 dark:border-emerald-950/80 z-30 transition-colors select-none relative overflow-hidden">
+    <aside className={`glass-sidebar no-print hidden md:flex flex-col ${collapsed ? 'w-[76px]' : 'w-72'} h-screen sticky top-0 border-e border-stone-200/90 dark:border-emerald-950/80 z-30 transition-[width] duration-300 ease-out select-none relative overflow-visible`}>
 
       {/* Brand Header */}
       <div className="p-4 sm:p-5 border-b border-stone-100 dark:border-emerald-950/80 relative z-10">
@@ -167,17 +185,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
 
-          <div className="min-w-0 flex-1">
-            <h1 className="text-sm font-black text-stone-900 dark:text-[#9CFFE3] line-clamp-1 leading-tight drop-shadow-xs">
-              {displayName}
-            </h1>
-            <p className="text-[11px] font-bold text-stone-500 dark:text-emerald-300/80 line-clamp-1 mt-0.5 tracking-wide font-sans">
-              {isEn ? (settings.schoolNameUr || madrasaNameUr || 'Academic Cloud ERP') : (settings.schoolNameEn || madrasaNameEn || 'Academic Cloud ERP')}
-            </p>
-          </div>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <h1 className="text-sm font-black text-stone-900 dark:text-[#9CFFE3] line-clamp-1 leading-tight drop-shadow-xs">
+                {displayName}
+              </h1>
+              <p className="text-[11px] font-bold text-stone-500 dark:text-emerald-300/80 line-clamp-1 mt-0.5 tracking-wide font-sans">
+                {isEn ? (settings.schoolNameUr || madrasaNameUr || 'Academic Cloud ERP') : (settings.schoolNameEn || madrasaNameEn || 'Academic Cloud ERP')}
+              </p>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label={collapsed ? (isEn ? 'Expand sidebar' : 'سائیڈ بار کھولیں') : (isEn ? 'Collapse sidebar' : 'سائیڈ بار بند کریں')}
+            title={collapsed ? (isEn ? 'Expand sidebar' : 'سائیڈ بار کھولیں') : (isEn ? 'Collapse sidebar' : 'سائیڈ بار بند کریں')}
+            className="ms-auto shrink-0 p-1.5 rounded-lg text-stone-400 dark:text-emerald-300/70 hover:bg-stone-100 dark:hover:bg-emerald-950/60 hover:text-emerald-600 dark:hover:text-[#39FFC8] transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-400"
+          >
+            {collapsed ? <ChevronsRight className="h-4 w-4 rtl:rotate-180" /> : <ChevronsLeft className="h-4 w-4 rtl:rotate-180" />}
+          </button>
         </div>
 
         {/* Active Role Capsule with Neon Accent */}
+        {!collapsed && (
         <div className="mt-3.5 flex items-center justify-between px-3 py-2 rounded-xl bg-stone-50/90 dark:bg-emerald-950/40 border border-stone-200/80 dark:border-emerald-800/50 shadow-xs backdrop-blur-md">
           <span className="font-bold text-xs text-emerald-800 dark:text-[#39FFC8] flex items-center gap-1.5 drop-shadow-xs">
             {role === 'admin' ? (
@@ -200,15 +230,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
         </div>
+        )}
       </div>
 
       {/* Navigation Groups */}
       <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4 relative z-10">
         {sections.map((section, sIndex) => (
           <div key={sIndex} className="space-y-1">
-            <div className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-widest text-stone-500 dark:text-emerald-300/85 font-sans">
-              {section.title}
-            </div>
+            {!collapsed ? (
+              <div className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-widest text-stone-500 dark:text-emerald-300/85 font-sans">
+                {section.title}
+              </div>
+            ) : (
+              <div aria-hidden="true" className="mx-3 mb-1 border-t border-stone-200/80 dark:border-emerald-900/50" />
+            )}
 
             {section.items.map((item) => {
               const Icon = item.icon;
@@ -219,7 +254,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   key={item.id}
                   onClick={() => onTabChange(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`sidebar-nav-item group relative w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer overflow-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  aria-label={item.label}
+                  title={collapsed ? item.label : undefined}
+                  className={`sidebar-nav-item group relative w-full flex items-center ${collapsed ? 'justify-center px-1.5' : 'justify-between px-3'} py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     isActive
                       ? 'bg-gradient-to-r from-[#0A6B63] to-[#085750] text-white shadow-md shadow-[#0A6B63]/30 dark:bg-gradient-to-r dark:from-emerald-950/90 dark:via-[#08382e] dark:to-emerald-950/70 dark:text-[#39FFC8] dark:border dark:border-[#39FFC8]/40 dark:shadow-[0_0_20px_rgba(57,255,200,0.22)]'
                       : 'text-stone-700 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-[#9CFFE3] hover:bg-stone-100/90 dark:hover:bg-emerald-950/40 hover:border hover:border-emerald-500/20'
@@ -242,13 +279,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <Icon className="h-4 w-4" />
                     </div>
 
-                    <span className="truncate transition-transform duration-200 group-hover:translate-x-1">
-                      {item.label}
-                    </span>
+                    {!collapsed && (
+                      <span className="truncate transition-transform duration-200 group-hover:translate-x-1">
+                        {item.label}
+                      </span>
+                    )}
                   </div>
 
+                  {/* Collapsed tooltip */}
+                  {collapsed && (
+                    <span className="pointer-events-none absolute start-full ms-3 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-lg bg-stone-900 dark:bg-emerald-950 px-2.5 py-1.5 text-[11px] font-bold text-white dark:text-[#9CFFE3] shadow-lg opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+                      {item.label}
+                    </span>
+                  )}
+
                   {/* Active Direction Arrow / Marker */}
-                  {isActive ? (
+                  {collapsed ? null : isActive ? (
                     <span className="h-1.5 w-1.5 rounded-full bg-amber-300 dark:bg-[#39FFC8] shadow-[0_0_8px_#39FFC8] shrink-0" />
                   ) : (
                     <ChevronLeft className="h-3.5 w-3.5 text-stone-300 dark:text-stone-600 opacity-0 group-hover:opacity-100 transition-opacity rtl:rotate-0 rotate-180 shrink-0" />
@@ -261,6 +307,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Tokari-style Compact Campus Fee & Sync Wallet Pill */}
+      {!collapsed && (
       <div
         onClick={() => onTabChange(role === 'student' ? 'fees' : 'reports')}
         className="mx-3 mb-2 p-3 rounded-2xl bg-gradient-to-br from-[#0e1b16] to-[#08100d] border border-lime-400/25 text-white cursor-pointer hover:border-lime-400/55 transition-all shadow-lg relative z-10"
@@ -279,11 +326,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="h-full rounded-full bg-gradient-to-r from-lime-400 to-emerald-400 w-4/5" />
         </div>
       </div>
+      )}
 
       {/* Footer Controls: Language & Theme */}
       <div className="p-3.5 border-t border-stone-100 dark:border-emerald-950/80 space-y-3 bg-stone-50/70 dark:bg-[#040e0c]/80 relative z-10 backdrop-blur-md">
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${collapsed ? 'flex-col' : ''}`}>
           {/* Language Selector */}
+          {!collapsed && (
           <div className="flex-1 relative">
             <select
               value={language}
@@ -297,6 +346,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ))}
             </select>
           </div>
+          )}
 
           {/* Theme Toggle Button with Neon Glow on Hover */}
           <button
@@ -320,6 +370,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Live Cloud Status Beacon */}
+        {!collapsed && (
         <div className="flex items-center justify-between text-[11px] font-semibold text-stone-500 dark:text-emerald-300/70 px-1 pt-0.5">
           <span className="flex items-center gap-2">
             <span className="relative flex h-2.5 w-2.5">
@@ -332,6 +383,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {t('ProVersion')}
           </span>
         </div>
+        )}
       </div>
     </aside>
   );

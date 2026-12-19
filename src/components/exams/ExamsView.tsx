@@ -663,7 +663,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                         type="text"
                         inputMode="decimal"
                         value={subjectInputs[sub.name] ?? ''}
-                        onChange={(e) => setSubjectInputs({ ...subjectInputs, [sub.name]: e.target.value })}
+                        onChange={(e) => { const v = e.target.value; if (/^\d*\.?\d*$/.test(v)) setSubjectInputs({ ...subjectInputs, [sub.name]: v }); }}
                         placeholder={`0–${sub.maxMarks}`}
                         className="w-24 text-xs font-bold bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 font-mono"
                       />
@@ -680,7 +680,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                       type="text"
                       inputMode="decimal"
                       value={oralInput}
-                      onChange={(e) => setOralInput(e.target.value)}
+                      onChange={(e) => { const v = e.target.value; if (/^\d*\.?\d*$/.test(v)) setOralInput(v); }}
                       placeholder={`0–${selectedExam?.oralMax || 70}`}
                       className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 font-mono"
                     />
@@ -694,7 +694,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                       type="text"
                       inputMode="decimal"
                       value={writtenInput}
-                      onChange={(e) => setWrittenInput(e.target.value)}
+                      onChange={(e) => { const v = e.target.value; if (/^\d*\.?\d*$/.test(v)) setWrittenInput(v); }}
                       placeholder={`0–${selectedExam?.writtenMax || 30}`}
                       className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 font-mono"
                     />

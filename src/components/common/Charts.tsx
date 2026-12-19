@@ -1,0 +1,165 @@
+import React from 'react';
+
+/**
+ * Lightweight inline-SVG charts (no chart library). Every series is
+ * derived from real records by the caller; when a series has no data the
+ * components render an honest empty state instead of fabricated shapes.
+ */
+
+export const ChartEmptyState: React.FC<{ label: string }> = ({ label }) => (
+  <div className="flex h-full min-h-[72px] items-center justify-center rounded-xl border border-dashed border-stone-300/70 dark:border-emerald-900/60 bg-stone-50/60 dark:bg-white/[0.02] px-3 py-4 text-center">
+    <p className="text-[11px] font-semibold text-stone-400 dark:text-stone-500">{label}</p>
+  </div>
+);
+
+/** Tiny 7-point sparkline for KPI cards. Renders nothing when all zero. */
+export const Sparkline: React.FC<{ values: number[]; stroke?: string; fill?: string; width?: number; height?: number }> = ({
+  values,
+  stroke = '#10b981',
+  fill = 'rgba(16,185,129,0.16)',
+  width = 96,
+  height = 28,
+}) => {
+  const max = Math.max(...values, 0);
+  if (values.length < 2 || max <= 0) return null;
+  const pad = 2;
+  const pts = values.map((v, i) => {
+    const x = pad + (i / (values.length - 1)) * (width - pad * 2);
+    const y = height - pad - (v / max) * (height - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const area = `${pad},${height - pad} ${pts.join(' ')} ${width - pad},${height - pad}`;
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" className="shrink-0">
+      <polygon points={area} fill={fill} />
+      <polyline points={pts.join(' ')} fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};
+
+export interface TrendPoint {
+  label: string;
+  value: number | null; // null = no data that day (gap, never fabricated)
+}
+
+/** 7-day trend line with dots + day labels; null values break the line. */
+export const TrendLine: React.FC<{
+  points: TrendPoint[];
+  stroke?: string;
+  formatValue: (v: number) => string;
+  emptyLabel: string;
+  height?: number;
+}> = ({ points, stroke = '#f5c542', formatValue, emptyLabel, height = 120 }) => {
+  const present = points.filter((p) => p.value !== null);
+  if (present.length === 0) return <ChartEmptyState label={emptyLabel} />;
+  const width = 560;
+  const padL = 8;
+  const padR = 8;
+  const padT = 14;
+  const padB = 22;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+  const max = Math.max(...present.map((p) => p.value as number), 1);
+  const coords = points.map((p, i) => ({
+    x: padL + (i / Math.max(1, points.length - 1)) * plotW,
+    y: p.value === null ? null : padT + plotH - ((p.value as number) / max) * plotH,
+    ...p,
+  }));
+  const segments: string[] = [];
+  let current: string[] = [];
+  for (const c of coords) {
+    if (c.y === null) {
+      if (current.length > 1) segments.push(current.join(' '));
+      current = [];
+    } else {
+      current.push(`${c.x.toFixed(1)},${c.y.toFixed(1)}`);
+    }
+  }
+  if (current.length > 1) segments.push(current.join(' '));
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="w-full" role="img" aria-label={emptyLabel}>
+      {[0.25, 0.5, 0.75, 1].map((f) => (
+        <line key={f} x1={padL} x2={width - padR} y1={padT + plotH * (1 - f)} y2={padT + plotH * (1 - f)} stroke="currentColor" strokeOpacity="0.08" strokeWidth="1" />
+      ))}
+      {segments.map((seg, i) => (
+        <polyline key={i} points={seg} fill="none" stroke={stroke} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      ))}
+      {coords.map((c, i) =>
+        c.y === null ? null : (
+          <g key={i}>
+            <circle cx={c.x} cy={c.y} r="3.5" fill={stroke} stroke="#0b1411" strokeWidth="1.5" />
+            <text x={c.x} y={Math.max(9, c.y - 7)} textAnchor="middle" fontSize="9" fontWeight="700" fill="currentColor" opacity="0.75">
+              {formatValue(c.value as number)}
+            </text>
+          </g>
+        )
+      )}
+      {coords.map((c, i) => (
+        <text key={`l${i}`} x={c.x} y={height - 6} textAnchor="middle" fontSize="9" fontWeight="600" fill="currentColor" opacity="0.55">
+          {c.label}
+        </text>
+      ))}
+    </svg>
+  );
+};
+
+export interface MiniBarRow {
+  label: string;
+  value: number;
+  display: string;
+}
+
+/** Horizontal mini-bars (e.g. class-wise dues) from real aggregates. */
+export const MiniBars: React.FC<{ rows: MiniBarRow[]; emptyLabel: string; barClass?: string }> = ({
+  rows,
+  emptyLabel,
+  barClass = 'bg-gradient-to-r from-rose-500 to-amber-400',
+}) => {
+  const max = Math.max(...rows.map((r) => r.value), 0);
+  if (rows.length === 0 || max <= 0) return <ChartEmptyState label={emptyLabel} />;
+  return (
+    <div className="space-y-2">
+      {rows.map((r) => (
+        <div key={r.label} className="flex items-center gap-2 text-[11px]">
+          <span className="w-28 shrink-0 truncate font-semibold text-stone-600 dark:text-stone-300" title={r.label}>
+            {r.label}
+          </span>
+          <div className="h-3.5 flex-1 overflow-hidden rounded-full bg-stone-100 dark:bg-white/[0.06]">
+            <div
+              className={`h-full rounded-full ${barClass} transition-all duration-500`}
+              style={{ width: `${Math.max(3, Math.round((r.value / max) * 100))}%` }}
+            />
+          </div>
+          <span className="w-20 shrink-0 text-end font-bold tabular-nums text-stone-700 dark:text-stone-200">{r.display}</span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** Skeleton placeholders (shimmer disabled under prefers-reduced-motion via CSS). */
+export const Skeleton: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <div aria-hidden="true" className={`skeleton-shimmer rounded-xl bg-stone-200/70 dark:bg-white/[0.07] ${className}`} />
+);
+
+export const SkeletonCard: React.FC = () => (
+  <div className="rounded-2xl border border-stone-200/80 dark:border-emerald-950/70 bg-white/95 dark:bg-[#071916]/80 p-5 space-y-3" aria-hidden="true">
+    <div className="flex items-start justify-between">
+      <div className="space-y-2 flex-1">
+        <Skeleton className="h-3 w-24" />
+        <Skeleton className="h-7 w-20" />
+        <Skeleton className="h-3 w-32" />
+      </div>
+      <Skeleton className="h-12 w-12 rounded-2xl" />
+    </div>
+  </div>
+);
+
+export const SkeletonTable: React.FC<{ rows?: number }> = ({ rows = 5 }) => (
+  <div className="rounded-2xl border border-stone-200/80 dark:border-emerald-950/70 bg-white/95 dark:bg-[#071916]/80 p-5 space-y-2.5" aria-hidden="true">
+    <Skeleton className="h-4 w-40" />
+    {Array.from({ length: rows }).map((_, i) => (
+      <Skeleton key={i} className="h-9 w-full" />
+    ))}
+  </div>
+);

@@ -4,6 +4,7 @@ import {
   applyPayment,
   deriveWalletBalance,
   migrateLegacyFeeCredit,
+  reconcileStudentCredit,
   FeeRecordLike,
 } from '../src/services/feeEngine';
 
@@ -94,5 +95,107 @@ describe('legacy migration', () => {
     const f = jan({ amountPaid: 100, creditApplied: 10, notes: 'Advance Adjusted: -Rs. 999' });
     migrateLegacyFeeCredit(f);
     expect(f.creditApplied).toBe(10);
+  });
+});
+
+describe('legacy reconciliation (Round-8: credit applied to existing records)', () => {
+  it('Bilal legacy: Dec cash 2,750 on net 2,250 (no credit fields) -> Jan remaining 1,750, then pay 1,750 -> 0', () => {
+    // Legacy records: plain cash only, no numeric credit fields anywhere.
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 2750, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    const r1 = reconcileStudentCredit(periods);
+    expect(r1.adjustments[0].depositDelta).toBe(500);
+    expect(r1.adjustments[0].remaining).toBe(0);
+    expect(r1.adjustments[1].applyDelta).toBe(500);
+    expect(r1.adjustments[1].remaining).toBe(1750);
+    expect(r1.walletBalance).toBe(0);
+
+    // Write deltas onto records, then Bilal pays the adjusted 1,750.
+    const written = [
+      { ...periods[0], depositedRecorded: 500 },
+      { ...periods[1], creditRecorded: 500, paid: 1750 },
+    ];
+    const r2 = reconcileStudentCredit(written);
+    expect(r2.adjustments[1].remaining).toBe(0);
+    expect(r2.walletBalance).toBe(0);
+
+    // Engine view agrees: remaining 0 forever.
+    const janFee = jan({ amountPaid: 1750, creditApplied: 500, advanceDeposited: 0 });
+    const decFee = dec({ amountPaid: 2750, creditApplied: 0, advanceDeposited: 500 });
+    const wallet = deriveWalletBalance([decFee, janFee]);
+    const comp = computeFeeDetails({ grossFee: 3000, concessionPct: 25, transportFee: 0, walletBalance: wallet, periodFees: [janFee] });
+    expect(comp.remainingBalance).toBe(0);
+    expect(comp.creditRecorded).toBe(500);
+  });
+
+  it('Bilal legacy with Jan cash 1,750 already recorded (old receipt said 0, Pending kept 500)', () => {
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 2750, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 1750, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    const r = reconcileStudentCredit(periods);
+    expect(r.adjustments[1].applyDelta).toBe(500);
+    expect(r.adjustments[1].remaining).toBe(0);
+  });
+
+  it('Ahmed legacy Rs500 credit becomes visible against January', () => {
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 1500, paid: 2000, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 1500, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    const r = reconcileStudentCredit(periods);
+    expect(r.adjustments[0].depositDelta).toBe(500);
+    expect(r.adjustments[1].applyDelta).toBe(500);
+    expect(r.adjustments[1].remaining).toBe(1000);
+  });
+
+  it('is idempotent: re-running after writing deltas produces zero deltas', () => {
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 2750, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 1750, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 2, periodYear: 2027, net: 2250, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    const r1 = reconcileStudentCredit(periods);
+    const written = periods.map((p, i) => ({
+      ...p,
+      creditRecorded: p.creditRecorded + r1.adjustments[i].applyDelta,
+      depositedRecorded: p.depositedRecorded + r1.adjustments[i].depositDelta,
+    }));
+    const r2 = reconcileStudentCredit(written);
+    for (const adj of r2.adjustments) {
+      expect(adj.applyDelta).toBe(0);
+      expect(adj.depositDelta).toBe(0);
+    }
+    expect(r2.walletBalance).toBe(r1.walletBalance);
+    expect(r2.adjustments.map((a) => a.remaining)).toEqual(r1.adjustments.map((a) => a.remaining));
+  });
+
+  it('new-code records reconcile to zero deltas (no double-apply)', () => {
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 2750, creditRecorded: 0, depositedRecorded: 500 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 1750, creditRecorded: 500, depositedRecorded: 0 },
+    ];
+    const r = reconcileStudentCredit(periods);
+    expect(r.adjustments.every((a) => a.applyDelta === 0 && a.depositDelta === 0)).toBe(true);
+    expect(r.adjustments[1].remaining).toBe(0);
+    expect(r.walletBalance).toBe(0);
+  });
+
+  it('credit flows oldest-first across multiple unpaid periods', () => {
+    const periods = [
+      { periodMonth: 11, periodYear: 2026, net: 1000, paid: 3000, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 12, periodYear: 2026, net: 1000, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 1000, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 2, periodYear: 2027, net: 1000, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    const r = reconcileStudentCredit(periods);
+    expect(r.adjustments[0].depositDelta).toBe(2000);
+    expect(r.adjustments[1].applyDelta).toBe(1000);
+    expect(r.adjustments[2].applyDelta).toBe(1000);
+    expect(r.adjustments[3].applyDelta).toBe(0);
+    expect(r.adjustments[3].remaining).toBe(1000);
+    expect(r.walletBalance).toBe(0);
   });
 });

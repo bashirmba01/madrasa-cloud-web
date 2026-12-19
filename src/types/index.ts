@@ -14,6 +14,8 @@ export interface User {
   phone?: string;
   teacherId?: number;
   studentId?: number;
+  /** Tenant slug stamped on the session record at login (session scoping). */
+  tenantSlug?: string;
   twoFactorEnabled?: boolean;
   twoFactorSecret?: string;
   twoFactorBackupCode?: string;
