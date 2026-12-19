@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { portalAdvanceCreditLabel } from '../../services/feeEngine';
 import { Student, StudentFee, AttendanceRecord, Result, StudentProgress, ChallanConfig, Exam, SchoolNotice, TimetablePeriod, HomeworkDiaryEntry, ExamDatesheetItem, SyllabusTopic } from '../../types';
 import { DmcCertificateModal } from '../print/DmcCertificateModal';
 import { formatCurrency } from '../../utils/formatters';
@@ -213,14 +214,11 @@ export const StudentParentPortalView: React.FC = () => {
                 </span>
                 <span className="flex justify-between">
                   <span>{isEn ? 'Advance credit' : 'ایڈوانس کریڈٹ'}</span>
-                  <span>{feeDetails.creditApplied > 0 ? `−${settings.currency} ${feeDetails.creditApplied.toLocaleString()}` : '—'}</span>
+                  {/* Round-13: never a dash while credit exists — applied
+                      credit shows as a deduction, available credit shows
+                      its amount with a next-month note. */}
+                  <span>{portalAdvanceCreditLabel({ creditApplied: feeDetails.creditApplied, creditAvailable: feeDetails.advanceCreditAvailable, currency: settings.currency, isEn })}</span>
                 </span>
-                {feeDetails.advanceCreditAvailable > 0 && (
-                  <span className="flex justify-between text-indigo-200">
-                    <span>{isEn ? 'Credit available' : 'موجود کریڈٹ'}</span>
-                    <span>{settings.currency} {feeDetails.advanceCreditAvailable.toLocaleString()}</span>
-                  </span>
-                )}
                 <span className="flex justify-between font-black text-white border-t border-teal-500/20 pt-0.5"><span>{isEn ? 'Net payable' : 'قابل ادا'}</span><span>{settings.currency} {feeDetails.netDue.toLocaleString()}</span></span>
               </span>
             )}
