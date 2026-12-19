@@ -270,19 +270,26 @@ export const FamilyAccountsView: React.FC = () => {
                           </div>
                         </div>
                         <div className="text-right">
-                          <div className="font-bold text-stone-900 dark:text-stone-100">
-                            {formatCurrency(
-                              Math.round(
-                                child.monthlyFee * (1 - (child.feeConcessionPct > 0 ? child.feeConcessionPct : index > 0 ? 25 : 0) / 100)
-                              ),
-                              settings
-                            )}
-                          </div>
-                          {child.feeConcessionPct > 0 || index > 0 ? (
-                            <div className="text-[10px] text-stone-400 line-through">
-                              {formatCurrency(child.monthlyFee, settings)}
-                            </div>
-                          ) : null}
+                          {(() => {
+                            const eff = dataService.getStudentEffectiveFeeDetails(child);
+                            return (
+                              <>
+                                <div className="font-bold text-stone-900 dark:text-stone-100">
+                                  {formatCurrency(eff.netBeforeCredit, settings)}
+                                </div>
+                                {eff.transportFee > 0 && (
+                                  <div className="text-[10px] text-stone-500">
+                                    Tuition {formatCurrency(eff.discountedTuition, settings)} + Transport {formatCurrency(eff.transportFee, settings)}
+                                  </div>
+                                )}
+                                {eff.concessionPct > 0 && (
+                                  <div className="text-[10px] text-stone-400 line-through">
+                                    {formatCurrency(child.monthlyFee, settings)}
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
                       </div>
                     );
@@ -523,8 +530,9 @@ export const FamilyAccountsView: React.FC = () => {
                 </thead>
                 <tbody>
                   {printingFamily.students.map((child, idx) => {
-                    const discount = child.feeConcessionPct > 0 ? child.feeConcessionPct : idx > 0 ? 25 : 0;
-                    const net = Math.round(child.monthlyFee * (1 - discount / 100));
+                    const eff = dataService.getStudentEffectiveFeeDetails(child);
+                    const discount = eff.concessionPct;
+                    const net = eff.netBeforeCredit;
                     return (
                       <tr key={child.id} className="border-b border-stone-200">
                         <td className="py-2 px-2 font-bold">{idx + 1}</td>
@@ -535,7 +543,14 @@ export const FamilyAccountsView: React.FC = () => {
                         <td className="py-2 px-2 text-right font-semibold text-emerald-800">
                           {discount > 0 ? `${discount}% (Sibling)` : '—'}
                         </td>
-                        <td className="py-2 px-2 text-right font-black">{formatCurrency(net, settings)}</td>
+                        <td className="py-2 px-2 text-right font-black">
+                          {formatCurrency(net, settings)}
+                          {eff.transportFee > 0 && (
+                            <div className="text-[10px] font-semibold text-stone-500">
+                              incl. Transport {formatCurrency(eff.transportFee, settings)}
+                            </div>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}
