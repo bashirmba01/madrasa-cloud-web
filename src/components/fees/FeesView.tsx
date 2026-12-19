@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BadgeDollarSign,
   Plus,
@@ -863,9 +864,15 @@ export const FeesView: React.FC<FeesViewProps> = ({
         </div>
       )}
 
-      {/* 3-Part Bank Fee Challan Print Modal */}
-      {challanModalStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs print:bg-white print:p-0 print:items-start">
+      {/* 3-Part Bank Fee Challan Print Modal — Round-14: portalled to
+          document.body. Inside the page tree, an ancestor transform
+          (page-transition wrapper) becomes the containing block for
+          position:fixed, anchoring the modal to the scrolled document
+          so its header opens above the viewport. The portal escapes
+          every transformed ancestor: fixed inset-0 always means the
+          viewport, header visible on open at any scroll position. */}
+      {challanModalStudent && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs print:bg-white print:p-0 print:items-start">
           <div className="bg-white text-stone-900 rounded-2xl shadow-2xl w-full max-w-5xl p-6 space-y-4 max-h-[92vh] overflow-y-auto print:shadow-none print:max-w-none print:max-h-none print:overflow-visible">
             <div className="flex items-center justify-between border-b pb-3 no-print">
               <h3 className="text-base font-black">
@@ -903,6 +910,14 @@ export const FeesView: React.FC<FeesViewProps> = ({
                       <div className="preserve-dark text-[10px] font-black uppercase tracking-wider px-2 py-0.5 bg-stone-900 text-white rounded inline-block mb-1">
                         {copy.title}
                       </div>
+                      {settings.logoUrl && (
+                        <img
+                          src={settings.logoUrl}
+                          alt="School Logo"
+                          className="mx-auto object-contain mb-1"
+                          style={{ height: `${Math.round(36 * ((settings.logoScale || 100) / 100))}px`, maxWidth: '120px' }}
+                        />
+                      )}
                       <h4 className="font-black text-sm">{schoolDisplayName}</h4>
                       {settings.phonePrimary && (
                         <p className="text-[10px] font-mono text-stone-600">Tel: {settings.phonePrimary}</p>
@@ -963,7 +978,8 @@ export const FeesView: React.FC<FeesViewProps> = ({
               })}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

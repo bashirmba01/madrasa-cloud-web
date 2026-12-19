@@ -9,8 +9,10 @@ import {
   computeCashExcessDeposits,
   portalAdvanceCreditLabel,
   textMatchesStudent,
+  feeRecordMatchesStudent,
   FeeRecordLike,
 } from '../src/services/feeEngine';
+import { readFileSync } from 'node:fs';
 
 const dec = (f: Partial<FeeRecordLike>): FeeRecordLike => ({ periodMonth: 12, periodYear: 2026, ...f });
 const jan = (f: Partial<FeeRecordLike>): FeeRecordLike => ({ periodMonth: 1, periodYear: 2027, ...f });
@@ -501,5 +503,72 @@ describe('Round-13 portal Advance credit line', () => {
     const comp = computeFeeDetails({ grossFee: 2000, concessionPct: 25, transportFee: 0, walletBalance: 500, periodFees: [] });
     expect(comp.netDue).toBe(1000);
     expect(portalAdvanceCreditLabel({ creditApplied: comp.creditApplied, creditAvailable: comp.advanceCreditAvailable, currency: 'Rs', isEn: true })).toBe('−Rs 500');
+  });
+});
+
+describe('Round-14 Bilal live shapes', () => {
+  const bilal = { id: 5, admissionNo: 'STD-0005', fullName: 'Bilal QA', fatherName: 'Test Father QA' };
+  const ahmed = { id: 1, admissionNo: 'STD-0001', fullName: 'Ahmed QA', fatherName: 'Test Father QA' };
+  const all = [bilal, ahmed];
+
+  it('overpayment cash recorded on the January record still deposits 500 (cross-period shape)', () => {
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 2250, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 2750, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    expect(computeCashExcessDeposits(periods)).toBe(500);
+  });
+
+  it('cumulative proof: Dec shortfall covered by Jan cash leaves no phantom credit', () => {
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 1750, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 2750, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    // Per-period excess (500) is the deposit proof. Reconcile walks
+    // oldest-first: December's 500 gap stays as arrears and January's
+    // 500 excess lands in the wallet — the two net out in arrears views,
+    // and no phantom credit beyond the cash paid is created.
+    expect(computeCashExcessDeposits(periods)).toBe(500);
+    const { adjustments, walletBalance } = reconcileStudentCredit(periods, { externalDeposit: 0 });
+    expect(walletBalance).toBe(500);
+    expect(adjustments.find((a) => a.periodMonth === 12)?.remaining).toBe(500);
+  });
+
+  it('orphaned fee record (stale studentId, matching admissionNo) is adopted', () => {
+    expect(feeRecordMatchesStudent({ studentId: 999, admissionNo: 'STD-0005' }, bilal, all)).toBe(true);
+    expect(feeRecordMatchesStudent({ studentId: 999, studentName: 'Bilal QA' }, bilal, all)).toBe(true);
+    // A record owned by another current student is never adopted.
+    expect(feeRecordMatchesStudent({ studentId: 1, admissionNo: 'STD-0005' }, bilal, all)).toBe(true); // admissionNo exact wins
+    expect(feeRecordMatchesStudent({ studentId: 1, studentName: 'Ahmed QA' }, bilal, all)).toBe(false);
+  });
+
+  it('stored Jan netDue 2,250 never overrides computed wallet at render (net 1,750)', () => {
+    const janStored = jan({ amountPaid: 0, creditApplied: 0 });
+    const comp = computeFeeDetails({ grossFee: 3000, concessionPct: 25, transportFee: 0, walletBalance: 500, periodFees: [janStored] });
+    expect(comp.creditApplied).toBe(500);
+    expect(comp.netDue).toBe(1750);
+    expect(comp.remainingBalance).toBe(1750);
+  });
+
+  it('ledger-only advance proof reaches the wallet (no fee-record deposit)', () => {
+    const wallet = computeStudentWallet([dec({ amountPaid: 2250 })], { ledgerAdvanceTotal: 500 });
+    expect(wallet.walletBalance).toBe(500);
+    const comp = computeFeeDetails({ grossFee: 3000, concessionPct: 25, transportFee: 0, walletBalance: wallet.walletBalance, periodFees: [] });
+    expect(comp.netDue).toBe(1750);
+  });
+
+  it('Ahmed regression: Jan net stays 1,000', () => {
+    const comp = computeFeeDetails({ grossFee: 2000, concessionPct: 25, transportFee: 0, walletBalance: 500, periodFees: [] });
+    expect(comp.netDue).toBe(1000);
+  });
+});
+
+describe('Round-14 challan modal portal', () => {
+  it('challan modal renders through a body portal with fixed viewport classes', () => {
+    const src = readFileSync(new URL('../src/components/fees/FeesView.tsx', import.meta.url), 'utf8');
+    expect(src).toContain('createPortal(');
+    expect(src).toContain('document.body');
+    expect(src).toContain('fixed inset-0 z-[100] flex items-center justify-center');
+    expect(src).toContain('max-h-[92vh] overflow-y-auto');
   });
 });

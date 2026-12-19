@@ -277,7 +277,8 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                   <img
                     src={activeLogo}
                     alt="Logo"
-                    className="h-14 w-auto max-w-[90px] max-h-14 object-contain bg-transparent"
+                    style={{ height: `${Math.round(56 * ((settings.logoScale || 100) / 100))}px` }}
+                    className="w-auto max-w-[120px] object-contain bg-transparent"
                     onError={(e) => {
                       (e.target as HTMLElement).style.display = 'none';
                     }}
@@ -496,7 +497,8 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                 <img
                   src={activeLogo}
                   alt="Logo"
-                  className="h-9 w-auto max-w-[60px] max-h-9 object-contain bg-transparent shrink-0"
+                  style={{ height: `${Math.round(36 * ((settings.logoScale || 100) / 100))}px` }}
+                  className="w-auto max-w-[90px] object-contain bg-transparent shrink-0"
                   onError={(e) => {
                     (e.target as HTMLElement).style.display = 'none';
                   }}

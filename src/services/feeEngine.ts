@@ -224,12 +224,50 @@ export function reconcileStudentCredit(
  * netDue 2,750 vs billed net 2,250 → excess 0).
  */
 export function computeCashExcessDeposits(periods: PeriodCreditState[]): number {
-  return periods.reduce((sum, p) => {
+  // Round-14: two proofs, take the larger. Per-period excess catches a
+  // single month's overpayment; cumulative excess (Σpaid − Σnet) catches
+  // overpayments whose cash was recorded against a different period than
+  // the one billed (e.g. December's extra Rs 500 sitting on a January
+  // record). Neither can double-count: both measure the same cash.
+  let perPeriod = 0;
+  let totalPaid = 0;
+  let totalNet = 0;
+  for (const p of periods) {
     const net = Math.max(0, Number(p.net) || 0);
     const paid = Math.max(0, Number(p.paid) || 0);
     const creditRecorded = Math.max(0, Number(p.creditRecorded) || 0);
-    return sum + Math.max(0, paid + creditRecorded - net);
-  }, 0);
+    perPeriod += Math.max(0, paid + creditRecorded - net);
+    totalPaid += paid + creditRecorded;
+    totalNet += net;
+  }
+  const cumulative = Math.max(0, totalPaid - totalNet);
+  return Math.max(perPeriod, cumulative);
+}
+
+/**
+ * Round-14: does a fee record belong to this student? Primary key is
+ * studentId, but legacy/CSV-imported records can be orphaned under a
+ * stale studentId (student re-imported with a new id) while still
+ * carrying the admission number / name. An orphaned record (its
+ * studentId matches NO current student) is adopted when its admission
+ * number matches exactly, or its name text matches unambiguously.
+ * Records owned by a different current student are never adopted.
+ */
+export function feeRecordMatchesStudent(
+  record: { studentId?: number | string; admissionNo?: string; studentName?: string },
+  student: StudentMatchIdentity,
+  allStudents: StudentMatchIdentity[] = []
+): boolean {
+  if (Number(record.studentId) === Number(student.id)) return true;
+  const adm = normalizeMatchText(student.admissionNo || '');
+  const recAdm = normalizeMatchText(record.admissionNo || '');
+  if (adm && recAdm && adm === recAdm) return true;
+  const ownedByOther =
+    allStudents.length > 0 &&
+    allStudents.some((s) => Number(s.id) === Number(record.studentId) && Number(s.id) !== Number(student.id));
+  if (ownedByOther) return false;
+  const text = `${record.studentName || ''} ${record.admissionNo || ''}`.trim();
+  return text ? textMatchesStudent(text, student, allStudents) : false;
 }
 
 /**

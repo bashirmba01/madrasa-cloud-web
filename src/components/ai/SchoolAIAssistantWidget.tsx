@@ -1756,7 +1756,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
       {/* Universal Floating Draggable Robot AI Launcher */}
       <div
         style={dragPos ? { position: 'fixed', left: `${dragPos.x}px`, top: `${dragPos.y}px`, zIndex: 60 } : undefined}
-        className={`z-50 select-none touch-none ${!dragPos ? 'fixed bottom-24 md:bottom-[88px] end-4 sm:end-6' : ''}`}
+        className={`z-50 select-none touch-none ${!dragPos ? 'fixed bottom-32 md:bottom-[128px] end-4 sm:end-6' : ''}`}
       >
         <button
           type="button"
@@ -1793,7 +1793,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
           className={`fixed z-50 transition-all duration-300 flex flex-col bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-2xl overflow-hidden backdrop-blur-2xl ${
             displayMode === 'drawer'
               ? 'inset-y-0 end-0 w-full sm:w-[460px] border-s'
-              : 'bottom-[140px] end-4 sm:end-6 w-[94vw] sm:w-[440px] max-h-[82vh] h-[640px] rounded-3xl'
+              : 'bottom-[180px] end-4 sm:end-6 w-[94vw] sm:w-[440px] max-h-[82vh] h-[640px] rounded-3xl'
           }`}
         >
           {/* Header Bar */}
