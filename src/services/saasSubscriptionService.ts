@@ -1,4 +1,4 @@
-import { apiUrl, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
+import { apiUrl, checkTenantExists, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
 
 export interface SchoolSaasCache {
   domain: string;
@@ -30,6 +30,8 @@ export interface SchoolSubscriptionHealth {
   expiryDate: string;
   messageUrdu: string;
   messageEnglish: string;
+  /** Server-confirmed tenant existence: false = not found; null = not checked yet. */
+  tenantExists: boolean | null;
 }
 
 function getCacheKey(): string {
@@ -51,6 +53,30 @@ export function computeDomainHash8(domain: string): string {
 }
 
 class SchoolSaasSubscriptionService {
+  private readTenantExistsFlag(): boolean | null {
+    try {
+      const raw = localStorage.getItem(`mba_school_tenant_exists_${getTenantSlug()}`);
+      if (raw === '1') return true;
+      if (raw === '0') return false;
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Confirm with the server whether the current tenant slug exists. */
+  public async refreshTenantExistence(): Promise<boolean | null> {
+    if (!isCloudSaasMode()) return true;
+    const result = await checkTenantExists();
+    if (result === 'unknown') return null;
+    const exists = result === 'exists';
+    try {
+      localStorage.setItem(`mba_school_tenant_exists_${getTenantSlug()}`, exists ? '1' : '0');
+    } catch {}
+    this.notify();
+    return exists;
+  }
+
   private notify() {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('school_subscription_changed'));
@@ -93,6 +119,7 @@ class SchoolSaasSubscriptionService {
         expiryDate: 'Local Active',
         messageUrdu: 'لوکل ڈیسک ٹاپ ورژن فعال ہے۔',
         messageEnglish: 'Local desktop portal active.',
+        tenantExists: true,
       };
     }
 
@@ -102,7 +129,7 @@ class SchoolSaasSubscriptionService {
       return {
         isCloudSaas: true,
         domain,
-        clientName: domain.split('.')[0].toUpperCase() + ' Institute',
+        clientName: 'School Portal',
         status: 'active',
         isLocked: false,
         isRevoked: false,
@@ -112,6 +139,7 @@ class SchoolSaasSubscriptionService {
         expiryDate: 'Syncing...',
         messageUrdu: 'کلاؤڈ لائسنس سرور سے رابطہ ہو رہا ہے...',
         messageEnglish: `Connecting to MBA Cloud Licensing for ${domain}...`,
+        tenantExists: this.readTenantExistsFlag(),
       };
     }
 
@@ -129,6 +157,7 @@ class SchoolSaasSubscriptionService {
         expiryDate: 'REVOKED (منسوخ)',
         messageUrdu: 'اس ویب پورٹل ڈومین کا لائسنس MBA Software Hub کی طرف سے منسوخ کر دیا گیا ہے۔ بحالی کے لیے رابطہ کریں۔',
         messageEnglish: `This Cloud SaaS portal (${domain}) has been revoked by MBA Software Hub.`,
+        tenantExists: true,
       };
     }
 
@@ -146,6 +175,7 @@ class SchoolSaasSubscriptionService {
         expiryDate: saas.expiresAt || 'Unactivated',
         messageUrdu: 'اس اسکول و یونیورسٹی پورٹل کو فعال کرنے کے لیے Cloud SaaS Key درج کریں یا 1 ماہ (30 دن) کا مفت ٹرائل شروع کریں۔',
         messageEnglish: `Cloud SaaS Portal (${domain}) requires activation or license key.`,
+        tenantExists: true,
       };
     }
 
@@ -168,6 +198,7 @@ class SchoolSaasSubscriptionService {
         ? `مفت ویب ٹرائل فعال ہے (${saas.daysRemaining} دن باقی ہیں) — ${domain}`
         : `کلاؤڈ SaaS پورٹل فعال ہے (${saas.daysRemaining} دن باقی) — ${domain}`,
       messageEnglish: `Cloud SaaS active for ${domain} (${saas.daysRemaining} days left).`,
+        tenantExists: true,
     };
   }
 
