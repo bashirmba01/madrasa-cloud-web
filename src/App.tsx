@@ -313,8 +313,26 @@ const AppContent: React.FC = () => {
   };
 
   const handlePrintReceipt = (fee: StudentFee) => {
+    // Round-16 print parity: enrich the voucher with the period's
+    // CURRENT fine/credit state (same numbers as Fees Details) — the
+    // raw record's stored netDue excludes the late fine, so the
+    // printed voucher disagreed with the screen (1,500 vs 1,600).
+    let enriched: StudentFee = fee;
+    try {
+      const student = dataService.getStudents().find((s) => s.id === fee.studentId);
+      if (student) {
+        const eff = dataService.getStudentEffectiveFeeDetails(student, fee.periodMonth, fee.periodYear);
+        enriched = {
+          ...fee,
+          lateFine: eff.fineSettled + eff.lateFine,
+          creditApplied: eff.creditApplied,
+          previouslyPaid: Math.max(0, eff.paidAmount - (Number(fee.amountPaid) || 0)),
+          remainingBalance: eff.remainingWithFine,
+        };
+      }
+    } catch {}
     setPrintType('fee');
-    setPrintData(fee);
+    setPrintData(enriched);
     setPrintModalOpen(true);
   };
 
@@ -732,7 +750,7 @@ const AppContent: React.FC = () => {
           settings={settings}
         />
 
-        <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-28 md:pb-28 w-full max-w-[1920px] mx-auto min-h-0">
+        <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-48 w-full max-w-[1920px] mx-auto min-h-0">
           <div key={activeTab} className="view-enter">
           {activeTab === 'dashboard' && (
             <DashboardView
