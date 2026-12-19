@@ -97,7 +97,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
         <div className="p-5 rounded-3xl bg-white dark:bg-[#0d1f1c] border border-amber-500/20 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all space-y-3 flex flex-col justify-between">
           <div className="space-y-2">
-            <span className="p-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 inline-block border border-amber-500/20">
+            <span className="p-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 inline-block border border-amber-500/20">
               <FileText className="h-5 w-5" />
             </span>
             <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
@@ -123,7 +123,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <h3 className="font-bold text-base text-stone-900 dark:text-stone-100">
               جامع مالیاتی خلاصہ برائے سالِ رواں
             </h3>
-            <p className="text-xs text-stone-500">کلاؤڈ ڈیٹا بیس سے خودکار حساب کتاب</p>
+            <p className="text-xs text-stone-500 dark:text-stone-400">کلاؤڈ ڈیٹا بیس سے خودکار حساب کتاب</p>
           </div>
           <span className={`font-mono text-xs font-bold px-3 py-1 rounded-full border ${totalIncome - totalExpense >= 0 ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'}`}>
             {totalIncome - totalExpense >= 0 ? 'Status: Surplus / Balanced' : 'Status: Deficit'}
