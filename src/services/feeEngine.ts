@@ -25,6 +25,8 @@ export interface FeeComputation {
   transportFee: number;
   discountedTuition: number;
   concessionPct: number;
+  /** Late fine accrued for the period (Round-15 D6; 0 when on time). */
+  lateFine: number;
   netBeforeCredit: number;
   /** Cash actually received for the period (Σ amountPaid). */
   paidAmount: number;
@@ -46,12 +48,20 @@ export function computeFeeDetails(input: {
   transportFee: number;
   walletBalance: number;
   periodFees: FeeRecordLike[];
+  /**
+   * Late fine accrued for the period (Round-15 D6). Added to the billed
+   * net so Net Payable, Collect and receipts all include it. Defaults to
+   * 0 — callers that do not pass it keep the exact Round-13/14 credit
+   * behaviour (Bilal/Ahmed).
+   */
+  lateFine?: number;
 }): FeeComputation {
   const grossFee = Math.max(0, Number(input.grossFee) || 0);
   const concessionPct = Math.max(0, Math.min(100, Number(input.concessionPct) || 0));
   const transportFee = Math.max(0, Number(input.transportFee) || 0);
+  const lateFine = Math.max(0, Number(input.lateFine) || 0);
   const discountedTuition = Math.max(0, Math.round(grossFee * (1 - concessionPct / 100)));
-  const netBeforeCredit = discountedTuition + transportFee;
+  const netBeforeCredit = discountedTuition + transportFee + lateFine;
 
   const paidAmount = input.periodFees.reduce((s, f) => s + (Number(f.amountPaid) || 0), 0);
   const creditRecorded = input.periodFees.reduce((s, f) => s + (Number(f.creditApplied) || 0), 0);
@@ -67,6 +77,7 @@ export function computeFeeDetails(input: {
     transportFee,
     discountedTuition,
     concessionPct,
+    lateFine,
     netBeforeCredit,
     paidAmount,
     creditRecorded,
@@ -116,6 +127,13 @@ export interface PeriodCreditState {
   creditRecorded: number;
   /** Σ advanceDeposited already recorded for the period. */
   depositedRecorded: number;
+  /**
+   * Round-16: false for a billed month with no fee record yet (an
+   * unpaid month nobody collected). Such months still participate in
+   * FIFO allocation — credit must land on the FIRST unpaid billed
+   * month, not the first month that happens to have a record.
+   */
+  hasRecords?: boolean;
 }
 
 export interface PeriodCreditAdjustment {
@@ -127,6 +145,33 @@ export interface PeriodCreditAdjustment {
   depositDelta: number;
   /** Remaining balance for the period after reconciliation. */
   remaining: number;
+  /**
+   * Round-16: total creditApplied this period should carry after
+   * reconciliation (FIFO-allowed recorded credit + applyDelta).
+   */
+  creditAppliedTarget: number;
+  /**
+   * Round-16: recorded credit above what FIFO allows at this period
+   * (a previous reconcile stamped it here because an earlier billed
+   * month had no record). The caller must REMOVE this much
+   * creditApplied from the period's records — the credit belongs to
+   * the earlier month.
+   */
+  creditCorrection: number;
+  /** Wallet balance after this period's allocation step. */
+  walletAfter: number;
+}
+
+/** One FIFO credit application, for explainable ledger history lines. */
+export interface CreditAllocation {
+  periodMonth: number;
+  periodYear: number;
+  /** Credit applied to this period (recorded-allowed + newly allocated). */
+  amount: number;
+  /** Portion that was already recorded on fee records (FIFO-allowed). */
+  recordedPart: number;
+  /** Portion newly allocated by this reconciliation. */
+  allocatedPart: number;
 }
 
 /**
@@ -158,6 +203,8 @@ export function reconcileStudentCredit(
   adjustments: PeriodCreditAdjustment[];
   walletBalance: number;
   externalDepositApplied: number;
+  /** Round-16: every period that received credit, oldest first. */
+  allocations: CreditAllocation[];
 } {
   const sorted = [...periods].sort((a, b) => a.periodYear - b.periodYear || a.periodMonth - b.periodMonth);
   const externalDeposit = Math.max(0, Number(opts?.externalDeposit) || 0);
@@ -175,6 +222,7 @@ export function reconcileStudentCredit(
   }
   let wallet = sorted.length === 0 ? externalDeposit : 0;
   const adjustments: PeriodCreditAdjustment[] = [];
+  const allocations: CreditAllocation[] = [];
   for (const p of sorted) {
     const net = Math.max(0, Number(p.net) || 0);
     const paid = Math.max(0, Number(p.paid) || 0);
@@ -182,10 +230,21 @@ export function reconcileStudentCredit(
     const depositedRecorded = Math.max(0, Number(p.depositedRecorded) || 0);
     const externalHere = externalKey === `${p.periodYear}:${p.periodMonth}` ? externalDeposit : 0;
 
-    // Credit already recorded on this period was funded by the wallet.
-    wallet = Math.max(0, wallet - creditRecorded);
+    // Round-16 FIFO guard: recorded credit is only honoured up to what
+    // the wallet actually holds at this point in the chronological
+    // walk. A previous reconcile (record-bearing months only) could
+    // stamp Bilal's Rs 500 onto a later month because January 2026 —
+    // the first unpaid billed month — had no fee record and was
+    // skipped. That stamp is a misallocation: the excess over the
+    // FIFO-allowed amount is corrected away here, and the wallet it
+    // wrongly consumed is freed for the earlier month (which the walk
+    // has already visited, so the correction is what makes the total
+    // applied equal total deposits exactly once).
+    const allowedRecorded = Math.min(creditRecorded, wallet);
+    const creditCorrection = creditRecorded - allowedRecorded;
+    wallet -= allowedRecorded;
 
-    let uncovered = net - paid - creditRecorded;
+    let uncovered = net - paid - allowedRecorded;
     let applyDelta = 0;
     if (uncovered > 0 && wallet > 0) {
       applyDelta = Math.min(wallet, uncovered);
@@ -197,20 +256,33 @@ export function reconcileStudentCredit(
     // cash excess beyond net — whichever proves more. The external
     // deposit and the cash excess are usually the SAME money (the
     // overpayment that created the wallet), so they must never add up.
-    const excess = paid + creditRecorded + applyDelta - net;
+    const excess = paid + allowedRecorded + applyDelta - net;
     const totalDepositThisPeriod = Math.max(depositedRecorded + externalHere, excess > 0 ? excess : 0);
     const depositDelta = totalDepositThisPeriod - depositedRecorded;
     wallet += totalDepositThisPeriod;
 
+    const creditAppliedTarget = allowedRecorded + applyDelta;
+    if (creditAppliedTarget > 0) {
+      allocations.push({
+        periodMonth: p.periodMonth,
+        periodYear: p.periodYear,
+        amount: creditAppliedTarget,
+        recordedPart: allowedRecorded,
+        allocatedPart: applyDelta,
+      });
+    }
     adjustments.push({
       periodMonth: p.periodMonth,
       periodYear: p.periodYear,
       applyDelta,
       depositDelta,
       remaining: Math.max(0, uncovered),
+      creditAppliedTarget,
+      creditCorrection,
+      walletAfter: wallet,
     });
   }
-  return { adjustments, walletBalance: wallet, externalDepositApplied: externalKey ? externalDeposit : 0 };
+  return { adjustments, walletBalance: wallet, externalDepositApplied: externalKey ? externalDeposit : 0, allocations };
 }
 
 /**
@@ -485,4 +557,233 @@ export function migrateLegacyFeeCredit<T extends FeeRecordLike>(fee: T): boolean
     }
   }
   return changed;
+}
+
+// ---------------------------------------------------------------------------
+// Round-15 (D3): fee period defaults
+// ---------------------------------------------------------------------------
+
+export interface FeePeriod {
+  month: number; // 1-12
+  year: number;
+}
+
+/** Current billing period from the local calendar date (D3 default). */
+export function getCurrentFeePeriod(now: Date = new Date()): FeePeriod {
+  const d = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  return { month: d.getMonth() + 1, year: d.getFullYear() };
+}
+
+export function isValidFeePeriod(p: unknown): p is FeePeriod {
+  if (!p || typeof p !== 'object') return false;
+  const { month, year } = p as { month?: unknown; year?: unknown };
+  return (
+    Number.isInteger(month) &&
+    Number(month) >= 1 &&
+    Number(month) <= 12 &&
+    Number.isInteger(year) &&
+    Number(year) >= 2000 &&
+    Number(year) <= 2100
+  );
+}
+
+/**
+ * Resolve the period Fees should open on (D3): the period the user last
+ * selected this session when it is valid, otherwise the current month
+ * from the local date — never a stale January default.
+ */
+export function resolveFeePeriod(saved: unknown, now: Date = new Date()): FeePeriod {
+  if (isValidFeePeriod(saved)) return { month: Number(saved.month), year: Number(saved.year) };
+  return getCurrentFeePeriod(now);
+}
+
+// ---------------------------------------------------------------------------
+// Round-15 (D6): late fine
+// ---------------------------------------------------------------------------
+
+/** Parse a YYYY-MM-DD (or Date) into a UTC day number; null when invalid. */
+function toDayNumber(date: string | Date | null | undefined): number | null {
+  if (date instanceof Date) {
+    if (Number.isNaN(date.getTime())) return null;
+    return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+  }
+  const m = String(date || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return Math.floor(Date.UTC(y, mo - 1, d) / 86400000);
+}
+
+/** Whole days `asOfDate` is past `dueDate` (0 when on time or invalid). */
+export function daysOverdue(dueDate: string | Date, asOfDate: string | Date): number {
+  const due = toDayNumber(dueDate);
+  const asOf = toDayNumber(asOfDate);
+  if (due === null || asOf === null) return 0;
+  return Math.max(0, asOf - due);
+}
+
+/**
+ * Late fine for an overdue challan (D6):
+ *   max(0, daysOverdue) × ratePerDay, capped when a positive cap is set.
+ * Due 2026-12-10 viewed 2026-12-20 at Rs 50/day → 10 × 50 = Rs 500.
+ */
+export function computeLateFine(
+  dueDate: string | Date,
+  asOfDate: string | Date,
+  ratePerDay: number,
+  cap?: number
+): number {
+  const rate = Math.max(0, Number(ratePerDay) || 0);
+  if (rate <= 0) return 0;
+  const fine = daysOverdue(dueDate, asOfDate) * rate;
+  const capNum = Number(cap);
+  return Number.isFinite(capNum) && capNum > 0 ? Math.min(fine, capNum) : fine;
+}
+
+/** Due-date ISO string for a billing period (due day clamped to month end). */
+export function feeDueDateIso(periodMonth: number, periodYear: number, dueDayOfMonth: number): string {
+  const month = Math.max(1, Math.min(12, Number(periodMonth) || 1));
+  const year = Number(periodYear) || new Date().getFullYear();
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const day = Math.max(1, Math.min(lastDay, Number(dueDayOfMonth) || 10));
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+export interface PeriodLateFine {
+  dueDate: string;
+  daysOverdue: number;
+  lateFine: number;
+}
+
+/**
+ * Late fine for one billing period (D6). A settled period (nothing
+ * outstanding before the fine) accrues no fine — the fine only ever
+ * attaches to a balance that is actually overdue.
+ */
+export function computePeriodLateFine(input: {
+  periodMonth: number;
+  periodYear: number;
+  dueDayOfMonth: number;
+  ratePerDay: number;
+  cap?: number;
+  /** ISO date the fine is viewed/paid on (defaults to today, local). */
+  asOf?: string | Date;
+  /** Balance outstanding before the fine; fine is 0 when this is 0. */
+  outstandingBeforeFine?: number;
+}): PeriodLateFine {
+  const dueDate = feeDueDateIso(input.periodMonth, input.periodYear, input.dueDayOfMonth);
+  const asOf = input.asOf ?? new Date();
+  const overdue = daysOverdue(dueDate, asOf);
+  const outstanding = input.outstandingBeforeFine;
+  const lateFine =
+    outstanding !== undefined && Math.max(0, Number(outstanding) || 0) <= 0
+      ? 0
+      : computeLateFine(dueDate, asOf, input.ratePerDay, input.cap);
+  return { dueDate, daysOverdue: overdue, lateFine };
+}
+
+// ---------------------------------------------------------------------------
+// Round-15 (D7): receipt lines — one builder for receipt, challan & Collect
+// ---------------------------------------------------------------------------
+
+export type ReceiptLineKey =
+  | 'gross'
+  | 'concession'
+  | 'transport'
+  | 'advanceCredit'
+  | 'lateFine'
+  | 'net'
+  | 'previouslyPaid'
+  | 'paid'
+  | 'balance';
+
+export interface ReceiptLine {
+  key: ReceiptLineKey;
+  /** Signed amount: deductions are negative, additions positive. */
+  amount: number;
+}
+
+export interface ReceiptLines {
+  grossFee: number;
+  concessionAmount: number;
+  concessionPct: number;
+  transportFee: number;
+  creditApplied: number;
+  lateFine: number;
+  /** Gross − concession + transport − credit + late fine. */
+  net: number;
+  /** Cash paid before this receipt (0 for a first/full payment view). */
+  previouslyPaid: number;
+  /** Cash paid on this receipt / in this collection. */
+  paidNow: number;
+  /** previouslyPaid + paidNow. */
+  paidTotal: number;
+  /** max(0, net − paidTotal) — matches the Pending remaining balance. */
+  balance: number;
+  lines: ReceiptLine[];
+}
+
+/**
+ * Build the receipt breakdown (D7). Every surface — printed receipt,
+ * Paid Receipts table, challan, Collect dialog — renders these lines so
+ * the math always agrees with Pending:
+ *   Gross, Concession −X, Transport +T (if any), Advance Credit −Y
+ *   (if any), Late Fine +Z (if any), Net, Paid, Balance.
+ * The concession line is always present (Rs 0 when none) — a bare dash
+ * at gross is what left "Paid 1,500" unexplained.
+ */
+export function buildReceiptLines(input: {
+  grossFee: number;
+  concessionPct?: number;
+  /** Explicit concession amount; wins over concessionPct when provided. */
+  concessionAmount?: number;
+  transportFee?: number;
+  creditApplied?: number;
+  lateFine?: number;
+  previouslyPaid?: number;
+  paidNow?: number;
+}): ReceiptLines {
+  const grossFee = Math.max(0, Number(input.grossFee) || 0);
+  const concessionPct = Math.max(0, Math.min(100, Number(input.concessionPct) || 0));
+  const concessionAmount =
+    input.concessionAmount !== undefined
+      ? Math.max(0, Math.min(grossFee, Number(input.concessionAmount) || 0))
+      : grossFee - Math.max(0, Math.round(grossFee * (1 - concessionPct / 100)));
+  const transportFee = Math.max(0, Number(input.transportFee) || 0);
+  const creditApplied = Math.max(0, Number(input.creditApplied) || 0);
+  const lateFine = Math.max(0, Number(input.lateFine) || 0);
+  const previouslyPaid = Math.max(0, Number(input.previouslyPaid) || 0);
+  const paidNow = Math.max(0, Number(input.paidNow) || 0);
+  const paidTotal = previouslyPaid + paidNow;
+  const net = Math.max(0, grossFee - concessionAmount + transportFee - creditApplied + lateFine);
+  const balance = Math.max(0, net - paidTotal);
+
+  const lines: ReceiptLine[] = [
+    { key: 'gross', amount: grossFee },
+    { key: 'concession', amount: -concessionAmount },
+  ];
+  if (transportFee > 0) lines.push({ key: 'transport', amount: transportFee });
+  if (creditApplied > 0) lines.push({ key: 'advanceCredit', amount: -creditApplied });
+  if (lateFine > 0) lines.push({ key: 'lateFine', amount: lateFine });
+  lines.push({ key: 'net', amount: net });
+  if (previouslyPaid > 0) lines.push({ key: 'previouslyPaid', amount: previouslyPaid });
+  lines.push({ key: 'paid', amount: paidNow });
+  lines.push({ key: 'balance', amount: balance });
+
+  return {
+    grossFee,
+    concessionAmount,
+    concessionPct,
+    transportFee,
+    creditApplied,
+    lateFine,
+    net,
+    previouslyPaid,
+    paidNow,
+    paidTotal,
+    balance,
+    lines,
+  };
 }
