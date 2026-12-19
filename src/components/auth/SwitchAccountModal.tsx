@@ -98,8 +98,13 @@ export const SwitchAccountModal: React.FC<SwitchAccountModalProps> = ({
       if (!pendingUser) return;
       setIsVerifying2Fa(true);
 
-      const secret = pendingUser.twoFactorSecret || 'JBSWY3DPEHPK3PXP';
-      const backup = pendingUser.twoFactorBackupCode || '87654321';
+      const secret = pendingUser.twoFactorSecret || '';
+      const backup = pendingUser.twoFactorBackupCode || '';
+      if (!secret && !backup) {
+        setIsVerifying2Fa(false);
+        setErrorMessage('اس اکاؤنٹ کے لیے 2FA سیکرٹ سیٹ نہیں ہے۔ براہ کرم ایڈمن سے رابطہ کریں۔');
+        return;
+      }
       const result = await verifyTOTPCode(totpCode, secret, backup);
       setIsVerifying2Fa(false);
 
@@ -117,7 +122,7 @@ export const SwitchAccountModal: React.FC<SwitchAccountModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-      <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-stone-200 dark:border-stone-800 p-6 space-y-5">
+      <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-md max-h-[92dvh] overflow-y-auto border border-stone-200 dark:border-stone-800 p-6 space-y-5">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
           <div className="flex items-center gap-2.5">
@@ -265,7 +270,7 @@ export const SwitchAccountModal: React.FC<SwitchAccountModalProps> = ({
                     maxLength={useBackupCode ? 10 : 8}
                     value={totpCode}
                     onChange={(e) => setTotpCode(e.target.value)}
-                    placeholder={useBackupCode ? 'مثلاً: 87654321' : '• • •  • • •'}
+                    placeholder={useBackupCode ? 'مثلاً: 12345678' : '• • •  • • •'}
                     className="w-full text-center text-xl tracking-[0.3em] font-mono font-bold bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl py-3.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
