@@ -123,6 +123,26 @@ class SchoolSaasSubscriptionService {
       };
     }
 
+    // A server-confirmed non-existent tenant is never "locked" — it does
+    // not exist. This check wins over any stale cache.
+    if (this.readTenantExistsFlag() === false) {
+      return {
+        isCloudSaas: true,
+        domain,
+        clientName: 'School Portal',
+        status: 'suspended',
+        isLocked: false,
+        isRevoked: false,
+        isTrial: false,
+        daysRemaining: 0,
+        graceDaysRemaining: 0,
+        expiryDate: 'Not Found',
+        messageUrdu: 'یہ اسکول پورٹل موجود نہیں۔',
+        messageEnglish: 'This school portal does not exist.',
+        tenantExists: false,
+      };
+    }
+
     const saas = this.getSaasCache();
     if (!saas) {
       // Allow graceful brief startup while connecting, or show pending setup once server responds
@@ -220,6 +240,21 @@ class SchoolSaasSubscriptionService {
       const data = await res.json();
       captureTenantToken(data);
       if (!data || !data.ok) return { online: true };
+
+      // Server-confirmed non-existent tenant: never cache a subscription
+      // state for it — the App renders "School Not Found", not the lock
+      // screen (which claims preserved data + trial activation).
+      if (data.exists === false || data.status === 'not_found') {
+        try {
+          localStorage.setItem(`mba_school_tenant_exists_${getTenantSlug()}`, '0');
+          localStorage.removeItem(getCacheKey());
+        } catch {}
+        this.notify();
+        return { online: true, updated: true };
+      }
+      try {
+        localStorage.setItem(`mba_school_tenant_exists_${getTenantSlug()}`, '1');
+      } catch {}
 
       const prev = this.getSaasCache();
       // Preserve active paid license only when backend transiently returns unactivated
