@@ -473,6 +473,36 @@ html:not(.dark) .tokari-wallet-card {
   font-variant-numeric: tabular-nums;
 }
 
+/* D19: money amounts — proportional UI font with tabular figures so digits
+   align without monospace/letter-spacing artifacts. Use on every amount. */
+.money {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  letter-spacing: normal;
+  font-family: inherit;
+}
+
+/* D10: ID card print sizes — orientation must survive into print layout.
+   Vertical CR80 portrait vs horizontal CR80 landscape. */
+.id-card-vertical {
+  width: 54mm;
+  height: 85.6mm;
+}
+.id-card-horizontal {
+  width: 85.6mm;
+  height: 54mm;
+}
+@media print {
+  .id-card-vertical,
+  .id-card-horizontal {
+    page-break-inside: avoid;
+    margin: 0 auto;
+  }
+  .id-card-horizontal {
+    page: landscape;
+  }
+}
+
 /* ==================================================== */
 /* AWAIS GLASS SIDEBAR + ANIMATED ACTIVE INDICATOR      */
 /* ==================================================== */
@@ -520,10 +550,10 @@ html:not(.dark) .tokari-wallet-card {
   animation: navItemIn 240ms ease-out both;
 }
 
-/* KPI count-up uses tabular figures so digits never jitter */
+/* KPI count-up uses tabular figures so digits never jitter (D19: no tracking) */
 .kpi-value {
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+  letter-spacing: normal;
 }
 
 /* PIN pad keys */
@@ -618,5 +648,69 @@ html:not(.dark) .tokari-wallet-card {
   }
 }
 
+/* ===== Mobile responsive (390x844) =====
+   Page-level horizontal scroll guard. overflow-x: clip (not hidden)
+   keeps position: sticky working for the topbar/sidebar. Internal
+   table scrollers (.overflow-x-auto) still scroll on their own. */
+html,
+body {
+  overflow-x: clip;
+}
 
+/* Form controls never exceed their container; min-width: 0 lets them
+   shrink inside flex/grid rows instead of forcing page overflow. */
+input,
+select,
+textarea {
+  max-width: 100%;
+  min-width: 0;
+}
 
+/* Sticky first column for wide screen tables (opt-in via class).
+   Solid backgrounds so scrolled content never shows through. */
+.sticky-first-col th:first-child,
+.sticky-first-col td:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background-color: #ffffff;
+  box-shadow: 1px 0 0 rgba(0, 0, 0, 0.07);
+}
+.sticky-first-col thead th:first-child {
+  z-index: 2;
+  background-color: #fafaf9;
+}
+.dark .sticky-first-col td:first-child {
+  background-color: #1c1917;
+}
+.dark .sticky-first-col thead th:first-child {
+  background-color: #292524;
+}
+[dir="rtl"] .sticky-first-col th:first-child,
+[dir="rtl"] .sticky-first-col td:first-child {
+  box-shadow: -1px 0 0 rgba(0, 0, 0, 0.07);
+}
+@media print {
+  .sticky-first-col th:first-child,
+  .sticky-first-col td:first-child {
+    position: static;
+    box-shadow: none;
+  }
+}
+
+/* Touch targets + readable form text on phones (<768px):
+   - every button is at least 40px tall (primary actions, row
+     actions and icon buttons alike);
+   - form fields are 40px tall with 16px text so iOS Safari does
+     not auto-zoom on focus. Checkbox/radio/file stay native size. */
+@media (max-width: 767.98px) {
+  button {
+    min-height: 40px;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+  select,
+  textarea {
+    min-height: 40px;
+    font-size: 16px;
+  }
+}
