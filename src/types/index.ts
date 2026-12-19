@@ -265,6 +265,8 @@ export interface MadrasaSettings {
   registrationNo?: string;
   email?: string;
   logoUrl?: string;
+  /** Logo display scale % (50–200, default 100) for challan/ID/portal. */
+  logoScale?: number;
   enablePosStore?: boolean;
   enableTimetable?: boolean;
   enableHifzDiary?: boolean;
