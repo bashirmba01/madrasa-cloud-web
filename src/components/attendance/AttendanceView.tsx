@@ -785,7 +785,7 @@ ${instName}`;
                         className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                           currentStatus === 'Present'
                             ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200'
+                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
                         }`}
                       >
                         {t('Present')}
@@ -797,7 +797,7 @@ ${instName}`;
                         className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                           currentStatus === 'Absent'
                             ? 'bg-rose-600 text-white shadow-xs'
-                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200'
+                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
                         }`}
                       >
                         {t('Absent')}
@@ -809,7 +809,7 @@ ${instName}`;
                         className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                           currentStatus === 'Late'
                             ? 'bg-amber-600 text-white shadow-xs'
-                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200'
+                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
                         }`}
                       >
                         {t('Late')}
@@ -821,7 +821,7 @@ ${instName}`;
                         className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                           currentStatus === 'Leave'
                             ? 'bg-teal-600 text-white shadow-xs'
-                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200'
+                            : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
                         }`}
                       >
                         {t('Leave')}
