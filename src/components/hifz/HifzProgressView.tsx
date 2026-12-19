@@ -1,3 +1,4 @@
+import { getLocalTodayIso } from '../../utils/formatters';
 import React, { useState, useEffect } from 'react';
 import { BookOpenCheck, Star, Calendar, User, Check, History } from 'lucide-react';
 import { Student, StudentProgress, User as UserType } from '../../types';
@@ -24,7 +25,7 @@ export const HifzProgressView: React.FC<HifzProgressViewProps> = ({
   }, [students, selectedStudentId]);
 
   const [reportDate, setReportDate] = useState<string>(
-    new Date().toISOString().split('T')[0]
+    getLocalTodayIso()
   );
   const [rating, setRating] = useState<number>(5);
   const [behaviour, setBehaviour] = useState<StudentProgress['behaviour']>('Excellent');
