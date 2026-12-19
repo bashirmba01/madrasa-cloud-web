@@ -434,6 +434,21 @@ export const FamilyAccountsView: React.FC = () => {
                             ))}
                           </div>
                         )}
+                        {/* Round-16: FIFO advance-credit history — a consumed
+                            credit always shows where it landed. */}
+                        {dataService.getStudentCreditAllocations(st).length > 0 && (
+                          <div className="pt-2 border-t border-stone-100 dark:border-stone-800 space-y-1">
+                            {dataService.getStudentCreditAllocations(st).map((a) => (
+                              <div key={`${a.periodYear}-${a.periodMonth}`} className="flex items-center justify-between text-[11px] text-indigo-600 dark:text-indigo-400">
+                                <span>
+                                  {isEn ? 'Advance Credit applied' : 'ایڈوانس کریڈٹ لگا'} —{' '}
+                                  {new Date(a.periodYear, a.periodMonth - 1, 1).toLocaleDateString(isEn ? 'en-US' : 'ur-PK', { month: 'short', year: 'numeric' })}
+                                </span>
+                                <span className="font-mono font-bold">−{formatCurrency(a.amount, settings)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
