@@ -110,7 +110,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       guardianPhone: '',
       whatsapp: '',
       bloodGroup: '',
-      portalPin: String(Math.floor(1000 + Math.random() * 9000)),
+      portalPin: '', // D21: blank = auto-generate on save; never prefill a PIN
       monthlyFee: classes[0]?.feeAmount ?? 3500,
       feeConcessionPct: 0,
       feeConcessionReason: '',
@@ -764,7 +764,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {/* Students Table & Card List */}
       <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-start text-xs border-collapse">
+          <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col">
             <thead>
               <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50 text-stone-600 dark:text-stone-400 font-bold">
                 <th className="py-3.5 px-4 text-start">{t('PhotoAndStudent')}</th>
@@ -848,7 +848,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         const eff = dataService.getStudentEffectiveFeeDetails(student);
                         return (
                           <div>
-                            <div>{formatCurrency(eff.netBeforeCredit)}</div>
+                            <div className="money">{formatCurrency(eff.netBeforeCredit)}</div>
                             {eff.transportFee > 0 && (
                               <div className="text-[10px] font-semibold text-stone-500 dark:text-stone-400">
                                 {language === 'en' ? 'Tuition' : 'ٹیوشن'} {formatCurrency(eff.discountedTuition)} + {language === 'en' ? 'Transport' : 'ٹرانسپورٹ'} {formatCurrency(eff.transportFee)}
@@ -890,13 +890,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                 : 'teal'
                             }
                           >
-                            {effStatus}
+                            {effStatus === 'FeeDue'
+                              ? (language === 'en' ? 'Fee Due' : 'فیس باقی')
+                              : effStatus}
                           </Badge>
                         );
                       })()}
                     </td>
                     <td className="py-3 px-4 text-end">
-                      <div className="flex items-center justify-end gap-1.5">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
                         <button
                           onClick={() => onPrintAdmission(student)}
                           title={t('AdmissionCardTitle')}
@@ -947,9 +949,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       {/* Add / Edit Student Modal */}
       {csvPreview && (
-        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[92dvh] overflow-y-auto border border-stone-200 dark:border-stone-800 my-auto">
-            <div className="p-6 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 dark:border-stone-800">
+            <div className="shrink-0 p-6 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between">
               <h3 className="font-bold text-lg text-stone-900 dark:text-white">
                 {language === 'en' ? 'CSV Import Summary' : 'CSV درآمد کا خلاصہ'}
               </h3>
@@ -957,7 +959,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="p-6 space-y-4 text-xs">
+            <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4 text-xs">
               {csvPreview.fileError && (
                 <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 font-bold">
                   {csvPreview.fileError}
@@ -1037,7 +1039,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </div>
               )}
             </div>
-            <div className="p-6 border-t border-stone-200 dark:border-stone-800 flex flex-wrap gap-3 justify-end">
+            <div className="shrink-0 p-6 border-t border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50 flex flex-wrap gap-3 justify-end">
               {(csvPreview.rejected.length > 0 || (csvPreview.done?.skipped.length ?? 0) > 0) && (
                 <button
                   onClick={downloadCsvErrorReport}
@@ -1077,11 +1079,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 my-auto max-h-[94dvh] flex flex-col">
-            <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 max-h-[92dvh] flex flex-col">
+            <div className="shrink-0 flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100">
-                {editingStudent ? 'طالب علم کے کوائف میں ترمیم' : 'نئے طالب علم / طالبہ کا داخلہ'}
+                {editingStudent
+                  ? (language === 'en' ? 'Edit Student Record' : 'طالب علم کے کوائف میں ترمیم')
+                  : (language === 'en' ? 'New Student Admission' : 'نئے طالب علم / طالبہ کا داخلہ')}
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -1091,7 +1095,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </button>
             </div>
 
-            <form key={editingStudent?.id ?? 'new'} onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto min-h-0">
+            <form key={editingStudent?.id ?? 'new'} onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4">
               {/* Photo & Admission No */}
               <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/50 dark:border-emerald-800/40">
                 <div className="relative group">
@@ -1258,7 +1263,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 const discountAmt = eff.grossFee - eff.discountedTuition;
                 return (
                   <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 space-y-1">
-                    <div className="flex justify-between"><span>{language === 'en' ? 'Gross fee' : 'مجموعی فیس'}</span><span className="font-bold">{formatCurrency(eff.grossFee)}</span></div>
+                    <div className="flex justify-between"><span>{language === 'en' ? 'Gross fee' : 'مجموعی فیس'}</span><span className="font-bold money">{formatCurrency(eff.grossFee)}</span></div>
                     {eff.concessionPct > 0 && (
                       <div className="flex justify-between">
                         <span>
@@ -1401,19 +1406,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
+              </div>
+              <div className="shrink-0 flex flex-wrap justify-end gap-3 px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
                   className="px-4 py-2.5 rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 font-semibold text-xs hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
                 >
-                  منسوخ کریں
+                  {language === 'en' ? 'Cancel' : 'منسوخ کریں'}
                 </button>
                 <button
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm cursor-pointer"
                 >
-                  محفوظ کریں (Save Student)
+                  {language === 'en' ? 'Save Student' : 'محفوظ کریں'}
                 </button>
               </div>
             </form>
@@ -1424,7 +1430,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {/* In-App Delete Confirmation Modal */}
       {deleteTargetStudent && (
         <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-black/70 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-2xl border border-rose-300 dark:border-rose-800 p-6 max-w-sm w-full space-y-4 shadow-2xl">
+          <div className="bg-white dark:bg-stone-900 rounded-2xl border border-rose-300 dark:border-rose-800 max-w-sm w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-3">
             <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
               {language === 'en' ? 'Delete Student Record?' : 'طالب علم کا ریکارڈ حذف کریں؟'}
             </h3>
@@ -1433,7 +1440,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 ? `Are you sure you want to permanently remove ${deleteTargetStudent.fullName} (${deleteTargetStudent.admissionNo}) and all their linked records? This action is logged.`
                 : `کیا آپ واقعی ${deleteTargetStudent.fullNameUrdu || deleteTargetStudent.fullName} (${deleteTargetStudent.admissionNo}) کو حذف کرنا چاہتے ہیں؟`}
             </p>
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="shrink-0 flex flex-wrap justify-end gap-2 px-6 py-4 border-t border-rose-100 dark:border-rose-900/50 bg-stone-50 dark:bg-stone-800/50">
               <button
                 type="button"
                 onClick={() => setDeleteTargetStudent(null)}
@@ -1460,8 +1468,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       {/* Annual Academic Promotion Wizard Modal */}
       {isPromotionModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 max-h-[92dvh] flex flex-col">
             {/* Modal Header */}
             <div className="flex items-center justify-between p-5 border-b border-stone-100 dark:border-stone-800 bg-amber-500/10 dark:bg-amber-500/5">
               <div className="flex items-center gap-3">
@@ -1610,8 +1618,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   </div>
 
                   {/* Table of students */}
-                  <div className="border border-stone-200 dark:border-stone-700 rounded-2xl overflow-hidden max-h-64 overflow-y-auto">
-                    <table className="w-full text-xs text-start">
+                  <div className="border border-stone-200 dark:border-stone-700 rounded-2xl max-h-64 overflow-auto">
+                    <table className="w-full min-w-[520px] text-xs text-start">
                       <thead className="bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 font-bold sticky top-0">
                         <tr>
                           <th className="py-2.5 px-3 text-start w-10">#</th>
@@ -1656,7 +1664,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                                 <td className="py-2.5 px-3 text-stone-600 dark:text-stone-400">
                                   {language === 'en' ? s.fatherName : (s.fatherNameUrdu || s.fatherName)}
                                 </td>
-                                <td className="py-2.5 px-3 text-end font-mono font-bold text-stone-800 dark:text-stone-200">
+                                <td className="py-2.5 px-3 text-end money font-bold text-stone-800 dark:text-stone-200">
                                   {formatCurrency(s.monthlyFee)}
                                 </td>
                               </tr>
@@ -1670,8 +1678,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               ) : (
                 /* History Tab */
                 <div className="space-y-3">
-                  <div className="border border-stone-200 dark:border-stone-700 rounded-2xl overflow-hidden max-h-80 overflow-y-auto">
-                    <table className="w-full text-xs text-start">
+                  <div className="border border-stone-200 dark:border-stone-700 rounded-2xl max-h-80 overflow-auto">
+                    <table className="w-full min-w-[520px] text-xs text-start">
                       <thead className="bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 font-bold sticky top-0">
                         <tr>
                           <th className="py-2.5 px-3 text-start">{language === 'en' ? 'Student' : 'طالب علم'}</th>
@@ -1730,7 +1738,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
             {/* Modal Footer */}
             {activePromoTab === 'promote' && (
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
+              <div className="shrink-0 flex flex-col sm:flex-row items-center justify-between gap-3 p-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
                 <span className="text-xs text-stone-500">
                   {language === 'en'
                     ? 'Promoting updates their active class & creates an academic audit record.'
