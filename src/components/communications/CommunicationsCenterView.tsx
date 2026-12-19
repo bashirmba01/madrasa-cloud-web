@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 import { SchoolNotice, SmsAlertRecord, HomeworkDiaryEntry } from '../../types';
-import { createWhatsAppLink } from '../../utils/formatters';
+import { createWhatsAppLink, getLocalTodayIso, toLocalIsoDate } from '../../utils/formatters';
 import {
   Bell,
   MessageSquare,
@@ -47,7 +47,7 @@ export const CommunicationsCenterView: React.FC = () => {
     category: 'general' as SchoolNotice['category'],
     priority: 'medium' as SchoolNotice['priority'],
     targetAudience: 'all' as SchoolNotice['targetAudience'],
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalTodayIso(),
   });
 
   const filteredNotices = useMemo(() => {
@@ -100,7 +100,7 @@ export const CommunicationsCenterView: React.FC = () => {
       category: 'general',
       priority: 'medium',
       targetAudience: 'all',
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalTodayIso(),
     });
   };
 
@@ -183,8 +183,8 @@ export const CommunicationsCenterView: React.FC = () => {
     className: classes[0]?.name || 'Grade 5',
     subjectName: 'Mathematics',
     teacherName: teachers[0]?.fullName || 'Faculty Member',
-    dateAssigned: new Date().toISOString().split('T')[0],
-    submissionDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
+    dateAssigned: getLocalTodayIso(),
+    submissionDate: toLocalIsoDate(new Date(Date.now() + 86400000)),
     chapterTopic: 'Unit 3: Fractions & Decimals',
     homeworkText: 'Complete Exercise 3.2, Questions 1 to 10 on homework notebook.',
     homeworkTextUrdu: 'مشق نمبر 3.2 کے سوال نمبر 1 تا 10 ہوم ورک کاپی پر حل کریں۔',
