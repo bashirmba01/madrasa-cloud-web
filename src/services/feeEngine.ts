@@ -105,6 +105,86 @@ export function applyPayment(comp: FeeComputation, paidNowRaw: number): PaymentA
   return { creditUsed, advanceDepositedNow, tuitionAppliedNow, remainingBalance, nextWalletBalance, netDue };
 }
 
+export interface PeriodCreditState {
+  periodMonth: number;
+  periodYear: number;
+  /** Net payable for the period before any advance credit (tuition after concession + transport). */
+  net: number;
+  /** Σ amountPaid recorded for the period. */
+  paid: number;
+  /** Σ creditApplied already recorded for the period. */
+  creditRecorded: number;
+  /** Σ advanceDeposited already recorded for the period. */
+  depositedRecorded: number;
+}
+
+export interface PeriodCreditAdjustment {
+  periodMonth: number;
+  periodYear: number;
+  /** Additional creditApplied to write onto the period's records. */
+  applyDelta: number;
+  /** Additional advanceDeposited to write onto the period's records. */
+  depositDelta: number;
+  /** Remaining balance for the period after reconciliation. */
+  remaining: number;
+}
+
+/**
+ * Reconcile a student's advance credit across their whole payment history
+ * (Round-8 legacy fix). Legacy overpayments were recorded as plain cash
+ * (amountPaid > net) with no numeric credit fields, so the wallet derived
+ * from deposits alone missed them and later periods never adjusted.
+ *
+ * Walks periods oldest-first carrying the wallet: recorded credit consumes
+ * the wallet, uncovered balances draw from it, and cash paid beyond the
+ * period net deposits into it. The deltas are what must still be written
+ * onto the period's fee records. Idempotent: once the deltas are written,
+ * re-running returns zero deltas (recorded fields then cover everything).
+ */
+export function reconcileStudentCredit(periods: PeriodCreditState[]): {
+  adjustments: PeriodCreditAdjustment[];
+  walletBalance: number;
+} {
+  const sorted = [...periods].sort((a, b) => a.periodYear - b.periodYear || a.periodMonth - b.periodMonth);
+  let wallet = 0;
+  const adjustments: PeriodCreditAdjustment[] = [];
+  for (const p of sorted) {
+    const net = Math.max(0, Number(p.net) || 0);
+    const paid = Math.max(0, Number(p.paid) || 0);
+    const creditRecorded = Math.max(0, Number(p.creditRecorded) || 0);
+    const depositedRecorded = Math.max(0, Number(p.depositedRecorded) || 0);
+
+    // Credit already recorded on this period was funded by the wallet.
+    wallet = Math.max(0, wallet - creditRecorded);
+
+    let uncovered = net - paid - creditRecorded;
+    let applyDelta = 0;
+    if (uncovered > 0 && wallet > 0) {
+      applyDelta = Math.min(wallet, uncovered);
+      wallet -= applyDelta;
+      uncovered -= applyDelta;
+    }
+
+    // Recorded deposits join the wallet; any further cash excess deposits too.
+    wallet += depositedRecorded;
+    const excess = paid + creditRecorded + applyDelta - net;
+    let depositDelta = 0;
+    if (excess > depositedRecorded) {
+      depositDelta = excess - depositedRecorded;
+      wallet += depositDelta;
+    }
+
+    adjustments.push({
+      periodMonth: p.periodMonth,
+      periodYear: p.periodYear,
+      applyDelta,
+      depositDelta,
+      remaining: Math.max(0, uncovered),
+    });
+  }
+  return { adjustments, walletBalance: wallet };
+}
+
 /** Derive the wallet balance from fee records (deposits − applied credit). */
 export function deriveWalletBalance(allFees: FeeRecordLike[]): number {
   const deposits = allFees.reduce((s, f) => s + (Number(f.advanceDeposited) || 0), 0);
