@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Settings,
   Save,
@@ -39,6 +39,8 @@ import {
   Volume2,
   Sliders,
   Mic,
+  RefreshCw,
+  ClipboardCheck,
 } from 'lucide-react';
 import { MadrasaSettings, User, ChallanConfig, InstituteMode } from '../../types';
 import { dataService } from '../../services/dataService';
@@ -48,7 +50,16 @@ import {
   getOtpAuthUrl,
   generateQrDataUrl,
   verifyTOTPCode,
+  generateRandomBase32Secret,
 } from '../../utils/totp';
+import {
+  validateAdminCredentials,
+  validateBannerUrl,
+  validateFinancialPin,
+  validateLanPin,
+  buildTenantLanUrl,
+  ADMIN_PASSWORD_MIN_LENGTH,
+} from './settingsValidation';
 import {
   SUPPORTED_CURRENCIES,
   COUNTRY_PRESETS,
@@ -56,6 +67,82 @@ import {
 } from '../../utils/currency';
 import { LOGIN_THEME_PRESETS, LoginHeroPresetId, resolveLoginTheme } from '../../utils/loginTheme';
 import { authHeaders, getTenantDomain } from '../../utils/apiConfig';
+
+/**
+ * Settings form state. Extends MadrasaSettings with the DMC signature
+ * name fields (Round-15 D20) so the print side can read them from
+ * settings instead of hardcoded names. They persist through
+ * dataService.updateSettings like every other settings key.
+ */
+type SettingsFormData = MadrasaSettings & {
+  dmcPrincipalSignatureName?: string;
+  dmcExamInChargeSignatureName?: string;
+};
+
+/**
+ * Normalize form state the same way Save does, so the dirty-check and
+ * the persisted payload always agree. A blank financial PIN means
+ * "keep current", so it normalizes to the stored (hashed) value.
+ */
+function normalizeSettingsForSave(fd: SettingsFormData): SettingsFormData {
+  const stored = dataService.getSettings();
+  const pinRaw = String(fd.financialPin || '');
+  const keepPin = !pinRaw.trim() || pinRaw.startsWith('s256i$');
+  return {
+    ...fd,
+    schoolNameEn: fd.schoolNameEn || fd.madrasaNameEn,
+    schoolNameUr: fd.schoolNameUr || fd.madrasaNameUr,
+    madrasaNameEn: fd.schoolNameEn || fd.madrasaNameEn,
+    madrasaNameUr: fd.schoolNameUr || fd.madrasaNameUr,
+    founderEn: fd.principalNameEn || fd.founderEn,
+    founderUr: fd.principalNameUr || fd.founderUr,
+    financialPin: keepPin ? stored.financialPin : pinRaw.trim(),
+  };
+}
+
+/**
+ * Copy text with a fallback for insecure (plain-http LAN) contexts
+ * where navigator.clipboard is unavailable (Round-15 D14). Returns
+ * true only when the copy actually succeeded.
+ */
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to the legacy path
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Distinct short labels for the login theme chips (Round-15 D20).
+ * The preset full names contain two "Royal …" entries, so showing
+ * only the first word made two chips read identically ("Royal").
+ */
+const LOGIN_PRESET_SHORT_LABEL_EN: Record<string, string> = {
+  emerald: 'Emerald Teal',
+  royal_blue: 'Sapphire Blue',
+  indigo: 'Midnight Indigo',
+  amber_gold: 'Gold & Amber',
+  crimson: 'Ruby Crimson',
+};
 
 interface SettingsViewProps {
   settings: MadrasaSettings;
@@ -74,14 +161,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const { t, language } = useLanguage();
   const isEn = language === 'en';
-  const [formData, setFormData] = useState<MadrasaSettings>(settings);
+  const [formData, setFormData] = useState<SettingsFormData>(settings);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  // Round-15: settings-level error/notice feedback (same banner style as
+  // the credential messages) so invalid saves never fail silently.
+  const [settingsErrorMsg, setSettingsErrorMsg] = useState('');
+  const [settingsNoticeMsg, setSettingsNoticeMsg] = useState('');
+  // Snapshot of the last persisted settings, for the no-change guard.
+  const savedSnapshotRef = useRef<string>('');
+  if (!savedSnapshotRef.current) {
+    savedSnapshotRef.current = JSON.stringify(normalizeSettingsForSave(settings));
+  }
 
   useEffect(() => {
-    const syncForm = () => setFormData(dataService.getSettings());
+    const syncForm = () => {
+      const fresh = dataService.getSettings();
+      setFormData(fresh);
+      savedSnapshotRef.current = JSON.stringify(normalizeSettingsForSave(fresh));
+    };
     window.addEventListener('madrasa_db_ready', syncForm);
     return () => window.removeEventListener('madrasa_db_ready', syncForm);
   }, []);
+
+  const showSettingsError = (msg: string) => {
+    setSettingsNoticeMsg('');
+    setSettingsErrorMsg(msg);
+    setTimeout(() => setSettingsErrorMsg(''), 7000);
+  };
+
+  const showSettingsNotice = (msg: string) => {
+    setSettingsErrorMsg('');
+    setSettingsNoticeMsg(msg);
+    setTimeout(() => setSettingsNoticeMsg(''), 6000);
+  };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -158,8 +270,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [selectedCardStudent?.admissionNo, selectedCardStudent?.fullName, formData.schoolNameEn]);
 
   // 2FA State & Handlers
-  const adminSecret = formData.twoFactorAdminSecret || 'JBSWY3DPEHPK3PXP';
-  const adminBackupCode = formData.twoFactorAdminBackupCode || '87654321';
+  // Round-15 D21: never fall back to a well-known test secret/backup
+  // code. When no secret is stored yet, the UI offers to generate a
+  // real random one (see handleGenerate2faSecret below).
+  const adminSecret = formData.twoFactorAdminSecret || '';
+  const adminBackupCode = formData.twoFactorAdminBackupCode || '';
+  const has2faSecret = adminSecret.trim().length > 0;
 
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedSecret, setCopiedSecret] = useState(false);
@@ -178,14 +294,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [copiedLanPin, setCopiedLanPin] = useState(false);
   const [showLanPin, setShowLanPin] = useState(false);
 
-  const lanUrl = typeof window !== 'undefined'
+  // Round-15 D14: the LAN/mobile link must carry the tenant parameter
+  // so a phone opening it lands on this school's portal, not the
+  // generic one. Tenant comes from the current ?tenant= param first.
+  const lanBaseUrl = typeof window !== 'undefined'
     ? (window.location.port
         ? `${window.location.protocol}//${window.location.hostname}:${window.location.port}`
         : window.location.origin)
     : 'https://school.mbasofthub.com';
+  const lanTenant = typeof window !== 'undefined'
+    ? (new URLSearchParams(window.location.search).get('tenant') || getTenantDomain())
+    : '';
+  const lanUrl = buildTenantLanUrl(lanBaseUrl, lanTenant);
+
+  // LAN PIN set-form + copy feedback (Round-15 D14/D21)
+  const [lanPinInput, setLanPinInput] = useState('');
+  const [lanPinMsg, setLanPinMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [lanCopyMsg, setLanCopyMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Data maintenance (Sync Family Groups / Run Audit) feedback
+  const [maintenanceBusy, setMaintenanceBusy] = useState<'family' | 'audit' | null>(null);
+  const [maintenanceResult, setMaintenanceResult] = useState<{
+    title: string;
+    ok: boolean;
+    lines: string[];
+  } | null>(null);
 
   useEffect(() => {
     async function loadQr() {
+      if (!has2faSecret) {
+        setQrDataUrl('');
+        return;
+      }
       const authUrl = getOtpAuthUrl(
         'admin',
         formData.schoolNameEn || formData.madrasaNameEn || 'School & University Portal',
@@ -195,7 +335,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setQrDataUrl(qr);
     }
     loadQr();
-  }, [formData.madrasaNameEn, adminSecret]);
+  }, [formData.madrasaNameEn, adminSecret, has2faSecret]);
 
   useEffect(() => {
     async function loadLanQr() {
@@ -216,11 +356,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setFormData((prev) => ({ ...prev, instituteMode: newMode }));
     dataService.setInstituteMode(newMode);
     onUpdateSettings({ instituteMode: newMode });
+    savedSnapshotRef.current = JSON.stringify(
+      normalizeSettingsForSave({ ...formData, instituteMode: newMode })
+    );
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 3000);
   };
 
   const handleTestVerify = async () => {
+    if (!has2faSecret) {
+      setTestResult({
+        success: false,
+        message: isEn
+          ? 'No 2FA secret yet — generate one first, then scan the QR code.'
+          : 'ابھی 2FA سیکرٹ موجود نہیں — پہلے سیکرٹ بنائیں، پھر QR اسکین کریں۔',
+      });
+      return;
+    }
     if (!testOtp.trim()) {
       setTestResult({ success: false, message: 'براہ کرم کوڈ درج کریں۔' });
       return;
@@ -247,26 +399,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setCredErrorMsg('');
     setCredSuccessMsg('');
 
-    if (!adminUsername.trim()) {
-      setCredErrorMsg('براہ کرم ایڈمن کا یوزر نیم درج کریں۔');
-      return;
-    }
+    // Round-15 D1 (CRITICAL): validate before saving. Empty username,
+    // short/mismatched password, or a no-change submission must show
+    // an error and must NOT save or show a success message.
+    const currentUsername = dataService.getAdminUser().username || '';
+    const validation = validateAdminCredentials({
+      username: adminUsername,
+      newPassword: newAdminPassword,
+      confirmPassword: confirmAdminPassword,
+      currentUsername,
+    });
 
-    if (newAdminPassword) {
-      if (newAdminPassword.length < 4) {
-        setCredErrorMsg('نیا پاس ورڈ کم از کم 4 حروف یا ہندسوں پر مشتمل ہونا چاہیے۔');
-        return;
-      }
-      if (newAdminPassword !== confirmAdminPassword) {
-        setCredErrorMsg('نئے پاس ورڈ اور تصدیقی پاس ورڈ میں مطابقت نہیں ہے۔');
-        return;
-      }
+    if (!validation.ok) {
+      const messages: Record<string, string> = {
+        username_required: isEn
+          ? 'Admin username is required — it cannot be empty.'
+          : 'ایڈمن یوزر نیم لازمی ہے — خالی نہیں چھوڑا جا سکتا۔',
+        username_invalid: isEn
+          ? 'Username must be at least 3 characters with no spaces.'
+          : 'یوزر نیم کم از کم 3 حروف کا ہو اور اس میں اسپیس نہ ہو۔',
+        password_too_short: isEn
+          ? `New password must be at least ${ADMIN_PASSWORD_MIN_LENGTH} characters long.`
+          : `نیا پاس ورڈ کم از کم ${ADMIN_PASSWORD_MIN_LENGTH} حروف یا ہندسوں پر مشتمل ہونا چاہیے۔`,
+        confirm_required: isEn
+          ? 'Please re-type the new password in the Confirm Password field.'
+          : 'براہ کرم تصدیقی خانے میں نیا پاس ورڈ دوبارہ درج کریں۔',
+        password_mismatch: isEn
+          ? 'New password and Confirm Password do not match.'
+          : 'نئے پاس ورڈ اور تصدیقی پاس ورڈ میں مطابقت نہیں ہے۔',
+        no_changes: isEn
+          ? 'No changes to save — the username is unchanged and no new password was entered.'
+          : 'کوئی تبدیلی نہیں کی گئی — یوزر نیم وہی ہے اور نیا پاس ورڈ درج نہیں کیا گیا۔ تبدیلی کر کے دوبارہ محفوظ کریں۔',
+      };
+      setCredErrorMsg(messages[validation.error] || messages.username_required);
+      return;
     }
 
     setIsUpdatingCreds(true);
     const res = dataService.updateAdminCredentials(
-      adminUsername.trim(),
-      newAdminPassword.trim() || undefined
+      validation.username,
+      validation.passwordChanged ? newAdminPassword.trim() : undefined
     );
     setIsUpdatingCreds(false);
 
@@ -296,19 +468,282 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanSettings: MadrasaSettings = {
-      ...formData,
-      schoolNameEn: formData.schoolNameEn || formData.madrasaNameEn,
-      schoolNameUr: formData.schoolNameUr || formData.madrasaNameUr,
-      madrasaNameEn: formData.schoolNameEn || formData.madrasaNameEn,
-      madrasaNameUr: formData.schoolNameUr || formData.madrasaNameUr,
-      founderEn: formData.principalNameEn || formData.founderEn,
-      founderUr: formData.principalNameUr || formData.founderUr,
-    };
+    setSettingsErrorMsg('');
+    setSettingsNoticeMsg('');
+
+    // Round-15 D13: the login banner must be a valid https image URL
+    // (or an uploaded data:image). Invalid values are never saved.
+    const bannerCheck = validateBannerUrl(formData.loginBannerUrl);
+    if (!bannerCheck.ok) {
+      showSettingsError(
+        bannerCheck.error === 'banner_not_https'
+          ? isEn
+            ? 'Login banner URL must start with https:// — plain http or other links are not saved. Fix the banner URL and save again.'
+            : 'لاگ ان بینر کا لنک https:// سے شروع ہونا چاہیے — http یا دیگر لنک محفوظ نہیں ہوتے۔ بینر لنک درست کر کے دوبارہ محفوظ کریں۔'
+          : isEn
+          ? 'Login banner URL is not a valid link. Enter a full https:// image URL, upload a photo, or clear the field.'
+          : 'لاگ ان بینر کا لنک درست نہیں ہے۔ مکمل https:// تصویری لنک درج کریں، تصویر اپ لوڈ کریں، یا خانہ خالی چھوڑ دیں۔'
+      );
+      return;
+    }
+
+    // Financial PIN, when a new one is typed, must be 4–8 digits.
+    const pinRaw = String(formData.financialPin || '');
+    if (pinRaw.trim() && !pinRaw.startsWith('s256i$') && !validateFinancialPin(pinRaw).ok) {
+      showSettingsError(
+        isEn
+          ? 'Financial PIN must be 4 to 8 digits (numbers only). Settings were not saved.'
+          : 'مالیاتی پن 4 سے 8 ہندسوں پر مشتمل ہونا چاہیے (صرف نمبر)۔ ترتیبات محفوظ نہیں ہوئیں۔'
+      );
+      return;
+    }
+
+    const cleanSettings = normalizeSettingsForSave(formData);
+
+    // Round-15 D1: saving with no changes must not claim success.
+    if (JSON.stringify(cleanSettings) === savedSnapshotRef.current) {
+      showSettingsNotice(
+        isEn
+          ? 'No changes to save — settings are already up to date.'
+          : 'کوئی تبدیلی نہیں کی گئی — ترتیبات پہلے سے محفوظ ہیں۔'
+      );
+      return;
+    }
+
     dataService.updateSettings(cleanSettings);
     onUpdateSettings(cleanSettings);
+    savedSnapshotRef.current = JSON.stringify(normalizeSettingsForSave(cleanSettings));
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 3000);
+  };
+
+  // Round-15 D12: AI visibility toggles apply immediately — persist and
+  // reflect in the live widget/topbar without waiting for Save.
+  const handleAiImmediateToggle = (key: 'enableAiAssistant' | 'enableAiTopbarButton', next: boolean) => {
+    setFormData((prev) => ({ ...prev, [key]: next }));
+    onUpdateSettings({ [key]: next });
+    savedSnapshotRef.current = JSON.stringify(
+      normalizeSettingsForSave({ ...formData, [key]: next })
+    );
+    showSettingsNotice(
+      key === 'enableAiAssistant'
+        ? next
+          ? isEn ? 'AI Assistant widget is ON — applied immediately.' : 'AI اسسٹنٹ وجٹ آن ہو گیا — فوری لاگو ہو گیا ہے۔'
+          : isEn ? 'AI Assistant widget is OFF — applied immediately.' : 'AI اسسٹنٹ وجٹ بند ہو گیا — فوری لاگو ہو گیا ہے۔'
+        : next
+        ? isEn ? 'Topbar AI button is ON — applied immediately.' : 'ٹاپ بار AI بٹن آن ہو گیا — فوری لاگو ہو گیا ہے۔'
+        : isEn ? 'Topbar AI button is OFF — applied immediately.' : 'ٹاپ بار AI بٹن بند ہو گیا — فوری لاگو ہو گیا ہے۔'
+    );
+  };
+
+  // Round-15 D21: generate a real random 2FA secret + backup code and
+  // persist them (updateSettings syncs them to the admin user).
+  const handleGenerate2faSecret = () => {
+    const secret = generateRandomBase32Secret(20);
+    const backup = String(Math.floor(10000000 + Math.random() * 90000000));
+    const patch = { twoFactorAdminSecret: secret, twoFactorAdminBackupCode: backup };
+    setFormData((prev) => ({ ...prev, ...patch }));
+    onUpdateSettings(patch);
+    savedSnapshotRef.current = JSON.stringify(normalizeSettingsForSave({ ...formData, ...patch }));
+    setShow2faSecrets(true);
+    showSettingsNotice(
+      isEn
+        ? 'New 2FA secret generated — scan the QR code with your authenticator app now.'
+        : 'نیا 2FA سیکرٹ بن گیا ہے — اب QR کوڈ اپنی آتھنٹیکیٹر ایپ سے اسکین کریں۔'
+    );
+  };
+
+  const handleToggle2fa = () => {
+    const nextVal = !formData.twoFactorAdminRequired;
+    if (nextVal && !has2faSecret) {
+      // Turning 2FA on without a secret would lock the admin out —
+      // generate and persist a real secret in the same step.
+      const secret = generateRandomBase32Secret(20);
+      const backup = String(Math.floor(10000000 + Math.random() * 90000000));
+      const patch = {
+        twoFactorAdminRequired: true,
+        twoFactorAdminSecret: secret,
+        twoFactorAdminBackupCode: backup,
+      };
+      setFormData((prev) => ({ ...prev, ...patch }));
+      onUpdateSettings(patch);
+      savedSnapshotRef.current = JSON.stringify(normalizeSettingsForSave({ ...formData, ...patch }));
+      setShow2faSecrets(true);
+      showSettingsNotice(
+        isEn
+          ? '2FA is ON — scan the QR code below with Google Authenticator before your next login.'
+          : '2FA فعال ہو گیا ہے — اگلے لاگ ان سے پہلے نیچے دیا گیا QR کوڈ Google Authenticator سے اسکین کریں۔'
+      );
+      return;
+    }
+    setFormData((prev) => ({ ...prev, twoFactorAdminRequired: nextVal }));
+    onUpdateSettings({ twoFactorAdminRequired: nextVal });
+    savedSnapshotRef.current = JSON.stringify(
+      normalizeSettingsForSave({ ...formData, twoFactorAdminRequired: nextVal })
+    );
+  };
+
+  // Round-15 D14: copy with real success/failure feedback.
+  const handleCopyText = async (
+    text: string,
+    setCopied: (v: boolean) => void,
+    label: string
+  ) => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+      setLanCopyMsg({
+        ok: true,
+        text: isEn ? `${label} copied to clipboard.` : `${label} کاپی ہو گیا ہے۔`,
+      });
+    } else {
+      setLanCopyMsg({
+        ok: false,
+        text: isEn
+          ? `Could not copy automatically — please copy the ${label.toLowerCase()} manually.`
+          : `خودکار کاپی نہیں ہو سکی — براہ کرم ${label} خود کاپی کریں۔`,
+      });
+    }
+    setTimeout(() => setLanCopyMsg(null), 4000);
+  };
+
+  // Round-15 D14/D21: set a real LAN sync PIN (no fake fallback PIN).
+  const handleSetLanPin = () => {
+    const pin = lanPinInput.trim();
+    if (!validateLanPin(pin).ok) {
+      setLanPinMsg({
+        ok: false,
+        text: isEn
+          ? 'LAN PIN must be 4 to 8 digits (numbers only).'
+          : 'LAN پن 4 سے 8 ہندسوں پر مشتمل ہونا چاہیے (صرف نمبر)۔',
+      });
+      return;
+    }
+    setFormData((prev) => ({ ...prev, lanSyncPin: pin }));
+    onUpdateSettings({ lanSyncPin: pin });
+    savedSnapshotRef.current = JSON.stringify(normalizeSettingsForSave({ ...formData, lanSyncPin: pin }));
+    setLanPinInput('');
+    setShowLanPin(true);
+    setLanPinMsg({
+      ok: true,
+      text: isEn ? 'LAN sync PIN saved.' : 'LAN ہم آہنگی پن محفوظ ہو گیا ہے۔',
+    });
+    setTimeout(() => setLanPinMsg(null), 4000);
+  };
+
+  // Round-15 D14: Sync Family Groups — recompute sibling groups from
+  // live student data, refresh listeners, and report real counts.
+  const handleSyncFamilyGroups = () => {
+    setMaintenanceBusy('family');
+    try {
+      const groups = dataService.getFamilyGroups();
+      const siblingGroups = groups.filter((g) => g.students.length > 1);
+      const groupedStudents = groups.reduce((sum, g) => sum + g.students.length, 0);
+      dataService.addAuditLog(
+        'Family Groups Sync',
+        `Synced ${groups.length} family groups (${siblingGroups.length} sibling groups, ${groupedStudents} students)`
+      );
+      window.dispatchEvent(new Event('madrasa_db_ready'));
+      setMaintenanceResult({
+        title: isEn ? 'Family Groups Synced' : 'فیملی گروپس ہم آہنگ ہو گئے',
+        ok: true,
+        lines: [
+          isEn ? `Total family groups: ${groups.length}` : `کل فیملی گروپس: ${groups.length}`,
+          isEn
+            ? `Sibling groups (2+ children): ${siblingGroups.length}`
+            : `بہن بھائی والے گروپس (2+ بچے): ${siblingGroups.length}`,
+          isEn ? `Students grouped: ${groupedStudents}` : `گروپ شدہ طلباء: ${groupedStudents}`,
+        ],
+      });
+    } catch (err: any) {
+      setMaintenanceResult({
+        title: isEn ? 'Family Sync Failed' : 'فیملی ہم آہنگی ناکام',
+        ok: false,
+        lines: [err?.message || (isEn ? 'Unknown error' : 'نامعلوم خرابی')],
+      });
+    } finally {
+      setMaintenanceBusy(null);
+    }
+  };
+
+  // Round-15 D14: Run Audit — real integrity checks over live data,
+  // with an audit-log entry and a readable result list.
+  const handleRunAudit = () => {
+    setMaintenanceBusy('audit');
+    try {
+      const students = dataService.getStudents();
+      const teachers = dataService.getTeachers();
+      const classes = dataService.getClasses();
+      const fees = dataService.getFees();
+      const attendance = dataService.getAttendance();
+      const auditLogs = dataService.getAuditLogs();
+      const activeStudents = students.filter((s) => s.status !== 'Graduated' && s.status !== 'LeftMadrasa');
+      const classIds = new Set(classes.map((c) => c.id));
+      const studentIds = new Set(students.map((s) => s.id));
+
+      const orphanClassStudents = activeStudents.filter((s) => s.classId && !classIds.has(s.classId));
+      const orphanFees = fees.filter((f) => f.studentId && !studentIds.has(f.studentId));
+      const admissionCounts = new Map<string, number>();
+      for (const s of students) {
+        const adm = String(s.admissionNo || '').trim().toLowerCase();
+        if (adm) admissionCounts.set(adm, (admissionCounts.get(adm) || 0) + 1);
+      }
+      const duplicateAdmissions = [...admissionCounts.values()].filter((n) => n > 1).length;
+      const missingPhone = activeStudents.filter((s) => !(s.guardianPhone || s.phone || s.whatsapp)).length;
+
+      const issues =
+        orphanClassStudents.length + orphanFees.length + duplicateAdmissions + missingPhone;
+
+      const lines: string[] = [
+        isEn
+          ? `Records: ${activeStudents.length} active students, ${teachers.length} teachers, ${classes.length} classes, ${fees.length} fee records, ${attendance.length} attendance records`
+          : `ریکارڈز: ${activeStudents.length} فعال طلباء، ${teachers.length} اساتذہ، ${classes.length} کلاسز، ${fees.length} فیس ریکارڈ، ${attendance.length} حاضری ریکارڈ`,
+        orphanClassStudents.length === 0
+          ? isEn ? '✓ Every active student belongs to an existing class' : '✓ ہر فعال طالب علم موجودہ کلاس میں ہے'
+          : isEn
+          ? `⚠ ${orphanClassStudents.length} student(s) point to a missing class`
+          : `⚠ ${orphanClassStudents.length} طالب علم غائب کلاس کی طرف اشارہ کرتے ہیں`,
+        orphanFees.length === 0
+          ? isEn ? '✓ Every fee record belongs to an existing student' : '✓ ہر فیس ریکارڈ موجودہ طالب علم کا ہے'
+          : isEn
+          ? `⚠ ${orphanFees.length} fee record(s) belong to a missing student`
+          : `⚠ ${orphanFees.length} فیس ریکارڈ غائب طالب علم کے ہیں`,
+        duplicateAdmissions === 0
+          ? isEn ? '✓ No duplicate admission numbers' : '✓ داخلہ نمبرز میں کوئی تکرار نہیں'
+          : isEn
+          ? `⚠ ${duplicateAdmissions} admission number(s) are duplicated`
+          : `⚠ ${duplicateAdmissions} داخلہ نمبر دہرائے گئے ہیں`,
+        missingPhone === 0
+          ? isEn ? '✓ Every active student has a guardian phone' : '✓ ہر فعال طالب علم کا سرپرست فون موجود ہے'
+          : isEn
+          ? `⚠ ${missingPhone} active student(s) have no guardian phone`
+          : `⚠ ${missingPhone} فعال طلباء کا سرپرست فون موجود نہیں`,
+        isEn ? `Audit log entries on record: ${auditLogs.length}` : `آڈٹ لاگ اندراجات: ${auditLogs.length}`,
+      ];
+
+      dataService.addAuditLog(
+        'System Audit',
+        `Audit completed: ${issues} issue(s) found across ${activeStudents.length} active students`
+      );
+
+      setMaintenanceResult({
+        title:
+          issues === 0
+            ? isEn ? 'Audit Complete — No Issues Found' : 'آڈٹ مکمل — کوئی مسئلہ نہیں ملا'
+            : isEn ? `Audit Complete — ${issues} Issue(s) Found` : `آڈٹ مکمل — ${issues} مسائل ملے`,
+        ok: issues === 0,
+        lines,
+      });
+    } catch (err: any) {
+      setMaintenanceResult({
+        title: isEn ? 'Audit Failed' : 'آڈٹ ناکام',
+        ok: false,
+        lines: [err?.message || (isEn ? 'Unknown error' : 'نامعلوم خرابی')],
+      });
+    } finally {
+      setMaintenanceBusy(null);
+    }
   };
 
   return (
@@ -330,6 +765,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-2">
           <Check className="h-4 w-4 text-emerald-600" />
           تنظیمات کامیابی سے محفوظ ہو گئی ہیں۔
+        </div>
+      )}
+
+      {settingsErrorMsg && (
+        <div role="alert" className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+          {settingsErrorMsg}
+        </div>
+      )}
+
+      {settingsNoticeMsg && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 text-amber-600 shrink-0" />
+          {settingsNoticeMsg}
         </div>
       )}
 
@@ -624,9 +1073,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="text"
                   value={formData.loginBannerUrl || ''}
                   onChange={(e) => setFormData({ ...formData, loginBannerUrl: e.target.value })}
-                  placeholder="https://... or base64"
-                  className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono"
+                  placeholder="https://example.com/campus.jpg"
+                  aria-invalid={!validateBannerUrl(formData.loginBannerUrl).ok}
+                  className={`w-full text-xs bg-white dark:bg-stone-800 border rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono ${
+                    validateBannerUrl(formData.loginBannerUrl).ok
+                      ? 'border-stone-200 dark:border-stone-700'
+                      : 'border-rose-400 dark:border-rose-600'
+                  }`}
                 />
+                {!validateBannerUrl(formData.loginBannerUrl).ok && (
+                  <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                    <AlertCircle className="h-3 w-3 shrink-0" />
+                    {isEn
+                      ? 'Enter a valid https:// image URL — invalid links are not saved.'
+                      : 'درست https:// تصویری لنک درج کریں — غلط لنک محفوظ نہیں ہوگا۔'}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -726,7 +1188,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 }`}
                               >
                                 <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: preset.primaryHex }} />
-                                <span className="text-stone-800 dark:text-stone-200">{isEn ? preset.labelEn.split(' ')[0] : preset.labelUr.split(' ')[0]}</span>
+                                <span className="text-stone-800 dark:text-stone-200">{isEn ? (LOGIN_PRESET_SHORT_LABEL_EN[preset.id] || preset.labelEn) : preset.labelUr.split(' ')[0]}</span>
                               </button>
                             );
                           })}
@@ -861,7 +1323,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => window.dispatchEvent(new CustomEvent('open_school_ai'))}
+                    onClick={() => {
+                      if (formData.enableAiAssistant === false) {
+                        showSettingsError(
+                          isEn
+                            ? 'The AI widget is OFF — turn it ON below first, then test.'
+                            : 'AI وجٹ بند ہے — پہلے نیچے سے اسے آن کریں، پھر ٹیسٹ کریں۔'
+                        );
+                        return;
+                      }
+                      window.dispatchEvent(new CustomEvent('open_school_ai'));
+                    }}
                     className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
                   >
                     <Bot className="w-3.5 h-3.5" />
@@ -883,7 +1355,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setFormData({ ...formData, enableAiAssistant: formData.enableAiAssistant === false ? true : false })}
+                    onClick={() => handleAiImmediateToggle('enableAiAssistant', formData.enableAiAssistant === false)}
                     className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       formData.enableAiAssistant !== false
                         ? 'bg-emerald-600 text-white shadow-xs'
@@ -905,7 +1377,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setFormData({ ...formData, enableAiTopbarButton: formData.enableAiTopbarButton === false ? true : false })}
+                    onClick={() => handleAiImmediateToggle('enableAiTopbarButton', formData.enableAiTopbarButton === false)}
                     className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       formData.enableAiTopbarButton !== false
                         ? 'bg-emerald-600 text-white shadow-xs'
@@ -916,6 +1388,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
                 </div>
               </div>
+
+              <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                {isEn
+                  ? 'The two ON/OFF toggles above apply immediately — no need to press Save.'
+                  : 'اوپر والے دونوں ON/OFF بٹن فوری لاگو ہوتے ہیں — Save دبانے کی ضرورت نہیں۔'}
+              </p>
 
               {/* Voice, Language & Auto-Speak Options */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1341,7 +1820,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {[
-                    { id: 'gold_luxury', label: isEn ? '👑 Royal Gold Luxury' : '👑 رائل گولڈ لگژری', desc: 'Gold ornamental double frame' },
+                    { id: 'gold_luxury', label: isEn ? '👑 Imperial Gold Luxury' : '👑 امپیریل گولڈ لگژری', desc: 'Gold ornamental double frame' },
                     { id: 'academic_navy', label: isEn ? '🎓 Oxford Academic Navy' : '🎓 آکسفورڈ اکیڈمک نیوی', desc: 'Classic navy blue seal' },
                     { id: 'classic_emerald', label: isEn ? '🌿 Classic Emerald' : '🌿 کلاسک ایمرلڈ', desc: 'Traditional deep green border' },
                     { id: 'modern_minimal', label: isEn ? '⚡ Modern Minimalist' : '⚡ ماڈرن منیمسٹ', desc: 'Sleek dark monochrome' },
@@ -1416,6 +1895,45 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     placeholder="Knowledge is Light • Oxford Grammar Public School"
                     className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
                   />
+                </div>
+              </div>
+
+              {/* DMC Signature Names (Round-15 D20): printed on the DMC
+                  from settings — never hardcoded person names. */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Principal Signature Name (DMC)' : 'پرنسپل دستخط کا نام (DMC)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.dmcPrincipalSignatureName || ''}
+                    onChange={(e) => setFormData({ ...formData, dmcPrincipalSignatureName: e.target.value })}
+                    placeholder={formData.principalNameEn || (isEn ? 'e.g. Prof. Muhammad Yaseen' : 'مثال: پروفیسر محمد یاسین')}
+                    className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
+                  />
+                  <span className="text-[10px] text-stone-400 mt-1 block">
+                    {isEn
+                      ? 'Blank = use the Principal name from School Profile above.'
+                      : 'خالی چھوڑیں تو اوپر والے پرنسپل نام کا استعمال ہوگا۔'}
+                  </span>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Exam In-charge Signature Name (DMC)' : 'ناظم امتحانات دستخط کا نام (DMC)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.dmcExamInChargeSignatureName || ''}
+                    onChange={(e) => setFormData({ ...formData, dmcExamInChargeSignatureName: e.target.value })}
+                    placeholder={isEn ? 'e.g. Exam Controller name' : 'مثال: ناظم امتحانات کا نام'}
+                    className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100"
+                  />
+                  <span className="text-[10px] text-stone-400 mt-1 block">
+                    {isEn
+                      ? 'Shown under the Exam In-charge signature line on the printed DMC.'
+                      : 'پرنٹ شدہ DMC پر ناظم امتحانات کے دستخط کے نیچے ظاہر ہوگا۔'}
+                  </span>
                 </div>
               </div>
 
@@ -1514,8 +2032,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     )}
 
                     {/* Marks Table */}
-                    <div className="py-2">
-                      <table className="w-full text-xs text-left border border-stone-200">
+                    <div className="py-2 overflow-x-auto print:overflow-visible">
+                      <table className="w-full min-w-[420px] print:min-w-0 text-xs text-left border border-stone-200">
                         <thead className={`text-[10px] uppercase font-bold ${
                           (formData.dmcTheme || 'gold_luxury') === 'academic_navy'
                             ? 'bg-blue-900 text-white'
@@ -1597,8 +2115,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {formData.dmcShowSignatures !== false && (
                       <div className="grid grid-cols-3 gap-4 pt-6 text-center text-[10px]">
                         <div>
-                          <div className="border-b border-stone-400 pb-1 font-serif italic text-stone-700 font-bold">Tariq Mehmood</div>
-                          <span className="text-[9px] text-stone-500 dark:text-stone-400 uppercase font-semibold">Class Incharge</span>
+                          <div className="border-b border-stone-400 pb-1 font-serif italic text-stone-700 font-bold">
+                            {formData.dmcExamInChargeSignatureName?.trim() || 'Exam In-charge'}
+                          </div>
+                          <span className="text-[9px] text-stone-500 dark:text-stone-400 uppercase font-semibold">Exam In-charge</span>
                         </div>
                         <div className="flex flex-col items-center">
                           <div className="w-8 h-8 rounded-full border border-dashed border-amber-600/50 flex items-center justify-center text-[7px] text-amber-700 font-black uppercase">
@@ -1607,8 +2127,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           <span className="text-[9px] text-stone-500 dark:text-stone-400 uppercase font-semibold">Official Seal</span>
                         </div>
                         <div>
-                          <div className="border-b border-stone-400 pb-1 font-serif italic text-stone-700 font-bold">Dr. H. M. Yaseen</div>
-                          <span className="text-[9px] text-stone-500 dark:text-stone-400 uppercase font-semibold">Principal / Controller</span>
+                          <div className="border-b border-stone-400 pb-1 font-serif italic text-stone-700 font-bold">
+                            {formData.dmcPrincipalSignatureName?.trim() || formData.principalNameEn || 'Principal'}
+                          </div>
+                          <span className="text-[9px] text-stone-500 dark:text-stone-400 uppercase font-semibold">Principal</span>
                         </div>
                       </div>
                     )}
@@ -1789,10 +2311,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
 
                 {/* Card Canvas */}
-                <div className="preserve-dark p-4 sm:p-6 rounded-2xl bg-stone-950/80 border border-blue-500/20 shadow-inner flex justify-center items-center overflow-x-auto">
+                <div className="preserve-dark p-4 sm:p-6 rounded-2xl bg-stone-950/80 border border-blue-500/20 shadow-inner flex overflow-x-auto">
                   {/* Card Container */}
                   <div
-                    className={`preserve-dark rounded-2xl shadow-2xl text-white relative overflow-hidden transition-all border-2 ${
+                    className={`preserve-dark rounded-2xl shadow-2xl text-white relative overflow-hidden transition-all border-2 shrink-0 mx-auto ${
                       (formData.studentCardOrientation || 'vertical') === 'vertical'
                         ? 'w-[280px] min-h-[430px]'
                         : 'w-[420px] min-h-[250px]'
@@ -1831,7 +2353,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </div>
 
                         {/* Student Center Info */}
-                        <div className="py-3 flex flex-col items-center text-center space-y-2">
+                        <div className={`py-3 flex items-center text-center gap-3 ${
+                          formData.studentCardOrientation === 'horizontal'
+                            ? 'flex-row text-start'
+                            : 'flex-col'
+                        }`}>
                           {/* Student Photo */}
                           <div className="relative">
                             <div className="w-20 h-20 rounded-2xl border-2 border-amber-400/70 p-1 bg-white/10 shadow-lg flex items-center justify-center">
@@ -1848,12 +2374,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             <h5 className="font-black text-sm text-white tracking-wide">
                               {selectedCardStudent?.fullName || 'Sample Student'}
                             </h5>
-                            <p className="text-[10px] text-amber-300 font-urdu font-bold">
-                              {selectedCardStudent?.fullNameUrdu || selectedCardStudent?.fullName || 'طالب علم کا نام'}
-                            </p>
+                            {selectedCardStudent?.fullNameUrdu && selectedCardStudent.fullNameUrdu !== selectedCardStudent.fullName ? (
+                              <p className="text-[10px] text-amber-300 font-urdu font-bold">
+                                {selectedCardStudent.fullNameUrdu}
+                              </p>
+                            ) : !selectedCardStudent ? (
+                              <p className="text-[10px] text-amber-300 font-urdu font-bold">طالب علم کا نام</p>
+                            ) : null}
                           </div>
 
-                          <div className="w-full grid grid-cols-2 gap-1.5 text-[10px] bg-white/10 p-2 rounded-xl border border-white/10">
+                          <div className="w-full flex-1 grid grid-cols-2 gap-1.5 text-[10px] bg-white/10 p-2 rounded-xl border border-white/10">
                             <div className="text-start">
                               <span className="text-stone-400 block text-[8px] uppercase">Roll No</span>
                               <span className="font-mono font-black text-white">{selectedCardStudent?.admissionNo || 'STD-0001'}</span>
@@ -2088,10 +2618,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
 
                 {/* Card Canvas */}
-                <div className="preserve-dark p-4 sm:p-6 rounded-2xl bg-stone-950/80 border border-emerald-500/20 shadow-inner flex justify-center items-center overflow-x-auto">
+                <div className="preserve-dark p-4 sm:p-6 rounded-2xl bg-stone-950/80 border border-emerald-500/20 shadow-inner flex overflow-x-auto">
                   {/* Card Container */}
                   <div
-                    className={`preserve-dark rounded-2xl shadow-2xl text-white relative overflow-hidden transition-all border-2 ${
+                    className={`preserve-dark rounded-2xl shadow-2xl text-white relative overflow-hidden transition-all border-2 shrink-0 mx-auto ${
                       (formData.teacherCardOrientation || 'vertical') === 'vertical'
                         ? 'w-[280px] min-h-[430px]'
                         : 'w-[420px] min-h-[250px]'
@@ -2265,10 +2795,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <input
                   type={showFinancialPin ? 'text' : 'password'}
                   maxLength={8}
+                  inputMode="numeric"
+                  autoComplete="off"
                   value={formData.financialPin && !String(formData.financialPin).startsWith('s256i$') ? formData.financialPin : ''}
-                  onChange={(e) => setFormData({ ...formData, financialPin: e.target.value })}
-                  placeholder={formData.financialPin ? 'New PIN (blank = keep current)' : 'Set a PIN (min 4 digits)'}
-                  className="w-full text-center tracking-widest font-mono text-base font-bold bg-white dark:bg-stone-900 border border-amber-300 dark:border-amber-700/60 rounded-xl px-3 pe-14 py-2 text-amber-950 dark:text-amber-200 focus:ring-2 focus:ring-amber-500"
+                  onChange={(e) => setFormData({ ...formData, financialPin: e.target.value.replace(/[^\d]/g, '') })}
+                  placeholder={formData.financialPin ? 'New PIN — blank = keep' : 'Set PIN (4–8 digits)'}
+                  className="w-full text-center tracking-[0.3em] font-mono text-base font-bold bg-white dark:bg-stone-900 border border-amber-300 dark:border-amber-700/60 rounded-xl px-4 pe-16 py-2.5 text-amber-950 dark:text-amber-200 placeholder:text-[11px] placeholder:tracking-normal placeholder:font-sans placeholder:font-semibold focus:ring-2 focus:ring-amber-500"
                 />
                 <button
                   type="button"
@@ -2326,8 +2858,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <input
                       type="text"
                       required
+                      autoComplete="username"
                       value={adminUsername}
-                      onChange={(e) => setAdminUsername(e.target.value)}
+                      onChange={(e) => { setAdminUsername(e.target.value); setCredErrorMsg(''); }}
                       placeholder="admin"
                       className="w-full text-xs font-mono font-bold bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-3 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-amber-500"
                     />
@@ -2348,8 +2881,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <KeyRound className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
                       <input
                         type={showAdminPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
                         value={newAdminPassword}
-                        onChange={(e) => setNewAdminPassword(e.target.value)}
+                        onChange={(e) => { setNewAdminPassword(e.target.value); setCredErrorMsg(''); }}
                         placeholder="نیا پاس ورڈ درج کریں"
                         className="w-full text-xs font-mono bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-9 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-amber-500"
                       />
@@ -2363,7 +2897,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </button>
                     </div>
                     <span className="text-[10px] text-stone-400 mt-1 block">
-                      اگر پاس ورڈ وہی رکھنا ہو تو خالی چھوڑ دیں
+                      {isEn
+                        ? `Leave blank to keep the current password. A new password needs at least ${ADMIN_PASSWORD_MIN_LENGTH} characters.`
+                        : `اگر پاس ورڈ وہی رکھنا ہو تو خالی چھوڑ دیں۔ نیا پاس ورڈ کم از کم ${ADMIN_PASSWORD_MIN_LENGTH} حروف کا ہو۔`}
                     </span>
                   </div>
 
@@ -2376,8 +2912,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <KeyRound className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
                       <input
                         type={showConfirmPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
                         value={confirmAdminPassword}
-                        onChange={(e) => setConfirmAdminPassword(e.target.value)}
+                        onChange={(e) => { setConfirmAdminPassword(e.target.value); setCredErrorMsg(''); }}
                         placeholder="دوبارہ نیا پاس ورڈ درج کریں"
                         disabled={!newAdminPassword}
                         className="w-full text-xs font-mono bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-9 py-2.5 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-amber-500 disabled:opacity-50"
@@ -2404,6 +2941,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <Save className="h-4 w-4" />
                     {isUpdatingCreds ? 'محفوظ ہو رہا ہے...' : 'ایڈمن لاگ ان معلومات تبدیل کریں (Save Admin Login)'}
                   </button>
+                  {adminUsername.trim().toLowerCase() === (dataService.getAdminUser().username || '').toLowerCase() && !newAdminPassword && (
+                    <span className="text-[10px] text-stone-400 mt-1.5 block">
+                      {isEn
+                        ? 'No changes yet — edit the username or enter a new password, then save.'
+                        : 'ابھی کوئی تبدیلی نہیں کی گئی — یوزر نیم بدلیں یا نیا پاس ورڈ درج کریں، پھر محفوظ کریں۔'}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -2431,11 +2975,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {/* Main Admin 2FA Toggle */}
                 <button
                   type="button"
-                  onClick={() => {
-                    const nextVal = !formData.twoFactorAdminRequired;
-                    setFormData({ ...formData, twoFactorAdminRequired: nextVal });
-                    onUpdateSettings({ twoFactorAdminRequired: nextVal });
-                  }}
+                  onClick={handleToggle2fa}
                   className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs flex items-center gap-1.5 ${
                     formData.twoFactorAdminRequired
                       ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -2457,13 +2997,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       alt="Admin 2FA QR"
                       className="w-36 h-36 rounded-xl border border-stone-100 dark:border-stone-800 shadow-xs"
                     />
+                  ) : !has2faSecret ? (
+                    <div className="w-36 h-36 flex flex-col items-center justify-center gap-2 text-xs text-stone-400 px-2">
+                      <span>{isEn ? 'No 2FA secret yet' : 'ابھی 2FA سیکرٹ موجود نہیں'}</span>
+                      <button
+                        type="button"
+                        onClick={handleGenerate2faSecret}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-xs cursor-pointer"
+                      >
+                        {isEn ? 'Generate Secret' : 'سیکرٹ بنائیں'}
+                      </button>
+                    </div>
                   ) : (
                     <div className="w-36 h-36 flex items-center justify-center text-xs text-stone-400">
                       کیو آر کوڈ لوڈ ہو رہا ہے...
                     </div>
                   )}
                   <span className="text-[10px] text-stone-500 mt-2 font-medium">
-                    Google Authenticator سے اسکین کریں
+                    {has2faSecret
+                      ? 'Google Authenticator سے اسکین کریں'
+                      : isEn
+                      ? 'Generate a secret to get your QR code'
+                      : 'QR کوڈ کے لیے پہلے سیکرٹ بنائیں'}
                   </span>
                 </div>
 
@@ -2476,24 +3031,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         دستی خفیہ کوڈ (Secret Key):
                       </span>
                       <span className="font-mono text-xs font-bold tracking-wider text-emerald-800 dark:text-emerald-300">
-                        {show2faSecrets ? formatSecretForDisplay(adminSecret) : '•••• •••• •••• ••••'}
+                        {has2faSecret
+                          ? show2faSecrets
+                            ? formatSecretForDisplay(adminSecret)
+                            : '•••• •••• •••• ••••'
+                          : isEn
+                          ? 'Not generated yet'
+                          : 'ابھی نہیں بنا'}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setShow2faSecrets(v => !v)}
-                        className="px-2 py-1 rounded-lg bg-stone-100 dark:bg-stone-800 text-[10px] font-bold text-stone-700 dark:text-stone-300 cursor-pointer"
+                        disabled={!has2faSecret}
+                        className="px-2 py-1 rounded-lg bg-stone-100 dark:bg-stone-800 text-[10px] font-bold text-stone-700 dark:text-stone-300 cursor-pointer disabled:opacity-40"
                       >
                         {show2faSecrets ? 'Hide' : 'Reveal'}
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(adminSecret);
-                          setCopiedSecret(true);
-                          setTimeout(() => setCopiedSecret(false), 2000);
-                        }}
+                        disabled={!has2faSecret}
+                        onClick={() => handleCopyText(adminSecret, setCopiedSecret, isEn ? 'Secret key' : 'خفیہ کوڈ')}
                         className="p-1.5 rounded-lg bg-stone-100 hover:bg-emerald-50 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-600 hover:text-emerald-600 transition-colors cursor-pointer"
                         title="کاپی کریں"
                       >
@@ -2513,16 +3072,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         ہنگامی بحالی کوڈ (Emergency Backup Code):
                       </span>
                       <span className="font-mono text-xs font-bold text-amber-950 dark:text-amber-100">
-                        {show2faSecrets ? adminBackupCode : '••••••••'}
+                        {adminBackupCode
+                          ? show2faSecrets
+                            ? adminBackupCode
+                            : '••••••••'
+                          : isEn
+                          ? 'Not generated yet'
+                          : 'ابھی نہیں بنا'}
                       </span>
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(adminBackupCode);
-                        setCopiedBackup(true);
-                        setTimeout(() => setCopiedBackup(false), 2000);
-                      }}
+                      disabled={!adminBackupCode}
+                      onClick={() => handleCopyText(adminBackupCode, setCopiedBackup, isEn ? 'Backup code' : 'بیک اپ کوڈ')}
                       className="p-1.5 rounded-lg bg-white dark:bg-stone-800 text-amber-800 dark:text-amber-200 hover:text-amber-900 shadow-xs cursor-pointer"
                       title="کاپی کریں"
                     >
@@ -2803,11 +3365,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(lanUrl);
-                    setCopiedLanUrl(true);
-                    setTimeout(() => setCopiedLanUrl(false), 2000);
-                  }}
+                  onClick={() => handleCopyText(lanUrl, setCopiedLanUrl, isEn ? 'LAN link' : 'LAN لنک')}
                   className="p-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-600 hover:text-cyan-600 cursor-pointer"
                   title="لنک کاپی کریں"
                 >
@@ -2815,18 +3373,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               </div>
 
+              {lanCopyMsg && (
+                <p className={`text-[10px] font-bold flex items-center gap-1 ${lanCopyMsg.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                  {lanCopyMsg.ok ? <CheckCircle2 className="h-3 w-3 shrink-0" /> : <AlertCircle className="h-3 w-3 shrink-0" />}
+                  {lanCopyMsg.text}
+                </p>
+              )}
+
               <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 flex items-center justify-between text-xs">
                 <div>
                   <span className="text-[9px] text-amber-800 dark:text-amber-300 block">ہم آہنگی پن کوڈ (Sync PIN):</span>
                   <span className="font-mono font-bold text-amber-950 dark:text-amber-200 text-sm tracking-widest">
-                    {showLanPin ? (formData.lanSyncPin || '786920') : '••••••'}
+                    {formData.lanSyncPin
+                      ? showLanPin
+                        ? formData.lanSyncPin
+                        : '••••••'
+                      : isEn
+                      ? 'Not set'
+                      : 'سیٹ نہیں'}
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => setShowLanPin((v) => !v)}
-                    className="p-1.5 rounded-lg bg-white dark:bg-stone-800 text-stone-600 hover:text-amber-600 cursor-pointer"
+                    disabled={!formData.lanSyncPin}
+                    className="p-1.5 rounded-lg bg-white dark:bg-stone-800 text-stone-600 hover:text-amber-600 cursor-pointer disabled:opacity-40"
                     title={showLanPin ? 'Hide PIN' : 'Show PIN'}
                     aria-label={showLanPin ? 'Hide PIN' : 'Show PIN'}
                   >
@@ -2834,18 +3406,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(formData.lanSyncPin || '786920');
-                      setCopiedLanPin(true);
-                      setTimeout(() => setCopiedLanPin(false), 2000);
-                    }}
-                    className="p-1.5 rounded-lg bg-white dark:bg-stone-800 text-stone-600 hover:text-amber-600 cursor-pointer"
+                    disabled={!formData.lanSyncPin}
+                    onClick={() => handleCopyText(formData.lanSyncPin || '', setCopiedLanPin, isEn ? 'Sync PIN' : 'ہم آہنگی پن')}
+                    className="p-1.5 rounded-lg bg-white dark:bg-stone-800 text-stone-600 hover:text-amber-600 cursor-pointer disabled:opacity-40"
                     title="پن کوڈ کاپی کریں"
                   >
                     {copiedLanPin ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
                   </button>
                 </div>
               </div>
+
+              {/* Set / change the LAN sync PIN (Round-15 D14/D21) */}
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={8}
+                  value={lanPinInput}
+                  onChange={(e) => { setLanPinInput(e.target.value.replace(/[^\d]/g, '')); setLanPinMsg(null); }}
+                  placeholder={isEn ? 'New PIN (4–8 digits)' : 'نیا پن (4–8 ہندسے)'}
+                  className="flex-1 min-w-0 text-xs font-mono font-bold bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 placeholder:text-[10px] placeholder:font-sans focus:ring-2 focus:ring-cyan-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleSetLanPin}
+                  className="shrink-0 px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-[11px] shadow-xs cursor-pointer"
+                >
+                  {isEn ? 'Set PIN' : 'پن سیٹ کریں'}
+                </button>
+              </div>
+              {lanPinMsg && (
+                <p className={`text-[10px] font-bold flex items-center gap-1 ${lanPinMsg.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                  {lanPinMsg.ok ? <CheckCircle2 className="h-3 w-3 shrink-0" /> : <AlertCircle className="h-3 w-3 shrink-0" />}
+                  {lanPinMsg.text}
+                </p>
+              )}
             </div>
 
             <button
@@ -2924,6 +3520,71 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
           </div>
 
+          {/* Data Maintenance: Sync Family Groups + Run Audit (Round-15 D14) */}
+          <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 p-6 shadow-xs space-y-4">
+            <div className="flex items-center gap-2 pb-2 border-b border-stone-100 dark:border-stone-800">
+              <ClipboardCheck className="h-5 w-5 text-emerald-600" />
+              <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                {isEn ? 'Data Maintenance' : 'ڈیٹا مینٹیننس'}
+              </h3>
+            </div>
+
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              {isEn
+                ? 'Rebuild sibling family groups from current student records, or run an integrity audit over students, fees and classes.'
+                : 'موجودہ طلباء ریکارڈ سے فیملی گروپس دوبارہ بنائیں، یا طلباء، فیس اور کلاسز کا آڈٹ چلائیں۔'}
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleSyncFamilyGroups}
+                disabled={maintenanceBusy !== null}
+                className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`h-4 w-4 ${maintenanceBusy === 'family' ? 'animate-spin' : ''}`} />
+                {maintenanceBusy === 'family'
+                  ? isEn ? 'Syncing…' : 'ہم آہنگی جاری…'
+                  : isEn ? 'Sync Family Groups' : 'فیملی گروپس ہم آہنگ کریں'}
+              </button>
+              <button
+                type="button"
+                onClick={handleRunAudit}
+                disabled={maintenanceBusy !== null}
+                className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+              >
+                <ClipboardCheck className="h-4 w-4" />
+                {maintenanceBusy === 'audit'
+                  ? isEn ? 'Auditing…' : 'آڈٹ جاری…'
+                  : isEn ? 'Run Audit' : 'آڈٹ چلائیں'}
+              </button>
+            </div>
+
+            {maintenanceResult && (
+              <div
+                className={`p-3.5 rounded-2xl border text-xs space-y-1.5 ${
+                  maintenanceResult.ok
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                }`}
+              >
+                <p className="font-bold flex items-center gap-1.5">
+                  {maintenanceResult.ok ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                  )}
+                  {maintenanceResult.title}
+                </p>
+                <ul className="space-y-1 ps-5 list-disc">
+                  {maintenanceResult.lines.map((line, i) => (
+                    <li key={i} className="leading-relaxed">{line}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
           <div className="bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 rounded-2xl border border-emerald-200/60 dark:border-emerald-800/40 p-5 space-y-3">
             <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-xs">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
@@ -2943,7 +3604,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onClick={() => setShowQrModal(false)}
         >
           <div
-            className="w-full max-w-md bg-white dark:bg-stone-900 rounded-3xl border border-cyan-500/40 p-6 shadow-2xl relative space-y-5 text-center"
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-white dark:bg-stone-900 rounded-3xl border border-cyan-500/40 p-6 shadow-2xl relative space-y-5 text-center"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-stone-200 dark:border-stone-800">
@@ -2988,12 +3649,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 font-bold flex items-center justify-center gap-2">
               <span>ہم آہنگی پن کوڈ:</span>
               <span className="font-mono text-base tracking-widest text-amber-600 dark:text-amber-400">
-                {showLanPin ? (formData.lanSyncPin || '786920') : '••••••'}
+                {formData.lanSyncPin
+                  ? showLanPin
+                    ? formData.lanSyncPin
+                    : '••••••'
+                  : isEn
+                  ? 'Not set'
+                  : 'سیٹ نہیں'}
               </span>
               <button
                 type="button"
                 onClick={() => setShowLanPin((v) => !v)}
-                className="p-1.5 rounded-lg bg-white/70 dark:bg-stone-800 text-stone-600 hover:text-amber-600 cursor-pointer"
+                disabled={!formData.lanSyncPin}
+                className="p-1.5 rounded-lg bg-white/70 dark:bg-stone-800 text-stone-600 hover:text-amber-600 cursor-pointer disabled:opacity-40"
                 title={showLanPin ? 'Hide PIN' : 'Show PIN'}
                 aria-label={showLanPin ? 'Hide PIN' : 'Show PIN'}
               >
