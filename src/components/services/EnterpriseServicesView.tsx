@@ -1,3 +1,4 @@
+import { getLocalTodayIso } from '../../utils/formatters';
 import React, { useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
@@ -114,9 +115,9 @@ export const EnterpriseServicesView: React.FC = () => {
               classId: classes[0]?.id || 1,
               monthlyFee: Number(parts[2]) || 3500,
               feeConcessionPct: 0,
-              admissionDate: new Date().toISOString().split('T')[0],
+              admissionDate: getLocalTodayIso(),
               status: 'Regular',
-              portalPin: '1234',
+              portalPin: '', // blank -> addStudent generates a random PIN
             });
             importedCount++;
           }
@@ -132,7 +133,7 @@ export const EnterpriseServicesView: React.FC = () => {
               designation: parts[1] || 'Teacher',
               phone: parts[2] || '0300-1111111',
               monthlySalary: Number(parts[3]) || 35000,
-              joiningDate: new Date().toISOString().split('T')[0],
+              joiningDate: getLocalTodayIso(),
               status: 'Active',
               username: parts[0].toLowerCase().replace(/\s+/g, '_'),
               password: 'password123',
@@ -340,7 +341,7 @@ export const EnterpriseServicesView: React.FC = () => {
                   const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(redacted, null, 2));
                   const dlAnchor = document.createElement('a');
                   dlAnchor.setAttribute('href', dataStr);
-                  dlAnchor.setAttribute('download', `school_backup_${new Date().toISOString().split('T')[0]}.json`);
+                  dlAnchor.setAttribute('download', `school_backup_${getLocalTodayIso()}.json`);
                   dlAnchor.click();
                 }}
                 className="px-4 py-3 rounded-2xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-xs flex items-center gap-2 border border-stone-600 transition-all cursor-pointer"
