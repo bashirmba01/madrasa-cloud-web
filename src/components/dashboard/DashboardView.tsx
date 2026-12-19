@@ -36,6 +36,7 @@ import {
   Award,
 } from 'lucide-react';
 import { StatCard } from '../common/StatCard';
+import { TrendLine, MiniBars, SkeletonCard, SkeletonTable } from '../common/Charts';
 import { Badge } from '../common/Badge';
 import { useLanguage } from '../../context/LanguageContext';
 import {
@@ -225,9 +226,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Dynamic admissions count this month
   const currentMonthPrefix = getLocalTodayIso().slice(0, 7);
+  const enrolledStudents = React.useMemo(
+    () => students.filter((s) => s.status !== 'Graduated' && s.status !== 'LeftMadrasa'),
+    [students]
+  );
   const newAdmissionsThisMonth = React.useMemo(
-    () => students.filter((s) => (s.admissionDate || '').startsWith(currentMonthPrefix)).length,
-    [students, currentMonthPrefix]
+    () => enrolledStudents.filter((s) => (s.admissionDate || '').startsWith(currentMonthPrefix)).length,
+    [enrolledStudents, currentMonthPrefix]
   );
   const saasHealth = saasSubscriptionService.getHealth();
 
@@ -281,6 +286,46 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
     return result;
   }, [allFees, transactions]);
+
+  // 6b. Attendance 7-day trend + class-wise dues (real records only)
+  const attendanceTrend = React.useMemo(() => {
+    const out: { label: string; value: number | null }[] = [];
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date();
+      d.setDate(d.getDate() - offset);
+      const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const sum = dataService.getDailyAttendanceSummary(dayKey);
+      out.push({
+        label: offset === 0 ? (isEn ? 'Today' : 'آج') : d.toLocaleDateString('en-US', { weekday: 'short' }),
+        value: sum.marked > 0 ? sum.rateMarked : null,
+      });
+    }
+    return out;
+  }, [attendanceRecords, isEn]);
+
+  const classDues = React.useMemo(() => {
+    const byClass = new Map<number, number>();
+    for (const s of students) {
+      if (s.status === 'Graduated' || s.status === 'LeftMadrasa') continue;
+      const due = dataService.getStudentEffectiveFeeDetails(s).remainingBalance;
+      if (due > 0 && s.classId) byClass.set(s.classId, (byClass.get(s.classId) || 0) + due);
+    }
+    return [...byClass.entries()]
+      .map(([classId, value]) => ({
+        label: classes.find((c) => c.id === classId)?.name || `Class ${classId}`,
+        value,
+        display: formatCurrency(value),
+      }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 6);
+  }, [students, classes, allFees]);
+
+  // Brief skeleton on first mount while local data settles (never blocks data)
+  const [dashLoading, setDashLoading] = useState(true);
+  React.useEffect(() => {
+    const t = setTimeout(() => setDashLoading(false), 450);
+    return () => clearTimeout(t);
+  }, []);
 
   const chartW = 740;
   const chartH = 190;
@@ -391,6 +436,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       failPct: 0,
     };
   }, [students]);
+
+  if (dashLoading) {
+    return (
+      <div className="space-y-6 pb-20 lg:pb-8 font-sans" aria-busy="true" aria-label={isEn ? 'Loading dashboard' : 'ڈیش بورڈ لوڈ ہو رہا ہے'}>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-5">
+          <SkeletonCard />
+          <SkeletonCard />
+          <SkeletonCard />
+          <SkeletonCard />
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <SkeletonTable rows={4} />
+          <SkeletonTable rows={4} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 pb-20 lg:pb-8 font-sans">
@@ -803,6 +865,45 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
+          {/* ─── 7-DAY ATTENDANCE TREND + CLASS-WISE DUES (real records) ─── */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-sm space-y-3">
+              <div className="flex items-center justify-between border-b border-stone-100 dark:border-stone-800 pb-3">
+                <h3 className="text-sm font-bold text-stone-900 dark:text-white flex items-center gap-2">
+                  <span className="p-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">📊</span>
+                  {isUrdu ? '7 روزہ حاضری رجحان' : '7-Day Attendance Trend'}
+                </h3>
+                <button type="button" onClick={() => onNavigate('attendance')} className="text-[11px] font-bold text-emerald-600 dark:text-[#39FFC8] hover:underline cursor-pointer">
+                  {isUrdu ? 'حاضری کھولیں ←' : 'Open Attendance →'}
+                </button>
+              </div>
+              <div className="text-stone-700 dark:text-stone-200">
+                <TrendLine
+                  points={attendanceTrend}
+                  stroke="#f5c542"
+                  formatValue={(v) => `${v}%`}
+                  emptyLabel={isUrdu ? 'پچھلے 7 دن میں حاضری درج نہیں ہوئی' : 'No attendance marked in the last 7 days'}
+                />
+              </div>
+            </div>
+
+            <div className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-sm space-y-3">
+              <div className="flex items-center justify-between border-b border-stone-100 dark:border-stone-800 pb-3">
+                <h3 className="text-sm font-bold text-stone-900 dark:text-white flex items-center gap-2">
+                  <span className="p-1 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">🧾</span>
+                  {isUrdu ? 'کلاس وار بقایا جات' : 'Class-wise Dues'}
+                </h3>
+                <button type="button" onClick={() => onNavigate('fees')} className="text-[11px] font-bold text-emerald-600 dark:text-[#39FFC8] hover:underline cursor-pointer">
+                  {isUrdu ? 'فیس کھولیں ←' : 'Open Fees →'}
+                </button>
+              </div>
+              <MiniBars
+                rows={classDues}
+                emptyLabel={isUrdu ? 'اس ماہ کوئی بقایا نہیں — تمام فیس وصول' : 'No dues this month — all fees collected'}
+              />
+            </div>
+          </div>
+
           {/* ─── DUAL-PANE ANALYTICS: 7-DAY TRAJECTORY (LEFT) + PERFORMANCE RADAR (RIGHT) ─── */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Left: 7-Day Fee Collection & Expense Trajectory (8 Cols) */}
@@ -1030,7 +1131,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </p>
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-black/20 border border-white/15">
-                    {attendanceRate}% Att
+                    {radarMarkedCount > 0 ? `${attendanceRate}% Att` : (isUrdu ? 'حاضری باقی' : 'Not marked')}
                   </span>
                 </div>
 
@@ -1115,7 +1216,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onClick={() => setRadarTab('attendance')}
                     className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all text-center cursor-pointer ${
                       radarTab === 'attendance'
-                        ? 'bg-white dark:bg-stone-900 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                        ? 'tab-underline-active bg-white dark:bg-stone-900 text-emerald-600 dark:text-emerald-400 shadow-xs'
                         : 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                     }`}
                   >
@@ -1126,7 +1227,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onClick={() => setRadarTab('fees')}
                     className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all text-center cursor-pointer ${
                       radarTab === 'fees'
-                        ? 'bg-white dark:bg-stone-900 text-amber-600 dark:text-amber-400 shadow-xs'
+                        ? 'tab-underline-active bg-white dark:bg-stone-900 text-amber-600 dark:text-amber-400 shadow-xs'
                         : 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                     }`}
                   >
@@ -1137,7 +1238,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onClick={() => setRadarTab('exams')}
                     className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all text-center cursor-pointer ${
                       radarTab === 'exams'
-                        ? 'bg-white dark:bg-stone-900 text-purple-600 dark:text-purple-400 shadow-xs'
+                        ? 'tab-underline-active bg-white dark:bg-stone-900 text-purple-600 dark:text-purple-400 shadow-xs'
                         : 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
                     }`}
                   >
@@ -1356,7 +1457,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>{isUrdu ? 'حاضر طلبہ' : 'Present'}</span>
                     </div>
                     <div className="text-sm font-black text-emerald-900 dark:text-emerald-200 font-mono mt-0.5">
-                      {radarPresentCount} <span className="text-[10px] font-normal text-emerald-600">({radarPresentPct}%)</span>
+                      {radarPresentCount}{radarMarkedCount > 0 && <span className="text-[10px] font-normal text-emerald-600"> ({radarPresentPct}%)</span>}
                     </div>
                   </div>
 
@@ -1366,7 +1467,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>{isUrdu ? 'غیر حاضر' : 'Absent'}</span>
                     </div>
                     <div className="text-sm font-black text-rose-900 dark:text-rose-200 font-mono mt-0.5">
-                      {radarAbsentCount} <span className="text-[10px] font-normal text-rose-600">({radarAbsentPct}%)</span>
+                      {radarAbsentCount}{radarMarkedCount > 0 && <span className="text-[10px] font-normal text-rose-600"> ({radarAbsentPct}%)</span>}
                     </div>
                   </div>
 
@@ -1376,7 +1477,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>{isUrdu ? 'تاخیر سے' : 'Late'}</span>
                     </div>
                     <div className="text-sm font-black text-amber-900 dark:text-amber-200 font-mono mt-0.5">
-                      {radarLateCount} <span className="text-[10px] font-normal text-amber-600">({radarLatePct}%)</span>
+                      {radarLateCount}{radarMarkedCount > 0 && <span className="text-[10px] font-normal text-amber-600"> ({radarLatePct}%)</span>}
                     </div>
                   </div>
 
@@ -1386,7 +1487,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>{isUrdu ? 'رخصت' : 'Leave'}</span>
                     </div>
                     <div className="text-sm font-black text-cyan-900 dark:text-cyan-200 font-mono mt-0.5">
-                      {radarLeaveCount} <span className="text-[10px] font-normal text-cyan-600">({radarLeavePct}%)</span>
+                      {radarLeaveCount}{radarMarkedCount > 0 && <span className="text-[10px] font-normal text-cyan-600"> ({radarLeavePct}%)</span>}
                     </div>
                   </div>
                 </div>
@@ -1532,7 +1633,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
               <button type="button" onClick={() => onNavigate('attendance')} className="text-start rounded-2xl bg-white/80 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 px-3.5 py-3 cursor-pointer hover:border-emerald-400/60 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-400">
                 <span className="block text-[11px] font-bold uppercase tracking-wide text-stone-500 dark:text-emerald-300/80">{t('HazriSharh')}</span>
-                <span className="kpi-value block text-lg font-black text-amber-700 dark:text-amber-300">{attendanceRate}%</span>
+                <span className="kpi-value block text-lg font-black text-amber-700 dark:text-amber-300">{radarMarkedCount > 0 ? `${attendanceRate}%` : '—'}</span>
               </button>
               <button type="button" onClick={() => onNavigate('fees')} className="text-start rounded-2xl bg-white/80 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 px-3.5 py-3 cursor-pointer hover:border-rose-400/60 transition-colors focus-visible:ring-2 focus-visible:ring-rose-400">
                 <span className="block text-[11px] font-bold uppercase tracking-wide text-stone-500 dark:text-emerald-300/80">{t('PendingFees')}</span>
@@ -1547,7 +1648,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-5">
         <StatCard
           title={role === 'admin' ? t('TotalStudents') : (isEn ? 'My Students' : 'میرے طلبہ')}
-          value={students.length}
+          value={role === 'admin' ? enrolledStudents.length : students.length}
           subtitle={role === 'admin' ? (isEn ? 'Enrolled Students' : 'زیرِ تعلیم طلباء') : (isEn ? 'Your assigned class students' : 'آپ کی کلاسز کے کل طلبہ')}
           icon={Users}
           trend={role === 'admin' ? (isEn ? `+${newAdmissionsThisMonth} this month` : `+${newAdmissionsThisMonth} اس ماہ`) : `${students.length} ${isEn ? 'Students' : 'طلبہ'}`}
@@ -1578,11 +1679,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
 
         <StatCard
+          spark={attendanceTrend.map((p) => p.value ?? 0)}
           title={t('TodayAttendance')}
-          value={`${attendanceRate}%`}
-          subtitle={isEn ? 'Overall Attendance Rate' : 'حاضری کی شرح'}
+          value={radarMarkedCount > 0 ? `${attendanceRate}%` : '—'}
+          subtitle={radarMarkedCount > 0 ? (isEn ? 'Overall Attendance Rate' : 'حاضری کی شرح') : (isEn ? 'Not marked yet today' : 'آج حاضری درج نہیں')}
           icon={CheckSquare}
-          trend={attendanceRate >= 80 ? (isEn ? 'Excellent' : 'شاندار') : (isEn ? 'Needs Attention' : 'توجہ طلب')}
+          trend={radarMarkedCount === 0 ? (isEn ? 'Mark attendance' : 'حاضری درج کریں') : attendanceRate >= 80 ? (isEn ? 'Excellent' : 'شاندار') : (isEn ? 'Needs Attention' : 'توجہ طلب')}
           accent="amber"
           onClick={() => onNavigate('attendance')}
         />
@@ -1591,6 +1693,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {role === 'admin' ? (
           <div className="relative group">
             <StatCard
+              spark={chartDays.map((d) => d.fees)}
               title={t('MonthlyFeeCollected')}
               value={isAmountsVisible ? formatCurrency(monthlyFeeCollected) : '••••••••'}
               subtitle={isEn ? 'Current month collection (Click to view)' : 'ماہِ رواں کی وصولی (کلک کر کے کھولیں)'}
@@ -1693,15 +1796,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </div>
                     </div>
 
-                    {item.isMarked ? (
+                    {item.markState === 'marked' ? (
                       <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold border border-emerald-300 dark:border-emerald-800">
                         <CheckCircle2 className="h-3 w-3 text-emerald-600" />
                         {isEn ? 'Marked' : 'درج شدہ'}
                       </span>
+                    ) : item.markState === 'partial' ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 font-bold border border-sky-300 dark:border-sky-800">
+                        <Clock className="h-3 w-3 text-sky-600" />
+                        {isEn ? `Partial (${item.markedCount}/${item.totalStudents})` : `جزوی (${item.markedCount}/${item.totalStudents})`}
+                      </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold border border-amber-300 dark:border-amber-800 animate-pulse">
                         <Clock className="h-3 w-3 text-amber-600" />
-                        {isEn ? 'Pending' : 'باقی ہے'}
+                        {isEn ? 'Not marked yet' : 'ابھی درج نہیں'}
                       </span>
                     )}
                   </div>
@@ -1720,7 +1828,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {isEn ? 'Present (P)' : 'حاضر (P)'}
                       </span>
                       <span className="text-sm font-black text-emerald-800 dark:text-emerald-200">
-                        {item.isMarked ? item.presentCount : '—'}
+                        {item.markedCount > 0 ? item.presentCount : '—'}
                       </span>
                     </div>
 
@@ -1729,7 +1837,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {isEn ? 'Absent (A)' : 'غیر حاضر (A)'}
                       </span>
                       <span className="text-sm font-black text-rose-800 dark:text-rose-200">
-                        {item.isMarked ? item.absentCount : '—'}
+                        {item.markedCount > 0 ? item.absentCount : '—'}
                       </span>
                     </div>
                   </div>
