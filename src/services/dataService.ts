@@ -59,7 +59,7 @@ import {
 } from './mockData';
 import { idb } from './indexedDbService';
 import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
-import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent } from './feeEngine';
+import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent, feeRecordMatchesStudent } from './feeEngine';
 import type { PeriodCreditState } from './feeEngine';
 import { summarizeAttendance, classesForTeacher } from './attendanceEngine';
 
@@ -1684,7 +1684,9 @@ class DataService {
         }
       } catch {}
       for (const s of students) {
-        const mine = list.filter((f) => Number(f.studentId) === Number(s.id));
+        // Round-14: adopt orphaned records (stale studentId, matching
+        // admissionNo/name) so their cash counts toward the wallet.
+        const mine = list.filter((f) => feeRecordMatchesStudent(f, s, students));
         if (mine.length === 0) {
           // No fee records to write onto; the stored field already
           // surfaces the wallet in effective-fee computation.
@@ -1760,11 +1762,19 @@ class DataService {
     const effPct = this.getEffectiveConcessionPct(student, studentsList);
     return [...byPeriod.values()].map((recs) => {
       const latest = recs.reduce((a, b) => (b.id > a.id ? b : a));
-      const gross = Math.max(0, Number(latest.monthlyFee) || 0) || Math.max(0, Number(student.monthlyFee) || 0);
+      const studentGross = Math.max(0, Number(student.monthlyFee) || 0);
+      let gross = Math.max(0, Number(latest.monthlyFee) || 0) || studentGross;
+      // Round-14 guard: a record gross wildly above the student's fee
+      // (legacy collect flows stamped the amount PAID, or a pre-discount
+      // gross, into monthlyFee) inflates the period net and swallows
+      // the overpayment. Cap at the student's fee in that case.
+      if (studentGross > 0 && gross > studentGross * 1.5) gross = studentGross;
       const recordPct = Math.max(0, Math.min(100, Number(latest.concessionPct) || 0));
-      // Legacy records may carry concessionPct 0 while the student is
-      // sibling-discounted; the effective concession is the truth.
-      const pct = recordPct > 0 ? recordPct : effPct;
+      // Round-14: take the LARGER of record pct and effective pct. A
+      // record stamped 0 hides a scholarship held on the student, and
+      // a student record missing its scholarship pct hides a record
+      // stamped 25 — either miss inflates net and erases the excess.
+      const pct = Math.max(recordPct, effPct);
       const computedNet = Math.round(gross * (1 - pct / 100)) + (transportByStudent.get(student.id) || 0);
       const creditRecorded = recs.reduce((sum, f) => sum + (Number(f.creditApplied) || 0), 0);
       const storedNet = (Number(latest.netDue) || 0) > 0 ? Number(latest.netDue) + creditRecorded : 0;
@@ -1807,11 +1817,15 @@ class DataService {
       );
       for (const t of this.getTransactions()) {
         const text = `${t.description || ''} ${t.partyName || ''}`;
+        // Round-14: also count Income entries that name one of the
+        // student's own receipts in their text (legacy flows wrote the
+        // held advance as a plain fee income naming the receipt).
+        const receiptInText = [...receipts].some((r) => r && text.toLowerCase().includes(r));
         const isAdvance =
           t.category === 'Advance Fee Credit' ||
-          (t.type === 'Income' && /advance credit/i.test(`${t.category || ''} ${text}`));
+          (t.type === 'Income' && (/advance/i.test(`${t.category || ''} ${text}`) || receiptInText));
         if (!isAdvance) continue;
-        const receiptHit = !!t.receiptNo && receipts.has(String(t.receiptNo).trim().toLowerCase());
+        const receiptHit = (!!t.receiptNo && receipts.has(String(t.receiptNo).trim().toLowerCase())) || receiptInText;
         const hit =
           Number((t as any).studentId) === Number(student.id) ||
           receiptHit ||
@@ -1896,8 +1910,8 @@ class DataService {
   /** Advance wallet across every credit source (fee records + stored field + ledger). */
   getStudentWallet(student: Student, feesList?: StudentFee[]) {
     const allFees = feesList || this.getFees();
-    const mine = allFees.filter((f) => Number(f.studentId) === Number(student.id));
     const students = this.getStudents();
+    const mine = allFees.filter((f) => feeRecordMatchesStudent(f, student, students));
     const ledger = this.getLedgerAdvanceCredit(student, students, allFees);
     const audit = this.getAuditWalletProof(student, students, allFees);
     const byPeriod = new Map<string, StudentFee[]>();
@@ -1981,7 +1995,7 @@ class DataService {
       }
     } catch {}
     const periodFees = allFees.filter(
-      (f) => f.studentId === student.id && f.periodMonth === targetMonth && f.periodYear === targetYear
+      (f) => feeRecordMatchesStudent(f, student, allStudents) && f.periodMonth === targetMonth && f.periodYear === targetYear
     );
     // Wallet across EVERY credit source (fee-record deposits incl.
     // notes-parsed, student advanceCredit field, ledger Advance Fee
