@@ -641,7 +641,7 @@ const AppContent: React.FC = () => {
           settings={settings}
         />
 
-        <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-24 md:pb-6 w-full max-w-[1920px] mx-auto min-h-0">
+        <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-28 md:pb-28 w-full max-w-[1920px] mx-auto min-h-0">
           <div key={activeTab} className="view-enter">
           {activeTab === 'dashboard' && (
             <DashboardView
@@ -676,6 +676,7 @@ const AppContent: React.FC = () => {
               onPrintAdmission={handlePrintAdmission}
               role={currentUser.role}
               focusRequest={directoryFocus?.kind === 'student' ? directoryFocus : null}
+              onFocusConsumed={() => setDirectoryFocus(null)}
             />
           )}
 
@@ -687,6 +688,7 @@ const AppContent: React.FC = () => {
               onUpdateTeacher={handleUpdateTeacher}
               onDeleteTeacher={handleDeleteTeacher}
               focusRequest={directoryFocus?.kind === 'teacher' ? directoryFocus : null}
+              onFocusConsumed={() => setDirectoryFocus(null)}
             />
           )}
 
