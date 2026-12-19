@@ -15,7 +15,7 @@ export interface CurrencyDefinition {
 export const SUPPORTED_CURRENCIES: CurrencyDefinition[] = [
   {
     code: 'PKR',
-    symbol: 'Rs.',
+    symbol: 'Rs',
     nativeSymbol: '₨',
     name: 'Pakistani Rupee',
     nameUrdu: 'پاکستانی روپیہ',
@@ -224,7 +224,7 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
     nameUrdu: 'پاکستانی معیار',
     flag: '🇵🇰',
     currencyCode: 'PKR',
-    currencySymbol: 'Rs.',
+    currencySymbol: 'Rs',
     position: 'prefix',
     decimals: 0,
     taxName: 'FBR Tax',
@@ -291,11 +291,23 @@ export const COUNTRY_PRESETS: CountryPreset[] = [
 ];
 
 /**
+ * Normalize a stored currency symbol to the single display standard
+ * (Round-15 D19): "Rs." / "Rs" / "PKR" all render as "Rs" so money
+ * always reads "Rs 8,300" — never "Rs. 8,300" dot artifacts.
+ */
+export function normalizeCurrencySymbol(symbol?: string | null): string {
+  const s = String(symbol || '').trim();
+  if (!s || s === 'Rs.' || s === 'PKR' || s === '₨') return 'Rs';
+  return s;
+}
+
+/**
  * Formats any monetary amount according to the international currency configuration.
  *
  * Examples:
- * - formatCurrency(1500, { currencySymbol: 'Rs.', currencyPosition: 'prefix', currencyDecimalPlaces: 0 }) -> "Rs. 1,500"
- * - formatCurrency(1500, { currencySymbol: '$', currencyPosition: 'prefix', currencyDecimalPlaces: 2 }) -> "$1,500.00"
+ * - formatCurrency(8300, { currencySymbol: 'Rs.', currencyPosition: 'prefix', currencyDecimalPlaces: 0 }) -> "Rs 8,300"
+ * - formatCurrency(-500, { currencySymbol: 'Rs' }) -> "-Rs 500"
+ * - formatCurrency(1500, { currencySymbol: '$', currencyPosition: 'prefix', currencyDecimalPlaces: 2 }) -> "$ 1,500.00"
  * - formatCurrency(1500, { currencySymbol: 'AED', currencyPosition: 'suffix', currencyDecimalPlaces: 2 }) -> "1,500.00 AED"
  */
 export function formatCurrency(
@@ -305,26 +317,27 @@ export function formatCurrency(
   const num = typeof amount === 'string' ? parseFloat(amount) : Number(amount || 0);
   const safeNum = isNaN(num) ? 0 : num;
 
-  const symbol = settings?.currencySymbol || settings?.currency || 'Rs.';
+  const symbol = normalizeCurrencySymbol(settings?.currencySymbol || settings?.currency);
   const position = settings?.currencyPosition || 'prefix';
   const decimals = settings?.currencyDecimalPlaces ?? 0;
 
-  const formattedNumber = safeNum.toLocaleString(undefined, {
+  const sign = safeNum < 0 ? '-' : '';
+  const formattedNumber = Math.abs(safeNum).toLocaleString('en-PK', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
 
   if (position === 'suffix') {
-    return `${formattedNumber} ${symbol}`;
+    return `${sign}${formattedNumber} ${symbol}`;
   }
-  return `${symbol} ${formattedNumber}`;
+  return `${sign}${symbol} ${formattedNumber}`;
 }
 
 /**
  * Extracts active currency symbol safely
  */
 export function getCurrencySymbol(settings?: Partial<MadrasaSettings> | null): string {
-  return settings?.currencySymbol || settings?.currency || 'Rs.';
+  return normalizeCurrencySymbol(settings?.currencySymbol || settings?.currency);
 }
 
 /**
