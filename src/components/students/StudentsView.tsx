@@ -36,6 +36,9 @@ interface StudentsViewProps {
   role?: Role;
   /** Ctrl+K focus: filter to this student, scroll + highlight + open. */
   focusRequest?: { id: number; query: string; nonce: number } | null;
+  /** Called once the focus request has been applied, so returning to
+   *  this view later does not reopen the edit modal (Round-11). */
+  onFocusConsumed?: () => void;
 }
 
 export const StudentsView: React.FC<StudentsViewProps> = ({
@@ -48,6 +51,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onImportStudent,
   role = 'admin',
   focusRequest,
+  onFocusConsumed,
 }) => {
   const { t, language } = useLanguage();
   const currentSettings = dataService.getSettings();
@@ -644,7 +648,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     const scrollTimer = setTimeout(() => {
       document.getElementById(`student-row-${target.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 120);
-    const openTimer = setTimeout(() => handleOpenEdit(target), 650);
+    const openTimer = setTimeout(() => {
+      handleOpenEdit(target);
+      onFocusConsumed?.();
+    }, 650);
     const clearTimer = setTimeout(() => setHighlightId(null), 6000);
     return () => {
       clearTimeout(scrollTimer);
@@ -857,13 +864,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       })()}
                     </td>
                     <td className="py-3 px-3">
-                      {student.feeConcessionPct > 0 ? (
-                        <span className="text-emerald-600 font-bold">
-                          {student.feeConcessionPct}% ({student.feeConcessionReason || 'رعایت'})
-                        </span>
-                      ) : (
-                        <span className="text-stone-400">—</span>
-                      )}
+                      {(() => {
+                        const eff = dataService.getStudentEffectiveFeeDetails(student);
+                        return eff.concessionPct > 0 ? (
+                          <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                            {eff.concessionPct}% ({eff.concessionReason || 'رعایت'})
+                          </span>
+                        ) : (
+                          <span className="text-stone-400">—</span>
+                        );
+                      })()}
                     </td>
                     <td className="py-3 px-3">
                       {(() => {
@@ -937,8 +947,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       {/* Add / Edit Student Modal */}
       {csvPreview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto border border-stone-200 dark:border-stone-800">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[92dvh] overflow-y-auto border border-stone-200 dark:border-stone-800 my-auto">
             <div className="p-6 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between">
               <h3 className="font-bold text-lg text-stone-900 dark:text-white">
                 {language === 'en' ? 'CSV Import Summary' : 'CSV درآمد کا خلاصہ'}
@@ -1067,8 +1077,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 my-8">
+        <div className="fixed inset-0 z-50 flex items-start justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 my-auto max-h-[94dvh] flex flex-col">
             <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100">
                 {editingStudent ? 'طالب علم کے کوائف میں ترمیم' : 'نئے طالب علم / طالبہ کا داخلہ'}
@@ -1081,7 +1091,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+            <form key={editingStudent?.id ?? 'new'} onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto min-h-0">
               {/* Photo & Admission No */}
               <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/50 dark:border-emerald-800/40">
                 <div className="relative group">
@@ -1252,7 +1262,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     {eff.concessionPct > 0 && (
                       <div className="flex justify-between">
                         <span>
-                          {language === 'en' ? 'Discount' : 'رعایت'} {eff.concessionPct}% —{' '}
+                          {`${language === 'en' ? 'Discount' : 'رعایت'} ${eff.concessionPct}%`} —{' '}
                           {eff.isSiblingDiscount
                             ? language === 'en' ? 'Sibling Concession (derived: another sibling in this family)' : 'بھائی بہن رعایت (خودکار: اس خاندان کا دوسرا بچہ)'
                             : eff.concessionReason || (language === 'en' ? 'Concession' : 'رعایت')}
@@ -1413,7 +1423,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       {/* In-App Delete Confirmation Modal */}
       {deleteTargetStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-black/70 backdrop-blur-xs">
           <div className="bg-white dark:bg-stone-900 rounded-2xl border border-rose-300 dark:border-rose-800 p-6 max-w-sm w-full space-y-4 shadow-2xl">
             <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
               {language === 'en' ? 'Delete Student Record?' : 'طالب علم کا ریکارڈ حذف کریں؟'}
@@ -1450,7 +1460,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       {/* Annual Academic Promotion Wizard Modal */}
       {isPromotionModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-black/60 backdrop-blur-xs">
           <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col">
             {/* Modal Header */}
             <div className="flex items-center justify-between p-5 border-b border-stone-100 dark:border-stone-800 bg-amber-500/10 dark:bg-amber-500/5">
