@@ -22,6 +22,14 @@ import { dataService } from '../../services/dataService';
 import { toAssetUrl } from '../../utils/assets';
 import { createWhatsAppLink, getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
+import {
+  computeAttendanceSummary,
+  summarizeAttendance,
+  classesForTeacher,
+  teacherForClass,
+  attendanceDateKey,
+  isWeekendDateKey,
+} from '../../services/attendanceEngine';
 
 export interface AttendanceViewProps {
   students: Student[];
@@ -78,12 +86,17 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const [attendanceState, setAttendanceState] = useState<Record<number, { status: AttendanceStatus | 'Unmarked'; lateMinutes?: number }>>({});
   const [saveWarning, setSaveWarning] = useState(false);
 
-  // Sync attendance state whenever class, date, or records change
+  // Sync attendance state whenever class, date, or records change.
+  // Round 15 (D2): match on the canonical date key + numeric studentId
+  // (the same keys computeAttendanceSummary aggregates on), and depend
+  // on the records array itself — depending on .length alone left the
+  // sheet stale when a re-mark/cloud pull changed statuses without
+  // changing the record count.
   useEffect(() => {
     const updated: Record<number, { status: AttendanceStatus | 'Unmarked'; lateMinutes?: number }> = {};
     for (const s of classStudents) {
       const existing = attendanceRecords.find(
-        (a) => a.studentId === s.id && a.date === selectedDate
+        (a) => Number(a.studentId) === s.id && attendanceDateKey(a.date) === selectedDate
       );
       updated[s.id] = {
         status: existing ? existing.status : 'Unmarked',
@@ -91,7 +104,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       };
     }
     setAttendanceState(updated);
-  }, [selectedDate, selectedClassId, attendanceRecords.length]);
+    // classStudents is derived from props each render; the records/date/
+    // class deps above are the real triggers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDate, selectedClassId, attendanceRecords]);
 
   const handleStatusChange = (studentId: number, status: AttendanceStatus) => {
     setAttendanceState((prev) => ({
@@ -121,13 +137,16 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       (isAdmin ? 'ایڈمن' : 'قاری صاحب');
 
     // Only explicitly marked students are saved — Unmarked never becomes Present.
+    // Persist the canonical YYYY-MM-DD date key + numeric studentId —
+    // exactly the shape computeAttendanceSummary aggregates on (D2), so
+    // Dashboard widgets and this register can never diverge.
     const recordsToSave: AttendanceRecord[] = classStudents
       .filter((s) => attendanceState[s.id] && attendanceState[s.id].status !== 'Unmarked')
       .map((s) => ({
         id: 0,
-        studentId: s.id,
+        studentId: Number(s.id),
         classId: selectedClassId,
-        date: selectedDate,
+        date: attendanceDateKey(selectedDate) || selectedDate,
         status: attendanceState[s.id].status as AttendanceStatus,
         lateMinutes: attendanceState[s.id]?.lateMinutes || 0,
         markedBy: markerId,
@@ -150,42 +169,47 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
 
   // Check if current class & date already has a marker tag
   const existingRecordForClass = attendanceRecords.find(
-    (a) => a.classId === selectedClassId && a.date === selectedDate && a.markedByName
+    (a) => a.classId === selectedClassId && attendanceDateKey(a.date) === selectedDate && a.markedByName
   );
+
+  // D22: weekend (Sat/Sun) note instead of a misleading "not marked".
+  const selectedIsWeekend = isWeekendDateKey(selectedDate);
+  const weekendNote =
+    language === 'en'
+      ? 'Weekend (Sat/Sun) — attendance is usually not taken. Mark only if school is open today.'
+      : 'ہفتہ وار تعطیل (ہفتہ/اتوار) — عموماً حاضری نہیں لگتی۔ صرف اس صورت میں درج کریں جب آج اسکول کھلا ہو۔';
 
   // Compute Qari / Teacher Summaries for the selected date
   const teacherSummaries = useMemo(() => {
     const allT = teachers.length > 0 ? teachers : dataService.getTeachers();
     const allC = allClasses.length > 0 ? allClasses : dataService.getClasses();
     const allS = allStudents.length > 0 ? allStudents : dataService.getStudents();
-    const dayAttendance = attendanceRecords.filter((a) => a.date === selectedDate);
+    const dayAttendance = attendanceRecords.filter((a) => attendanceDateKey(a.date) === selectedDate);
 
     return allT.map((t) => {
-      // Single source of truth: class.teacherId. assignedClassId is only a
-      // fallback for classes with no teacherId set; name matching removed
-      // (it double-counted classes under two teachers).
-      const tClasses = allC.filter(
-        (c) =>
-          c.teacherId === t.id ||
-          (!c.teacherId && ((t.assignedClassId && c.id === t.assignedClassId) || (Array.isArray(t.assignedClassIds) && t.assignedClassIds.includes(c.id))))
-      );
+      // Single source of truth: class.teacherId (classesForTeacher).
+      const tClasses = classesForTeacher(t, allC);
       const tClassIds = tClasses.map((c) => c.id);
       const tStudents = allS.filter((s) => s.classId && tClassIds.includes(s.classId));
-      const tStudentIds = tStudents.map((s) => s.id);
+      const tStudentIds = new Set(tStudents.map((s) => s.id));
 
-      const records = dayAttendance.filter((a) => tStudentIds.includes(a.studentId));
-      const markedCount = new Set(records.map((r) => r.studentId)).size;
+      const records = dayAttendance.filter((a) => tStudentIds.has(Number(a.studentId)));
+      // Deduped counts via the shared engine (latest record wins) — raw
+      // per-status counts double-counted duplicate rows.
+      const sum = summarizeAttendance(records);
+      const markedCount = sum.marked;
       // Tri-state: "Attendance Marked" only when every student has a
       // record; some records = partial; none = not marked yet.
       const markState: 'marked' | 'partial' | 'unmarked' =
         markedCount === 0 ? 'unmarked' : markedCount >= tStudents.length ? 'marked' : 'partial';
       const isMarked = markState === 'marked';
 
-      const presentCount = records.filter((r) => r.status === 'Present').length;
-      const absentCount = records.filter((r) => r.status === 'Absent').length;
-      const lateCount = records.filter((r) => r.status === 'Late').length;
-      const leaveCount = records.filter((r) => r.status === 'Leave').length;
-      const rate = markedCount > 0 && tStudents.length > 0 ? Math.round((presentCount / tStudents.length) * 100) : null;
+      const presentCount = sum.present;
+      const absentCount = sum.absent;
+      const lateCount = sum.late;
+      const leaveCount = sum.leave;
+      // D22: rate denominator = marked students, not total enrolled.
+      const rate = markedCount > 0 ? sum.rateMarked : null;
       const lastMarker = records.find((r) => r.markedByName)?.markedByName;
 
       return {
@@ -219,8 +243,17 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     );
   }, [teacherSummaries, teacherSearch]);
 
-  // High-level aggregate totals using unique enrolled students (no shared-class double-count — P1-3)
-  const uniqueSummary = useMemo(() => dataService.getDailyAttendanceSummary(selectedDate), [attendanceRecords, selectedDate, allStudents]);
+  // High-level aggregate totals from the single aggregator over the
+  // same records prop the sheet reads (D2) — no shared-class
+  // double-count, rate denominator = marked (D22).
+  const uniqueSummary = useMemo(() => {
+    const knownStudents = allStudents.length > 0 ? allStudents : students;
+    const knownIds = new Set(knownStudents.map((s) => s.id));
+    const scoped = attendanceRecords.filter((r) => knownIds.has(Number(r.studentId)));
+    const day = computeAttendanceSummary(scoped, { today: selectedDate, days: 1 }).today;
+    const enrolled = knownStudents.filter((s) => s.status !== 'Graduated' && s.status !== 'LeftMadrasa').length;
+    return { ...day, enrolled };
+  }, [attendanceRecords, selectedDate, allStudents, students]);
   const totalQarisCount = teacherSummaries.length;
   const markedQarisCount = teacherSummaries.filter((t) => t.isMarked).length;
   const pendingQarisCount = totalQarisCount - markedQarisCount;
@@ -249,6 +282,15 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
 
   const getStudentPhone = (student: Student) => {
     return student.whatsapp || student.guardianPhone || student.phone || '';
+  };
+
+  // D5: live incharge name from class.teacherId — never the stale
+  // denormalized teacherName seed text.
+  const classInchargeName = (c: ClassItem): string => {
+    const list = teachers.length > 0 ? teachers : dataService.getTeachers();
+    const t = teacherForClass(c, list);
+    if (!t) return '—';
+    return language === 'en' ? t.fullName : t.fullNameUrdu || t.fullName;
   };
 
   const getAbsentWhatsAppText = (student: Student) => {
@@ -321,6 +363,14 @@ ${instName}`;
         )}
       </div>
 
+      {/* D22: weekend note for the selected date (marking stays allowed) */}
+      {selectedIsWeekend && (
+        <div className="p-3.5 rounded-2xl bg-sky-50 dark:bg-sky-950/40 border border-sky-300 dark:border-sky-800 text-sky-900 dark:text-sky-200 text-xs font-bold flex items-center gap-2.5">
+          <Calendar className="h-4 w-4 shrink-0" />
+          <span>{weekendNote}</span>
+        </div>
+      )}
+
       {/* VIEW MODE 1: ADMIN TEACHER-BY-TEACHER ATTENDANCE SUMMARY */}
       {isAdmin && viewMode === 'summary' && (
         <div className="space-y-6">
@@ -384,7 +434,15 @@ ${instName}`;
               <span className="text-xs font-semibold text-teal-700 dark:text-teal-300 block">{t('TotalPresentStudents')}</span>
               <p className="text-2xl font-black text-teal-800 dark:text-teal-200 mt-1">{totalAllPresent}</p>
               <span className="text-[10px] text-teal-600 dark:text-teal-400 mt-0.5 block">
-                {uniqueSummary.marked > 0 ? `${Math.round((totalAllPresent / totalAllStudents) * 100)}% ${t('AttendanceRate')}` : (language === 'en' ? 'Not marked yet' : 'ابھی درج نہیں')}
+                {uniqueSummary.marked > 0
+                  ? `${uniqueSummary.rateMarked}% ${t('AttendanceRate')} (${uniqueSummary.marked}/${totalAllStudents})`
+                  : selectedIsWeekend
+                    ? language === 'en'
+                      ? 'Weekend — no classes'
+                      : 'تعطیل — کلاسز نہیں'
+                    : language === 'en'
+                      ? 'Not marked yet'
+                      : 'ابھی درج نہیں'}
               </span>
             </div>
 
@@ -449,9 +507,15 @@ ${instName}`;
                                 {language === 'en' ? `Partially marked (${item.markedCount}/${item.totalStudents})` : `جزوی درج (${item.markedCount}/${item.totalStudents})`}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold border border-amber-300 dark:border-amber-800 animate-pulse">
+                              <span className={`inline-flex items-center gap-1 text-[10px] px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold border border-amber-300 dark:border-amber-800 ${selectedIsWeekend ? '' : 'animate-pulse'}`}>
                                 <Clock className="h-3 w-3 text-amber-600" />
-                                {language === 'en' ? 'Not marked yet' : 'ابھی درج نہیں'}
+                                {selectedIsWeekend
+                                  ? language === 'en'
+                                    ? 'Weekend'
+                                    : 'تعطیل'
+                                  : language === 'en'
+                                    ? 'Not marked yet'
+                                    : 'ابھی درج نہیں'}
                               </span>
                             )}
                           </div>
@@ -482,7 +546,7 @@ ${instName}`;
                       {/* Attendance Counters & Actions */}
                       <div className="flex items-center gap-3 sm:gap-4 flex-wrap lg:flex-nowrap justify-between lg:justify-end">
                         {/* KPI Badges */}
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <div className="px-3 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-center min-w-[64px]">
                             <span className="text-[10px] font-semibold text-stone-500 block">{t('TotalStudents')}</span>
                             <span className="text-sm font-black text-stone-800 dark:text-stone-100">
@@ -681,7 +745,7 @@ ${instName}`;
               >
                 {activeClassList.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} — {c.nameUrdu} ({c.teacherName || '—'})
+                    {c.name} — {c.nameUrdu} ({classInchargeName(c)})
                   </option>
                 ))}
               </select>
