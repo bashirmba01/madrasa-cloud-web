@@ -36,6 +36,8 @@ import {
   Award,
 } from 'lucide-react';
 import { StatCard } from '../common/StatCard';
+import { buildTenantLanUrl } from '../settings/settingsValidation';
+import { getTenantDomain } from '../../utils/apiConfig';
 import { TrendLine, MiniBars, SkeletonCard, SkeletonTable, BarSparkline } from '../common/Charts';
 import { Badge } from '../common/Badge';
 import { useLanguage } from '../../context/LanguageContext';
@@ -55,6 +57,14 @@ import { toAssetUrl } from '../../utils/assets';
 import { dataService } from '../../services/dataService';
 import { saasSubscriptionService } from '../../services/saasSubscriptionService';
 import { generateQrDataUrl } from '../../utils/totp';
+import {
+  computeAttendanceSummary,
+  summarizeAttendance,
+  classesForTeacher,
+  teacherForClass,
+  attendanceDateKey,
+} from '../../services/attendanceEngine';
+import { getEffectiveStudentStatus } from '../../utils/studentStatus';
 
 interface DashboardViewProps {
   role: Role;
@@ -79,7 +89,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   teachers,
   transactions,
   progress,
-  attendanceRate,
   monthlyFeeCollected,
   netBalance,
   onNavigate,
@@ -105,11 +114,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [depositSuccessMsg, setDepositSuccessMsg] = useState('');
 
   // Portal / LAN access URL (uses clean origin in HTTPS production; lazy QR generation on modal open)
-  const lanUrl = typeof window !== 'undefined'
+  // Round-16: tenant-scoped like Settings (D14) — the bare origin sent
+  // phones to the generic portal instead of this school's.
+  const lanBaseUrl = typeof window !== 'undefined'
     ? (window.location.port
         ? `${window.location.protocol}//${window.location.hostname}:${window.location.port}`
         : window.location.origin)
     : 'https://school.mbasofthub.com';
+  const lanTenant = typeof window !== 'undefined'
+    ? (new URLSearchParams(window.location.search).get('tenant') || getTenantDomain())
+    : '';
+  const lanUrl = buildTenantLanUrl(lanBaseUrl, lanTenant);
   const [copiedLan, setCopiedLan] = useState(false);
   const [showLanModal, setShowLanModal] = useState(false);
   const [lanQrUrl, setLanQrUrl] = useState('');
@@ -131,9 +146,60 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const recentTransactions = visibleTransactions.slice(0, 4);
   const recentProgress = progress.slice(0, 3);
 
+  // Round 15 (D2): ONE attendance aggregation for every widget on this
+  // screen (7-Day Trend, Treasury, Performance Radar, Summary cards),
+  // computed from the same attendanceRecords prop the register reads
+  // and keyed by the canonical Karachi local date AttendanceView saves
+  // under. Previously trend/radar re-read dataService storage with
+  // browser-local day keys, so they could say "No attendance marked"
+  // while the register showed marks. Records are scoped to the visible
+  // students so a teacher's dashboard agrees with their register.
+  const todayKey = getLocalTodayIso();
+  const attendanceSummary = React.useMemo(() => {
+    const visibleIds = new Set(students.map((s) => s.id));
+    const scoped = attendanceRecords.filter((r) => visibleIds.has(Number(r.studentId)));
+    return computeAttendanceSummary(scoped, { today: todayKey, days: 7 });
+  }, [attendanceRecords, students, todayKey]);
+  // Single-source rate: present / marked (D22), from the aggregator —
+  // the attendanceRate prop is no longer read anywhere on this screen.
+  const attendanceRate = attendanceSummary.today.rateMarked;
+  const todayIsWeekend = attendanceSummary.isTodayWeekend;
+  const weekendAttendanceNote = isUrdu ? 'ہفتہ وار تعطیل — آج اسکول بند ہے' : 'Weekend — school is closed today';
+
+  // Round 15 (D5): live class incharge from class.teacherId, never the
+  // stale denormalized teacherName seed text.
+  const inchargeNameFor = (cls: ClassItem): string => {
+    const t = teacherForClass(cls, teachers);
+    if (!t) return isEn ? 'Not Assigned' : 'مقرر نہیں';
+    return isEn ? t.fullName : t.fullNameUrdu || t.fullName;
+  };
+
   const todayTeacherSummaries = React.useMemo(() => {
-    return dataService.getTeacherAttendanceSummary();
-  }, [attendanceRecords, teachers, classes]);
+    const todayRecords = attendanceRecords.filter((r) => attendanceDateKey(r.date) === todayKey);
+    return teachers.map((teacher) => {
+      const tClasses = classesForTeacher(teacher, classes);
+      const tClassIds = new Set(tClasses.map((c) => c.id));
+      const tStudents = students.filter((s) => s.classId && tClassIds.has(s.classId));
+      const tStudentIds = new Set(tStudents.map((s) => s.id));
+      const sum = summarizeAttendance(todayRecords.filter((r) => tStudentIds.has(Number(r.studentId))));
+      const markState: 'marked' | 'partial' | 'unmarked' =
+        sum.marked === 0 ? 'unmarked' : sum.marked >= tStudents.length ? 'marked' : 'partial';
+      return {
+        teacher,
+        classes: tClasses,
+        students: tStudents,
+        totalStudents: tStudents.length,
+        presentCount: sum.present,
+        absentCount: sum.absent,
+        lateCount: sum.late,
+        leaveCount: sum.leave,
+        rate: sum.marked > 0 ? sum.rateMarked : null,
+        isMarked: markState === 'marked',
+        markedCount: sum.marked,
+        markState,
+      };
+    });
+  }, [attendanceRecords, teachers, classes, students, todayKey]);
 
   const handleToggleAmounts = () => {
     if (isAmountsVisible) {
@@ -287,21 +353,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return result;
   }, [allFees, transactions]);
 
-  // 6b. Attendance 7-day trend + class-wise dues (real records only)
+  // 6b. Attendance 7-day trend + class-wise dues (real records only).
+  // Trend points come from the single aggregator above — same records,
+  // same date keys as the register (D2).
   const attendanceTrend = React.useMemo(() => {
-    const out: { label: string; value: number | null }[] = [];
-    for (let offset = 6; offset >= 0; offset--) {
-      const d = new Date();
-      d.setDate(d.getDate() - offset);
-      const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const sum = dataService.getDailyAttendanceSummary(dayKey);
-      out.push({
-        label: offset === 0 ? (isEn ? 'Today' : 'آج') : d.toLocaleDateString('en-US', { weekday: 'short' }),
-        value: sum.marked > 0 ? sum.rateMarked : null,
-      });
-    }
-    return out;
-  }, [attendanceRecords, isEn]);
+    return attendanceSummary.trend.map((p) => ({
+      label:
+        p.date === todayKey
+          ? isEn
+            ? 'Today'
+            : 'آج'
+          : new Date(`${p.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
+      value: p.value,
+    }));
+  }, [attendanceSummary, todayKey, isEn]);
 
   const classDues = React.useMemo(() => {
     const byClass = new Map<number, number>();
@@ -361,12 +426,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // 7. Right-Side Performance Radar Analytics State & Calculations (100% live)
   const [radarTab, setRadarTab] = useState<'attendance' | 'fees' | 'exams'>('attendance');
 
-  // Today Attendance stats calculation
-  const todayDateStr = React.useMemo(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  }, []);
-  const todayAttSummary = React.useMemo(() => dataService.getDailyAttendanceSummary(todayDateStr), [attendanceRecords, todayDateStr]);
+  // Today Attendance stats — from the single aggregator (D2), so the
+  // Radar can never disagree with the Trend, Treasury or register.
+  const todayAttSummary = attendanceSummary.today;
   const radarPresentCount = todayAttSummary.present;
   const radarAbsentCount = todayAttSummary.absent;
   const radarLateCount = todayAttSummary.late;
@@ -744,12 +806,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="text-2xl font-black font-mono text-emerald-700 dark:text-emerald-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(totalFeeArrears) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
               </div>
-              {feesSpark.some((v) => v > 0) && (
-                <div className="relative z-10 flex items-end justify-between gap-2">
-                  <span className={isAmountsVisible ? '' : 'opacity-50'}><BarSparkline values={feesSpark} barClass="bg-emerald-500" /></span>
-                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کی وصولی' : '7-day collection'}</span>
-                </div>
-              )}
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={feesSpark} barClass="bg-emerald-500" locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کی وصولی' : '7-day collection'}</span>
+              </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{debtorStudents.length} {isUrdu ? 'طلباء کے ذمہ واجبات' : 'Students with dues'}</span>
                 <span className="font-bold text-emerald-600 dark:text-emerald-400 group-hover:underline">{isUrdu ? 'فیس وصولی ←' : 'Collect →'}</span>
@@ -773,6 +833,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="text-2xl font-black font-mono text-rose-700 dark:text-rose-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(totalSalariesPayable) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
+              </div>
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={[]} barClass="bg-rose-500" locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? 'تنخواہ رجحان' : 'Payroll trend'}</span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{teachers.length} {isUrdu ? 'اساتذہ و ملازمین' : 'Faculty members'}</span>
@@ -798,6 +862,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="text-2xl font-black font-mono text-blue-700 dark:text-blue-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(totalStoreValuation) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
               </div>
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={[]} barClass="bg-blue-500" locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? 'اسٹاک رجحان' : 'Stock trend'}</span>
+              </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'کتب، یونیفارم و اسٹیشنری' : 'Uniform, books & stock'}</span>
                 <span className="font-bold text-blue-600 dark:text-blue-400 group-hover:underline">{isUrdu ? 'اسٹور دیکھیں ←' : 'Store →'}</span>
@@ -822,12 +890,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className={`text-2xl font-black font-mono group-hover:scale-[1.02] transition-transform relative z-10 ${netSurplus < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-cyan-700 dark:text-cyan-400'}`}>
                 {isAmountsVisible ? formatCurrency(netSurplus) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
               </div>
-              {netSpark.some((v) => v !== 0) && (
-                <div className="relative z-10 flex items-end justify-between gap-2">
-                  <span className={isAmountsVisible ? '' : 'opacity-50'}><BarSparkline values={netSpark} barClass="bg-cyan-500" signed /></span>
-                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کا خالص' : '7-day net'}</span>
-                </div>
-              )}
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={netSpark} barClass="bg-cyan-500" signed locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کا خالص' : '7-day net'}</span>
+              </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'فیس وصولی منہا اخراجات' : 'Collection minus costs'}</span>
                 <span className="font-bold text-cyan-600 dark:text-cyan-400 group-hover:underline">{isUrdu ? 'کھاتہ دیکھیں ←' : 'Ledger →'}</span>
@@ -852,12 +918,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(totalOperatingExpenses) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
               </div>
-              {expensesSpark.some((v) => v > 0) && (
-                <div className="relative z-10 flex items-end justify-between gap-2">
-                  <span className={isAmountsVisible ? '' : 'opacity-50'}><BarSparkline values={expensesSpark} barClass="bg-amber-500" /></span>
-                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کے اخراجات' : '7-day expenses'}</span>
-                </div>
-              )}
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={expensesSpark} barClass="bg-amber-500" locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کے اخراجات' : '7-day expenses'}</span>
+              </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'کرایہ، بجلی، پرنٹنگ و مرمت' : 'Rent, bills & maintenance'}</span>
                 <span className="font-bold text-amber-600 dark:text-amber-400 group-hover:underline">{isUrdu ? 'خرچہ درج کریں ←' : 'Add Exp →'}</span>
@@ -882,12 +946,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="text-2xl font-black font-mono text-teal-700 dark:text-teal-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(netBalance) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
               </div>
-              {cashSpark.some((v) => v !== 0) && (
-                <div className="relative z-10 flex items-end justify-between gap-2">
-                  <span className={isAmountsVisible ? '' : 'opacity-50'}><BarSparkline values={cashSpark} barClass="bg-teal-500" signed /></span>
-                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کا کیش رجحان' : '7-day cash trend'}</span>
-                </div>
-              )}
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={cashSpark} barClass="bg-teal-500" signed locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کا کیش رجحان' : '7-day cash trend'}</span>
+              </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'بینک اکاؤنٹس و پیٹی کیش' : 'Bank accounts & petty cash'}</span>
                 <span className="font-bold text-teal-600 dark:text-teal-400 group-hover:underline">{isUrdu ? 'کھاتہ کھولیں ←' : 'Open Fund →'}</span>
@@ -912,7 +974,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   points={attendanceTrend}
                   stroke="#f5c542"
                   formatValue={(v) => `${v}%`}
-                  emptyLabel={isUrdu ? 'پچھلے 7 دن میں حاضری درج نہیں ہوئی' : 'No attendance marked in the last 7 days'}
+                  emptyLabel={
+                    todayIsWeekend
+                      ? isUrdu
+                        ? 'ہفتہ وار تعطیل — پچھلے 7 دن میں حاضری درج نہیں ہوئی'
+                        : 'Weekend — no attendance marked in the last 7 days'
+                      : isUrdu
+                        ? 'پچھلے 7 دن میں حاضری درج نہیں ہوئی'
+                        : 'No attendance marked in the last 7 days'
+                  }
                 />
               </div>
             </div>
@@ -1170,7 +1240,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </p>
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-black/20 border border-white/15">
-                    {radarMarkedCount > 0 ? `${attendanceRate}% Att` : (isUrdu ? 'حاضری باقی' : 'Not marked')}
+                    {radarMarkedCount > 0
+                      ? `${attendanceRate}% Att`
+                      : todayIsWeekend
+                        ? isUrdu
+                          ? 'تعطیل'
+                          : 'Weekend'
+                        : isUrdu
+                          ? 'حاضری باقی'
+                          : 'Not marked'}
                   </span>
                 </div>
 
@@ -1202,7 +1280,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 ) : (
                   <p className="text-[11px] font-semibold opacity-80 py-1.5">
-                    {isUrdu ? 'پچھلے 7 دنوں میں حاضری درج نہیں ہوئی' : 'No attendance marked in the last 7 days'}
+                    {todayIsWeekend
+                      ? weekendAttendanceNote
+                      : isUrdu
+                        ? 'پچھلے 7 دنوں میں حاضری درج نہیں ہوئی'
+                        : 'No attendance marked in the last 7 days'}
                   </p>
                 )}
 
@@ -1454,10 +1536,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     radarMarkedCount === 0 ? (
                       <>
                         <span className="text-sm font-black text-stone-500 dark:text-stone-400 px-2">
-                          {isUrdu ? 'آج حاضری نہیں لگی' : 'Not marked yet'}
+                          {todayIsWeekend ? weekendAttendanceNote : isUrdu ? 'آج حاضری نہیں لگی' : 'Not marked yet'}
                         </span>
                         <span className="text-[10px] font-bold text-stone-400 mt-0.5">
-                          {isUrdu ? 'حاضری درج کریں' : 'Mark attendance to see the rate'}
+                          {todayIsWeekend
+                            ? isUrdu
+                              ? 'آج کلاسز نہیں ہیں'
+                              : 'No classes today'
+                            : isUrdu
+                              ? 'حاضری درج کریں'
+                              : 'Mark attendance to see the rate'}
                         </span>
                       </>
                     ) : (
@@ -1681,7 +1769,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
               <button type="button" onClick={() => onNavigate('attendance')} className="text-start rounded-2xl bg-white/80 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 px-3.5 py-3 cursor-pointer hover:border-emerald-400/60 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-400">
                 <span className="block text-[11px] font-bold uppercase tracking-wide text-stone-500 dark:text-emerald-300/80">{t('HazriSharh')}</span>
-                <span className="kpi-value block text-lg font-black text-amber-700 dark:text-amber-300">{radarMarkedCount > 0 ? `${attendanceRate}%` : '—'}</span>
+                <span className="kpi-value block text-lg font-black text-amber-700 dark:text-amber-300">{radarMarkedCount > 0 ? `${attendanceRate}%` : todayIsWeekend ? (isUrdu ? 'تعطیل' : 'Weekend') : '—'}</span>
               </button>
               <button type="button" onClick={() => onNavigate('fees')} className="text-start rounded-2xl bg-white/80 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 px-3.5 py-3 cursor-pointer hover:border-rose-400/60 transition-colors focus-visible:ring-2 focus-visible:ring-rose-400">
                 <span className="block text-[11px] font-bold uppercase tracking-wide text-stone-500 dark:text-emerald-300/80">{t('PendingFees')}</span>
@@ -1730,9 +1818,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           spark={attendanceTrend.filter((p) => p.value !== null).map((p) => p.value as number)}
           title={t('TodayAttendance')}
           value={radarMarkedCount > 0 ? `${attendanceRate}%` : '—'}
-          subtitle={radarMarkedCount > 0 ? (isEn ? 'Overall Attendance Rate' : 'حاضری کی شرح') : (isEn ? 'Not marked yet today' : 'آج حاضری درج نہیں')}
+          subtitle={
+            radarMarkedCount > 0
+              ? isEn
+                ? 'Overall Attendance Rate'
+                : 'حاضری کی شرح'
+              : todayIsWeekend
+                ? weekendAttendanceNote
+                : isEn
+                  ? 'Not marked yet today'
+                  : 'آج حاضری درج نہیں'
+          }
           icon={CheckSquare}
-          trend={radarMarkedCount === 0 ? (isEn ? 'Mark attendance' : 'حاضری درج کریں') : attendanceRate >= 80 ? (isEn ? 'Excellent' : 'شاندار') : (isEn ? 'Needs Attention' : 'توجہ طلب')}
+          trend={
+            radarMarkedCount === 0
+              ? todayIsWeekend
+                ? isEn
+                  ? 'Weekend'
+                  : 'تعطیل'
+                : isEn
+                  ? 'Mark attendance'
+                  : 'حاضری درج کریں'
+              : attendanceRate >= 80
+                ? isEn
+                  ? 'Excellent'
+                  : 'شاندار'
+                : isEn
+                  ? 'Needs Attention'
+                  : 'توجہ طلب'
+          }
           accent="amber"
           onClick={() => onNavigate('attendance')}
         />
@@ -1794,19 +1908,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {isUrdu ? 'اساتذہ کی کلاس وار حاضری رپورٹ' : "Today's Attendance by Teacher"}
                 </h3>
                 <p className="text-xs text-stone-500 dark:text-stone-400">
-                  {(() => {
-                    const todayKey = getLocalTodayIso();
-                    const uniqMap = new Map<number, AttendanceRecord>();
-                    attendanceRecords.forEach((a) => {
-                      if (a.date === todayKey) uniqMap.set(a.studentId, a);
-                    });
-                    const uniqArr = Array.from(uniqMap.values());
-                    const uPres = uniqArr.filter((a) => a.status === 'Present').length;
-                    const uAbs = uniqArr.filter((a) => a.status === 'Absent').length;
-                    return isUrdu
-                      ? `مجموعی طلباء: ${students.length} • آج حاضر: ${uPres} • غیر حاضر: ${uAbs}`
-                      : `Total Enrolled: ${students.length} unique students • Marked Today: ${uPres} Present / ${uAbs} Absent`;
-                  })()}
+                  {isUrdu
+                    ? `مجموعی طلباء: ${students.length} • آج درج: ${todayAttSummary.marked} (حاضر: ${todayAttSummary.present} • غیر حاضر: ${todayAttSummary.absent})${todayIsWeekend && todayAttSummary.marked === 0 ? ` • ${weekendAttendanceNote}` : ''}`
+                    : `Total Enrolled: ${students.length} unique students • Marked Today: ${todayAttSummary.marked} (${todayAttSummary.present} Present / ${todayAttSummary.absent} Absent)${todayIsWeekend && todayAttSummary.marked === 0 ? ` • ${weekendAttendanceNote}` : ''}`}
                 </p>
               </div>
             </div>
@@ -1855,9 +1959,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {isEn ? `Partial (${item.markedCount}/${item.totalStudents})` : `جزوی (${item.markedCount}/${item.totalStudents})`}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold border border-amber-300 dark:border-amber-800 animate-pulse">
+                      <span className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold border border-amber-300 dark:border-amber-800 ${todayIsWeekend ? '' : 'animate-pulse'}`}>
                         <Clock className="h-3 w-3 text-amber-600" />
-                        {isEn ? 'Not marked yet' : 'ابھی درج نہیں'}
+                        {todayIsWeekend ? (isEn ? 'Weekend' : 'تعطیل') : isEn ? 'Not marked yet' : 'ابھی درج نہیں'}
                       </span>
                     )}
                   </div>
@@ -1919,7 +2023,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="space-y-3">
-            {recentStudents.map((student) => (
+            {recentStudents.map((student) => {
+              // D5: same effective status the Directory shows (FeeDue is
+              // derived from the remaining balance, not the stored field).
+              const effStatus = getEffectiveStudentStatus(
+                student,
+                dataService.getStudentEffectiveFeeDetails(student).remainingBalance
+              );
+              return (
               <div
                 key={student.id}
                 className="flex items-center justify-between p-3 rounded-xl bg-stone-50 dark:bg-stone-800/50 hover:bg-stone-100/80 dark:hover:bg-stone-800 transition-colors border border-stone-100 dark:border-stone-700/50"
@@ -1948,14 +2059,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="flex items-center gap-2 shrink-0">
                   <Badge
                     tone={
-                      student.status === 'Regular'
+                      effStatus === 'Regular'
                         ? 'green'
-                        : student.status === 'FeeDue'
+                        : effStatus === 'FeeDue'
                         ? 'orange'
                         : 'blue'
                     }
                   >
-                    {student.status}
+                    {effStatus === 'FeeDue' ? (isUrdu ? 'فیس باقی' : 'Fee Due') : effStatus}
                   </Badge>
                   {role === 'admin' && (
                     <span className="text-xs font-semibold text-stone-700 dark:text-stone-300 font-mono">
@@ -1964,7 +2075,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -2146,7 +2258,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="w-full bg-stone-200 dark:bg-stone-700 h-1.5 rounded-full overflow-hidden">
                   <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${pct}%` }} />
                 </div>
-                <p className="text-[10px] text-stone-400 truncate">Incharge: {cls.teacherName || 'Not Assigned'}</p>
+                <p className="text-[10px] text-stone-400 truncate">
+                  {isEn ? 'Incharge:' : 'انچارج:'} {inchargeNameFor(cls)}
+                </p>
               </div>
             );
           })}
@@ -2156,7 +2270,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Secret Financial PIN Verification Modal */}
       {isPinModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden border border-stone-200 dark:border-stone-800 p-6 space-y-4">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-sm max-h-[92dvh] overflow-y-auto border border-stone-200 dark:border-stone-800 p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
@@ -2229,7 +2343,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* LAN Wi-Fi QR Code Modal */}
       {showLanModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden border border-stone-200 dark:border-stone-800 text-center p-6 space-y-4">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-sm max-h-[92dvh] overflow-y-auto border border-stone-200 dark:border-stone-800 text-center p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-600">
