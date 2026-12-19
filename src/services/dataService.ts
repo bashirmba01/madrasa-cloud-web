@@ -59,7 +59,8 @@ import {
 } from './mockData';
 import { idb } from './indexedDbService';
 import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
-import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent, feeRecordMatchesStudent } from './feeEngine';
+import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent, feeRecordMatchesStudent, computePeriodLateFine } from './feeEngine';
+import { attendanceDateKey } from './attendanceEngine';
 import type { PeriodCreditState } from './feeEngine';
 import { summarizeAttendance, classesForTeacher } from './attendanceEngine';
 
@@ -802,8 +803,8 @@ class DataService {
     }
 
     if (newPassword !== undefined && newPassword.trim().length > 0) {
-      if (newPassword.trim().length < 4) {
-        return { success: false, message: 'Password must be at least 4 characters long.' };
+      if (newPassword.trim().length < 6) {
+        return { success: false, message: 'Password must be at least 6 characters long.' };
       }
       users[adminIndex].password = hashSecret(newPassword.trim());
       users[adminIndex].mustChangePassword = false;
@@ -1560,7 +1561,10 @@ class DataService {
   getAttendance(date?: string, classId?: number): AttendanceRecord[] {
     let list = this.getStorage<AttendanceRecord[]>('attendance', INITIAL_ATTENDANCE);
     if (date) {
-      list = list.filter((a) => a.date === date);
+      // Round-15 D2: same normalized date key as the register/aggregator
+      // (ISO datetimes and YYYY/MM/DD from cloud sync still match).
+      const key = attendanceDateKey(date);
+      list = list.filter((a) => attendanceDateKey(a.date) === key);
     }
     if (classId) {
       list = list.filter((a) => a.classId === classId);
@@ -1572,7 +1576,7 @@ class DataService {
     const current = this.getStorage<AttendanceRecord[]>('attendance', INITIAL_ATTENDANCE);
     const updated = [...current];
     for (const r of records) {
-      const idx = updated.findIndex((a) => a.studentId === r.studentId && a.date === r.date);
+      const idx = updated.findIndex((a) => Number(a.studentId) === Number(r.studentId) && attendanceDateKey(a.date) === attendanceDateKey(r.date));
       if (idx >= 0) {
         updated[idx] = r;
       } else {
@@ -1783,7 +1787,9 @@ class DataService {
         periodMonth: latest.periodMonth,
         periodYear: latest.periodYear,
         net,
-        paid: recs.reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0),
+        // Round-15 D6: fine cash is not tuition cash — excluding it keeps
+        // the wallet reconcile from minting a phantom deposit.
+        paid: recs.reduce((sum, f) => sum + Math.max(0, (Number(f.amountPaid) || 0) - (Number(f.lateFinePaid) || 0)), 0),
         creditRecorded,
         depositedRecorded: recs.reduce((sum, f) => sum + (Number(f.advanceDeposited) || 0), 0),
       };
@@ -1958,6 +1964,13 @@ class DataService {
     netDue: number;
     paidAmount: number;
     remainingBalance: number;
+    /** Late fine still due for the period (Round-15 D6). */
+    lateFine: number;
+    daysOverdue: number;
+    /** Fine cash already settled on the period's records. */
+    fineSettled: number;
+    netDueWithFine: number;
+    remainingWithFine: number;
   } {
     const allStudents = studentsList || this.getStudents();
     const allFees = feesList || this.getFees();
@@ -2002,7 +2015,35 @@ class DataService {
     // Credit entries) — Round-9: a records-only derivation lost the
     // Round-5 wallet credit when the original payment record was gone.
     const walletBalance = this.getStudentWallet(student, allFees).walletBalance;
-    const comp = computeFeeDetails({ grossFee, concessionPct, transportFee, walletBalance, periodFees });
+    // Round-15 D6: fine cash already settled is not tuition cash. Adjust
+    // period records before the tuition computation so a paid fine can
+    // never resurface as an overpayment deposit.
+    const fineSettled = periodFees.reduce((s, f) => s + (Number(f.lateFinePaid) || 0), 0);
+    const assessedRecorded = periodFees.reduce(
+      (s, f) => Math.max(s, Number(f.lateFineAssessed) || 0),
+      fineSettled
+    );
+    const tuitionFees = periodFees.map((f) => ({
+      ...f,
+      amountPaid: Math.max(0, (Number(f.amountPaid) || 0) - (Number(f.lateFinePaid) || 0)),
+    }));
+    const comp = computeFeeDetails({ grossFee, concessionPct, transportFee, walletBalance, periodFees: tuitionFees });
+    const challanCfg = this.getChallanConfig();
+    const fineCap = Number((challanCfg as any).lateFeeCap ?? (challanCfg as any).lateFeeFineCap) || undefined;
+    const accrued = computePeriodLateFine({
+      periodMonth: targetMonth,
+      periodYear: targetYear,
+      dueDayOfMonth: challanCfg.dueDayOfMonth || 10,
+      ratePerDay: challanCfg.lateFeeFinePerDay || 0,
+      cap: fineCap,
+      asOf: getLocalTodayIso(),
+      outstandingBeforeFine: comp.remainingBalance,
+    });
+    // Freeze: once assessed (e.g. tuition paid late), the fine does not
+    // vanish just because the tuition balance reached zero.
+    const fineTotal = Math.max(accrued.lateFine, assessedRecorded);
+    const lateFine = Math.max(0, fineTotal - fineSettled);
+    const compF = computeFeeDetails({ grossFee, concessionPct, transportFee, walletBalance, periodFees: tuitionFees, lateFine });
 
     return {
       grossFee: comp.grossFee,
@@ -2017,8 +2058,14 @@ class DataService {
       creditAvailableNow: comp.creditAvailableNow,
       netBeforeCredit: comp.netBeforeCredit,
       netDue: comp.netDue,
-      paidAmount: comp.paidAmount,
+      // Total cash received for the period (tuition + settled fine).
+      paidAmount: comp.paidAmount + fineSettled,
       remainingBalance: comp.remainingBalance,
+      lateFine,
+      daysOverdue: accrued.daysOverdue,
+      fineSettled,
+      netDueWithFine: compF.netDue,
+      remainingWithFine: compF.remainingBalance,
     };
   }
 
@@ -2072,12 +2119,24 @@ class DataService {
           concessionPct: priorSummary.concessionPct,
           transportFee: priorSummary.transportFee,
           walletBalance: priorSummary.advanceCreditAvailable,
-          periodFees: list.filter(
-            (f) => f.studentId === fee.studentId && f.periodMonth === fee.periodMonth && f.periodYear === fee.periodYear
-          ),
+          // Round-15 D6: settle against tuition + accrued late fine, with
+          // previously settled fine cash excluded from tuition-paid.
+          lateFine: priorSummary.lateFine,
+          periodFees: list
+            .filter(
+              (f) => f.studentId === fee.studentId && f.periodMonth === fee.periodMonth && f.periodYear === fee.periodYear
+            )
+            .map((f) => ({
+              ...f,
+              amountPaid: Math.max(0, (Number(f.amountPaid) || 0) - (Number(f.lateFinePaid) || 0)),
+            })),
         })
       : computeFeeDetails({ grossFee: grossBeforeCredit, concessionPct: 0, transportFee: 0, walletBalance: 0, periodFees: [] });
     const applied = applyPayment(comp, paidNow);
+    // Cash allocation: tuition first, then the late fine (Round-15 D6).
+    const fineSettledNow = priorSummary
+      ? Math.max(0, Math.min(priorSummary.lateFine, applied.tuitionAppliedNow - priorSummary.remainingBalance))
+      : 0;
     const creditUsed = applied.creditUsed;
     const remainingBalance = applied.remainingBalance;
     const nextWalletBalance = applied.nextWalletBalance;
@@ -2095,6 +2154,9 @@ class DataService {
       remainingBalance,
       creditApplied: creditUsed,
       advanceDeposited: advanceDepositedNow,
+      lateFine: priorSummary ? priorSummary.lateFine : 0,
+      lateFinePaid: fineSettledNow,
+      lateFineAssessed: priorSummary ? priorSummary.fineSettled + priorSummary.lateFine : 0,
       paymentDate: fee.paymentDate || getLocalTodayIso(),
       handoverStatus: fee.handoverStatus || 'deposited_to_admin',
       notes: [
@@ -2115,7 +2177,18 @@ class DataService {
     // Separate Tuition Fee vs Transport Fee vs Advance Held in General Ledger (P1-1, P1-5)
     const tFee = priorSummary?.transportFee || 0;
     const transportAppliedNow = Math.min(tuitionAppliedNow, tFee);
-    const pureTuitionNow = Math.max(0, tuitionAppliedNow - transportAppliedNow);
+    const pureTuitionNow = Math.max(0, tuitionAppliedNow - transportAppliedNow - fineSettledNow);
+    if (fineSettledNow > 0) {
+      this.addTransaction({
+        type: 'Income',
+        category: 'Late Fee Fine',
+        amount: fineSettledNow,
+        date: newFee.paymentDate || getLocalTodayIso(),
+        description: `Late Fine: ${fee.studentName || fee.admissionNo}`,
+        partyName: fee.studentName || fee.admissionNo,
+        receiptNo: fee.receiptNo,
+      });
+    }
     if (pureTuitionNow > 0) {
       this.addTransaction({
         type: 'Income',
@@ -2173,9 +2246,15 @@ class DataService {
           concessionPct: priorSummary.concessionPct,
           transportFee: priorSummary.transportFee,
           walletBalance: priorSummary.advanceCreditAvailable,
-          periodFees: list.filter(
-            (f) => f.studentId === fee.studentId && f.periodMonth === fee.periodMonth && f.periodYear === fee.periodYear
-          ),
+          lateFine: priorSummary.lateFine,
+          periodFees: list
+            .filter(
+              (f) => f.studentId === fee.studentId && f.periodMonth === fee.periodMonth && f.periodYear === fee.periodYear
+            )
+            .map((f) => ({
+              ...f,
+              amountPaid: Math.max(0, (Number(f.amountPaid) || 0) - (Number(f.lateFinePaid) || 0)),
+            })),
         })
       : computeFeeDetails({
           grossFee: Math.round((fee.monthlyFee || 0) * (1 - (fee.concessionPct || 0) / 100)),
@@ -2185,6 +2264,9 @@ class DataService {
           periodFees: [],
         });
     const applied = applyPayment(comp, paidNow);
+    const fineSettledNow = priorSummary
+      ? Math.max(0, Math.min(priorSummary.lateFine, applied.tuitionAppliedNow - priorSummary.remainingBalance))
+      : 0;
     const netDue = applied.netDue;
     const remainingBalance = applied.remainingBalance;
     const excessOverpayment = applied.advanceDepositedNow;
@@ -2199,6 +2281,9 @@ class DataService {
       remainingBalance,
       creditApplied: applied.creditUsed,
       advanceDeposited: applied.advanceDepositedNow,
+      lateFine: priorSummary ? priorSummary.lateFine : 0,
+      lateFinePaid: fineSettledNow,
+      lateFineAssessed: priorSummary ? priorSummary.fineSettled + priorSummary.lateFine : 0,
       collectedByTeacherId: teacherId,
       collectedByTeacherName: teacherName,
       notes: [
