@@ -7,6 +7,29 @@
     --font-latin: 'Plus Jakarta Sans', 'Outfit', sans-serif;
     --font-urdu: 'Noto Nastaliq Urdu', 'Amiri', serif;
     --font-arabic: 'Amiri', 'Noto Nastaliq Urdu', serif;
+
+    /* Awais design tokens reconciled with UI UX Pro Max generator
+       (App Shell pattern, semantic status colors, 4.5:1 text) */
+    --awais-charcoal: #0b1411;
+    --awais-charcoal-2: #101d18;
+    --awais-emerald: #10b981;
+    --awais-emerald-bright: #39ffc8;
+    --awais-gold: #d4af37;
+    --awais-gold-bright: #f5c542;
+    --awais-text-dark: #ecfdf5;
+    --awais-muted-dark: #a7c4b8;
+    --awais-border-dark: rgba(57, 255, 200, 0.14);
+    --awais-ring: #34d399;
+    --status-paid: #059669;
+    --status-partial: #d97706;
+    --status-due: #e11d48;
+  }
+
+  /* Visible keyboard focus everywhere (generator checklist) */
+  :focus-visible {
+    outline: 2px solid var(--awais-ring);
+    outline-offset: 2px;
+    border-radius: 6px;
   }
 
   [dir="rtl"] {
@@ -415,6 +438,89 @@ html:not(.dark) .tokari-wallet-card {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* ==================================================== */
+/* AWAIS GLASS SIDEBAR + ANIMATED ACTIVE INDICATOR      */
+/* ==================================================== */
+.glass-sidebar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(248, 250, 249, 0.96));
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+}
+
+:where(.dark, .dark *) .glass-sidebar {
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgba(57, 255, 200, 0.08), transparent 55%),
+    linear-gradient(180deg, rgba(11, 20, 17, 0.92), rgba(6, 20, 18, 0.97));
+  border-inline-end-color: var(--awais-border-dark);
+}
+
+@keyframes sidebarPillIn {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.sidebar-active-pill {
+  animation: sidebarPillIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center;
+}
+
+@keyframes navItemIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sidebar-nav-item {
+  animation: navItemIn 240ms ease-out both;
+}
+
+/* KPI count-up uses tabular figures so digits never jitter */
+.kpi-value {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* PIN pad keys */
+.pin-key {
+  transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+.pin-key:active {
+  transform: scale(0.94);
+}
+
+/* Respect reduced motion (generator + Emil Kowalski checklist) */
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-active-pill,
+  .sidebar-nav-item,
+  .animate-neon-pulse,
+  .bento-capsule-bar {
+    animation: none !important;
+  }
+  .modern-card:hover {
+    transform: none;
+  }
+  .pin-key:active {
+    transform: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 

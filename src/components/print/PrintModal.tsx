@@ -1,7 +1,7 @@
 import React from 'react';
 import { X, Printer } from 'lucide-react';
 import { MadrasaSettings } from '../../types';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
 import { toAssetUrl } from '../../utils/assets';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -121,7 +121,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               <div className="space-y-3 text-sm">
                 <div className="flex justify-between items-center bg-stone-50 p-2 rounded-lg border border-stone-200 text-xs font-bold text-stone-800 font-sans">
                   <span>{t('ReceiptNo')}: {data.receiptNo}</span>
-                  <span>{t('Date')}: {data.paymentDate || new Date().toISOString().split('T')[0]}</span>
+                  <span>{t('Date')}: {data.paymentDate || getLocalTodayIso()}</span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs py-2 border-b border-stone-200">
@@ -309,7 +309,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               <div className="space-y-4 text-sm">
                 <div className="flex justify-between items-center bg-stone-50 p-2.5 rounded-lg border border-stone-200 text-xs font-bold text-stone-800 font-sans">
                   <span>{t('ExamTitle')}: {data.examName || data.examNameUrdu || t('ExamTitle')}</span>
-                  <span>{t('Date')}: {data.examDate || new Date().toISOString().split('T')[0]}</span>
+                  <span>{t('Date')}: {data.examDate || getLocalTodayIso()}</span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs py-2 border-b border-stone-200">

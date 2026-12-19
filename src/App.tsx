@@ -106,6 +106,7 @@ const AppContent: React.FC = () => {
         const cur = dataService.getSettings();
         const isGeneric =
           !cur.schoolNameEn ||
+          cur.schoolNameEn === 'School Portal' ||
           cur.schoolNameEn === 'Oxford Grammar Public School' ||
           cur.schoolNameEn.endsWith(' Educational Institute');
         if (isGeneric && !h.clientName.endsWith(' Institute')) {
@@ -120,6 +121,7 @@ const AppContent: React.FC = () => {
         }
       }
     };
+    void saasSubscriptionService.refreshTenantExistence().then(() => setSaasHealth(saasSubscriptionService.getHealth()));
     void saasSubscriptionService.syncSaasDomainStatus().then(syncBranding);
     window.addEventListener('school_subscription_changed', syncBranding);
     const timer = setInterval(() => {
@@ -303,7 +305,7 @@ const AppContent: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `madrasa_backup_${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `madrasa_backup_${getLocalTodayIso()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -324,6 +326,31 @@ const AppContent: React.FC = () => {
     .reduce((sum, t) => sum + t.amount, 0);
 
   const netBalance = totalIncome - totalExpense;
+
+  // Fake-Tenant Gate: a slug the server does not know gets a generic
+  // not-found page — never a branded login for an invented school.
+  if (isCloudSaasMode() && saasHealth.tenantExists === false) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-stone-100 dark:bg-stone-950 p-6">
+        <div className="max-w-md w-full text-center bg-white dark:bg-stone-900 rounded-3xl shadow-xl border border-stone-200 dark:border-stone-800 p-8 space-y-4">
+          <div className="mx-auto h-16 w-16 rounded-full bg-rose-50 dark:bg-rose-950/40 flex items-center justify-center text-3xl">🏫</div>
+          <h1 className="text-xl font-black text-stone-900 dark:text-white">School Not Found</h1>
+          <p className="text-sm text-stone-500 dark:text-stone-400">
+            This school portal address does not exist. Please check the link your school gave you, or start your own school portal.
+          </p>
+          <p className="text-sm text-stone-500 dark:text-stone-400" dir="rtl">
+            یہ اسکول پورٹل موجود نہیں۔ براہ کرم اپنے اسکول کا دیا ہوا لنک چیک کریں۔
+          </p>
+          <a
+            href="https://mbasofthub.com/school/"
+            className="inline-block px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm"
+          >
+            MBA School ERP — Start Free Trial
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   // SaaS Portal Lock Gate (Domain-Isolated Web Licensing)
   if (isCloudSaasMode() && saasHealth.isLocked) {

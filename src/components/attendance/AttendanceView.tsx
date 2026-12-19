@@ -73,18 +73,20 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const activeStudentsList = isAdmin ? (allStudents.length > 0 ? allStudents : students) : students;
   const classStudents = activeStudentsList.filter((s) => s.classId === selectedClassId);
 
-  // State map: studentId -> { status, lateMinutes }
-  const [attendanceState, setAttendanceState] = useState<Record<number, { status: AttendanceStatus; lateMinutes?: number }>>({});
+  // State map: studentId -> { status, lateMinutes }. 'Unmarked' is an explicit
+  // state: students with no saved record are NOT counted as Present.
+  const [attendanceState, setAttendanceState] = useState<Record<number, { status: AttendanceStatus | 'Unmarked'; lateMinutes?: number }>>({});
+  const [saveWarning, setSaveWarning] = useState(false);
 
   // Sync attendance state whenever class, date, or records change
   useEffect(() => {
-    const updated: Record<number, { status: AttendanceStatus; lateMinutes?: number }> = {};
+    const updated: Record<number, { status: AttendanceStatus | 'Unmarked'; lateMinutes?: number }> = {};
     for (const s of classStudents) {
       const existing = attendanceRecords.find(
         (a) => a.studentId === s.id && a.date === selectedDate
       );
       updated[s.id] = {
-        status: existing ? existing.status : 'Present',
+        status: existing ? existing.status : 'Unmarked',
         lateMinutes: existing?.lateMinutes || 0,
       };
     }
@@ -108,7 +110,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     setSavedSuccess(false);
   };
 
-  const handleSave = () => {
+  const unmarkedCount = classStudents.filter((s) => !attendanceState[s.id] || attendanceState[s.id].status === 'Unmarked').length;
+
+  const doSave = () => {
     const markerId = currentUser?.teacherId || (role === 'teacher' ? 1 : undefined);
     const markerName =
       currentUserName ||
@@ -116,20 +120,32 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       currentUser?.fullName ||
       (isAdmin ? 'ایڈمن' : 'قاری صاحب');
 
-    const recordsToSave: AttendanceRecord[] = classStudents.map((s) => ({
-      id: 0,
-      studentId: s.id,
-      classId: selectedClassId,
-      date: selectedDate,
-      status: attendanceState[s.id]?.status || 'Present',
-      lateMinutes: attendanceState[s.id]?.lateMinutes || 0,
-      markedBy: markerId,
-      markedByName: markerName,
-    }));
+    // Only explicitly marked students are saved — Unmarked never becomes Present.
+    const recordsToSave: AttendanceRecord[] = classStudents
+      .filter((s) => attendanceState[s.id] && attendanceState[s.id].status !== 'Unmarked')
+      .map((s) => ({
+        id: 0,
+        studentId: s.id,
+        classId: selectedClassId,
+        date: selectedDate,
+        status: attendanceState[s.id].status as AttendanceStatus,
+        lateMinutes: attendanceState[s.id]?.lateMinutes || 0,
+        markedBy: markerId,
+        markedByName: markerName,
+      }));
 
     onSaveAttendance(recordsToSave);
+    setSaveWarning(false);
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 3500);
+  };
+
+  const handleSave = () => {
+    if (unmarkedCount > 0) {
+      setSaveWarning(true);
+      return;
+    }
+    doSave();
   };
 
   // Check if current class & date already has a marker tag
@@ -145,11 +161,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     const dayAttendance = attendanceRecords.filter((a) => a.date === selectedDate);
 
     return allT.map((t) => {
+      // Single source of truth: class.teacherId. assignedClassId is only a
+      // fallback for classes with no teacherId set; name matching removed
+      // (it double-counted classes under two teachers).
       const tClasses = allC.filter(
         (c) =>
           c.teacherId === t.id ||
-          (t.assignedClassId && c.id === t.assignedClassId) ||
-          (c.teacherName && (c.teacherName === t.fullName || c.teacherName === t.fullNameUrdu))
+          (!c.teacherId && ((t.assignedClassId && c.id === t.assignedClassId) || (Array.isArray(t.assignedClassIds) && t.assignedClassIds.includes(c.id))))
       );
       const tClassIds = tClasses.map((c) => c.id);
       const tStudents = allS.filter((s) => s.classId && tClassIds.includes(s.classId));
@@ -209,7 +227,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const absentCount = classStudents.filter((s) => attendanceState[s.id]?.status === 'Absent').length;
   const lateCount = classStudents.filter((s) => attendanceState[s.id]?.status === 'Late').length;
   const leaveCount = classStudents.filter((s) => attendanceState[s.id]?.status === 'Leave').length;
-  const rate = totalInClass > 0 ? Math.round((presentCount / totalInClass) * 100) : 0;
+  const markedCount = presentCount + absentCount + lateCount + leaveCount;
+  const rate = markedCount > 0 ? Math.round((presentCount / markedCount) * 100) : 0;
 
   // Absent students list for currently viewed class sheet
   const absentStudents = useMemo(() => {
@@ -587,6 +606,35 @@ ${instName}`;
             </div>
           </div>
 
+          {/* Unmarked Warning Banner */}
+          {saveWarning && unmarkedCount > 0 && (
+            <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-bold flex flex-wrap items-center gap-3 animate-in fade-in">
+              <span>
+                {language === 'en'
+                  ? `${unmarkedCount} student(s) are still unmarked. Mark them, use "Mark All Present", or save only the marked students.`
+                  : `${unmarkedCount} طلبہ کی حاضری ابھی درج نہیں۔ انہیں نشان زد کریں، "سب حاضر" استعمال کریں، یا صرف نشان زدہ طلبہ محفوظ کریں۔`}
+              </span>
+              <button
+                onClick={() => { handleMarkAllPresent(); setSaveWarning(false); }}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+              >
+                {t('MarkAllPresent')}
+              </button>
+              <button
+                onClick={doSave}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+              >
+                {language === 'en' ? 'Save Marked Only' : 'صرف نشان زدہ محفوظ کریں'}
+              </button>
+              <button
+                onClick={() => setSaveWarning(false)}
+                className="px-3 py-1.5 rounded-lg bg-stone-200 hover:bg-stone-300 dark:bg-stone-700 text-stone-800 dark:text-stone-100 font-bold cursor-pointer"
+              >
+                {language === 'en' ? 'Go Back' : 'واپس'}
+              </button>
+            </div>
+          )}
+
           {/* Success Banner */}
           {savedSuccess && (
             <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-2.5 animate-in fade-in">
@@ -685,12 +733,16 @@ ${instName}`;
               </div>
             ) : (
               classStudents.map((student) => {
-                const currentStatus = attendanceState[student.id]?.status || 'Present';
+                const currentStatus = attendanceState[student.id]?.status || 'Unmarked';
 
                 return (
                   <div
                     key={student.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs hover:border-emerald-500/40 transition-all"
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-stone-900 border shadow-xs hover:border-emerald-500/40 transition-all ${
+                      currentStatus === 'Unmarked'
+                        ? 'border-dashed border-amber-400 dark:border-amber-700 opacity-90'
+                        : 'border-stone-200/80 dark:border-stone-800'
+                    }`}
                   >
                     <div className="flex items-center gap-3">
                       <div className="h-10 w-10 rounded-full overflow-hidden bg-stone-100 dark:bg-stone-800 shrink-0 border border-stone-300 dark:border-stone-700">

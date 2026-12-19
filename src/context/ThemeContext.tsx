@@ -13,7 +13,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (saved !== null) {
       return saved === '1';
     }
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    // Awais dark-premium is the product default; light stays a user option.
+    return true;
   });
 
   useEffect(() => {

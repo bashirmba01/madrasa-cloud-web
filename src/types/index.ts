@@ -17,6 +17,8 @@ export interface User {
   twoFactorEnabled?: boolean;
   twoFactorSecret?: string;
   twoFactorBackupCode?: string;
+  /** Seeded/default accounts must set a new password at first login. */
+  mustChangePassword?: boolean;
 }
 
 export type StudentStatus = 'Regular' | 'New' | 'FeeDue' | 'Graduated' | 'LeftMadrasa';
@@ -138,6 +140,10 @@ export interface StudentFee {
   netDue?: number;
   previouslyPaid?: number;
   remainingBalance?: number;
+  /** Advance wallet credit consumed by this payment (numeric source of truth). */
+  creditApplied?: number;
+  /** Overpayment from this payment deposited into the advance wallet. */
+  advanceDeposited?: number;
   amountPaid: number;
   dueDate?: string;
   paymentDate?: string;

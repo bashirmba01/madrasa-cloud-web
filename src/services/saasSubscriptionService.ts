@@ -1,4 +1,4 @@
-import { apiUrl, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
+import { apiUrl, authHeaders, captureTenantToken, checkTenantExists, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
 
 export interface SchoolSaasCache {
   domain: string;
@@ -30,6 +30,8 @@ export interface SchoolSubscriptionHealth {
   expiryDate: string;
   messageUrdu: string;
   messageEnglish: string;
+  /** Server-confirmed tenant existence: false = not found; null = not checked yet. */
+  tenantExists: boolean | null;
 }
 
 function getCacheKey(): string {
@@ -51,6 +53,30 @@ export function computeDomainHash8(domain: string): string {
 }
 
 class SchoolSaasSubscriptionService {
+  private readTenantExistsFlag(): boolean | null {
+    try {
+      const raw = localStorage.getItem(`mba_school_tenant_exists_${getTenantSlug()}`);
+      if (raw === '1') return true;
+      if (raw === '0') return false;
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Confirm with the server whether the current tenant slug exists. */
+  public async refreshTenantExistence(): Promise<boolean | null> {
+    if (!isCloudSaasMode()) return true;
+    const result = await checkTenantExists();
+    if (result === 'unknown') return null;
+    const exists = result === 'exists';
+    try {
+      localStorage.setItem(`mba_school_tenant_exists_${getTenantSlug()}`, exists ? '1' : '0');
+    } catch {}
+    this.notify();
+    return exists;
+  }
+
   private notify() {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('school_subscription_changed'));
@@ -93,6 +119,7 @@ class SchoolSaasSubscriptionService {
         expiryDate: 'Local Active',
         messageUrdu: 'لوکل ڈیسک ٹاپ ورژن فعال ہے۔',
         messageEnglish: 'Local desktop portal active.',
+        tenantExists: true,
       };
     }
 
@@ -102,7 +129,7 @@ class SchoolSaasSubscriptionService {
       return {
         isCloudSaas: true,
         domain,
-        clientName: domain.split('.')[0].toUpperCase() + ' Institute',
+        clientName: 'School Portal',
         status: 'active',
         isLocked: false,
         isRevoked: false,
@@ -112,6 +139,7 @@ class SchoolSaasSubscriptionService {
         expiryDate: 'Syncing...',
         messageUrdu: 'کلاؤڈ لائسنس سرور سے رابطہ ہو رہا ہے...',
         messageEnglish: `Connecting to MBA Cloud Licensing for ${domain}...`,
+        tenantExists: this.readTenantExistsFlag(),
       };
     }
 
@@ -129,6 +157,7 @@ class SchoolSaasSubscriptionService {
         expiryDate: 'REVOKED (منسوخ)',
         messageUrdu: 'اس ویب پورٹل ڈومین کا لائسنس MBA Software Hub کی طرف سے منسوخ کر دیا گیا ہے۔ بحالی کے لیے رابطہ کریں۔',
         messageEnglish: `This Cloud SaaS portal (${domain}) has been revoked by MBA Software Hub.`,
+        tenantExists: true,
       };
     }
 
@@ -146,6 +175,7 @@ class SchoolSaasSubscriptionService {
         expiryDate: saas.expiresAt || 'Unactivated',
         messageUrdu: 'اس اسکول و یونیورسٹی پورٹل کو فعال کرنے کے لیے Cloud SaaS Key درج کریں یا 1 ماہ (30 دن) کا مفت ٹرائل شروع کریں۔',
         messageEnglish: `Cloud SaaS Portal (${domain}) requires activation or license key.`,
+        tenantExists: true,
       };
     }
 
@@ -168,6 +198,7 @@ class SchoolSaasSubscriptionService {
         ? `مفت ویب ٹرائل فعال ہے (${saas.daysRemaining} دن باقی ہیں) — ${domain}`
         : `کلاؤڈ SaaS پورٹل فعال ہے (${saas.daysRemaining} دن باقی) — ${domain}`,
       messageEnglish: `Cloud SaaS active for ${domain} (${saas.daysRemaining} days left).`,
+        tenantExists: true,
     };
   }
 
@@ -181,12 +212,13 @@ class SchoolSaasSubscriptionService {
       const timer = setTimeout(() => controller.abort(), 12000);
       const res = await fetch(`${apiUrl('/api/saas/status')}&domain=${encodeURIComponent(domain)}&product=SCH`, {
         signal: controller.signal,
-        headers: { Accept: 'application/json' },
+        headers: authHeaders({ Accept: 'application/json' }),
       }).catch(() => null);
       clearTimeout(timer);
 
       if (!res || !res.ok) return { online: false };
       const data = await res.json();
+      captureTenantToken(data);
       if (!data || !data.ok) return { online: true };
 
       const prev = this.getSaasCache();
@@ -233,7 +265,7 @@ class SchoolSaasSubscriptionService {
     try {
       const res = await fetch(apiUrl('/api/saas/start-trial'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           domain,
           productCode: 'SCH',
@@ -241,6 +273,7 @@ class SchoolSaasSubscriptionService {
         }),
       });
       const data = await res.json();
+      captureTenantToken(data);
       if (!res.ok || !data.ok) {
         return { success: false, message: data.message || 'Trial cannot be started for this domain.' };
       }
@@ -259,10 +292,11 @@ class SchoolSaasSubscriptionService {
     try {
       const res = await fetch(apiUrl('/api/saas/activate-key'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ domain, key: cleanKey, productCode: 'SCH', clientName: resolvedName }),
       });
       const data = await res.json();
+      captureTenantToken(data);
       if (res.ok && data.ok) {
         await this.syncSaasDomainStatus();
         return { success: true, message: data.message || `Activated ${domain} across all devices!` };
@@ -284,7 +318,7 @@ class SchoolSaasSubscriptionService {
     try {
       const res = await fetch(apiUrl('/api/saas/verify-recovery'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ domain, recoveryKey: rawKey, licenseKey: cleanKey, productCode: 'SCH' }),
       });
       const data = await res.json().catch(() => ({}));
@@ -306,7 +340,7 @@ class SchoolSaasSubscriptionService {
     try {
       const res = await fetch(apiUrl('/api/saas/request-recovery-otp'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ domain, email, productCode: 'SCH' }),
       });
       const data = await res.json().catch(() => ({}));
@@ -324,7 +358,7 @@ class SchoolSaasSubscriptionService {
     try {
       const res = await fetch(apiUrl('/api/saas/verify-recovery-otp'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ domain, email: emailInput.trim().toLowerCase(), otp: otpInput.trim(), productCode: 'SCH' }),
       });
       const data = await res.json().catch(() => ({}));

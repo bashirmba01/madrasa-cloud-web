@@ -1,3 +1,5 @@
+import { getLocalTodayIso } from '../utils/formatters';
+import { hashSecret } from '../utils/secretHash';
 import {
   Student,
   Teacher,
@@ -40,7 +42,7 @@ export const INITIAL_SETTINGS: MadrasaSettings = {
   academicYear: '2026/2027',
   currency: 'PKR',
   darkMode: false,
-  financialPin: '1234',
+  financialPin: '', // no default — Admin sets a PIN before finance unlocks
   instituteMode: 'school',
   enableMadrasaFeatures: false,
   registrationNo: 'REG-SCH-2026/889',
@@ -53,8 +55,8 @@ export const INITIAL_SETTINGS: MadrasaSettings = {
   lanSyncEnabled: true,
   lanSyncPin: '7860',
   twoFactorAdminRequired: false,
-  twoFactorAdminSecret: 'JBSWY3DPEHPK3PXP',
-  twoFactorAdminBackupCode: '87654321',
+  twoFactorAdminSecret: '',
+  twoFactorAdminBackupCode: '',
   enableDonations: false,
   loginBannerUrl: '',
   dmcTheme: 'gold_luxury',
@@ -111,20 +113,21 @@ export const INITIAL_USERS: User[] = [
   {
     id: 1,
     username: 'admin',
-    password: 'madrasa@123',
+    password: hashSecret('madrasa@123'), // initial seed password (hashed at rest; forced change on first login)
     role: 'admin',
     fullName: 'School Administrator',
     fullNameUrdu: 'ایڈمنسٹریٹر / پرنسپل',
     title: 'Principal',
     phone: '0335-8381111',
     twoFactorEnabled: false,
-    twoFactorSecret: 'JBSWY3DPEHPK3PXP',
-    twoFactorBackupCode: '87654321',
+    mustChangePassword: true,
+    twoFactorSecret: '',
+    twoFactorBackupCode: '',
   },
   {
     id: 2,
     username: 'teacher',
-    password: 'teacher@123',
+    password: hashSecret('teacher@123'), // initial seed password (hashed at rest; forced change on first login)
     role: 'teacher',
     fullName: 'Sir Tariq Jameel',
     fullNameUrdu: 'سر طارق جمیل',
@@ -132,13 +135,14 @@ export const INITIAL_USERS: User[] = [
     phone: '0333-9876543',
     teacherId: 1,
     twoFactorEnabled: false,
-    twoFactorSecret: 'MFRGGZDFMZTWQ2LK',
-    twoFactorBackupCode: '11223344',
+    mustChangePassword: true,
+    twoFactorSecret: '',
+    twoFactorBackupCode: '',
   },
   {
     id: 3,
     username: 'quddus',
-    password: 'quddus@123',
+    password: hashSecret('quddus@123'), // initial seed password (hashed at rest; forced change on first login)
     role: 'teacher',
     fullName: 'Sir Abdul Quddus',
     fullNameUrdu: 'سر عبد القدوس',
@@ -146,13 +150,14 @@ export const INITIAL_USERS: User[] = [
     phone: '0312-1293406',
     teacherId: 2,
     twoFactorEnabled: false,
-    twoFactorSecret: 'NVXW63TPOJ2WE2LK',
-    twoFactorBackupCode: '22334455',
+    mustChangePassword: true,
+    twoFactorSecret: '',
+    twoFactorBackupCode: '',
   },
   {
     id: 4,
     username: 'maryam',
-    password: 'maryam@123',
+    password: hashSecret('maryam@123'), // initial seed password (hashed at rest; forced change on first login)
     role: 'teacher',
     fullName: 'Ms. Maryam Khan',
     fullNameUrdu: 'مس مریم خان',
@@ -160,30 +165,33 @@ export const INITIAL_USERS: User[] = [
     phone: '0345-9876543',
     teacherId: 3,
     twoFactorEnabled: false,
-    twoFactorSecret: 'ONUGK4TFMRQWO2LK',
-    twoFactorBackupCode: '33445566',
+    mustChangePassword: true,
+    twoFactorSecret: '',
+    twoFactorBackupCode: '',
   },
   {
     id: 10,
     username: 'STD-0001',
-    password: '1234',
+    password: hashSecret('1234'), // initial seed password (hashed at rest; forced change on first login)
     role: 'student',
     fullName: 'Fatima Bibi',
     fullNameUrdu: 'فاطمہ بی بی',
     title: 'Student - Grade 5 Blue',
     phone: '0333-1234567',
     studentId: 1,
+    mustChangePassword: true,
   },
   {
     id: 11,
     username: 'STD-0002',
-    password: '1234',
+    password: hashSecret('1234'), // initial seed password (hashed at rest; forced change on first login)
     role: 'student',
     fullName: 'Zainab Khan',
     fullNameUrdu: 'زینب خان',
     title: 'Student - Grade 5 Blue',
     phone: '0312-9876543',
     studentId: 2,
+    mustChangePassword: true,
   },
 ];
 
@@ -268,11 +276,11 @@ export const INITIAL_TEACHERS: Teacher[] = [
     phone: '0333-9876543',
     status: 'Active',
     username: 'teacher',
-    password: 'teacher@123',
+    password: hashSecret('teacher@123'), // initial seed password (hashed at rest; forced change on first login)
     assignedClassId: 1,
     twoFactorEnabled: false,
-    twoFactorSecret: 'MFRGGZDFMZTWQ2LK',
-    twoFactorBackupCode: '11223344',
+    twoFactorSecret: '',
+    twoFactorBackupCode: '',
   },
   {
     id: 2,
@@ -291,11 +299,11 @@ export const INITIAL_TEACHERS: Teacher[] = [
     phone: '0312-1293406',
     status: 'Active',
     username: 'quddus',
-    password: 'quddus@123',
+    password: hashSecret('quddus@123'), // initial seed password (hashed at rest; forced change on first login)
     assignedClassId: 4,
     twoFactorEnabled: false,
-    twoFactorSecret: 'NVXW63TPOJ2WE2LK',
-    twoFactorBackupCode: '22334455',
+    twoFactorSecret: '',
+    twoFactorBackupCode: '',
   },
   {
     id: 3,
@@ -313,11 +321,11 @@ export const INITIAL_TEACHERS: Teacher[] = [
     phone: '0345-9876543',
     status: 'Active',
     username: 'maryam',
-    password: 'maryam@123',
+    password: hashSecret('maryam@123'), // initial seed password (hashed at rest; forced change on first login)
     assignedClassId: 5,
     twoFactorEnabled: false,
-    twoFactorSecret: 'ONUGK4TFMRQWO2LK',
-    twoFactorBackupCode: '33445566',
+    twoFactorSecret: '',
+    twoFactorBackupCode: '',
   },
 ];
 
@@ -466,7 +474,7 @@ export const INITIAL_PROGRESS: StudentProgress[] = [
     studentId: 1,
     teacherId: 1,
     teacherName: 'قاری محمد اسحاق',
-    reportDate: new Date().toISOString().split('T')[0],
+    reportDate: getLocalTodayIso(),
     rating: 5,
     behaviour: 'Excellent',
     sabaq: 'سورۃ البقرۃ: آیات 142 تا 152 (نصف پاؤ)',
@@ -479,7 +487,7 @@ export const INITIAL_PROGRESS: StudentProgress[] = [
     studentId: 2,
     teacherId: 1,
     teacherName: 'قاری محمد اسحاق',
-    reportDate: new Date().toISOString().split('T')[0],
+    reportDate: getLocalTodayIso(),
     rating: 4,
     behaviour: 'Good',
     sabaq: 'سورۃ آل عمران: آیات 10 تا 20',
@@ -592,10 +600,10 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
 ];
 
 export const INITIAL_ATTENDANCE: AttendanceRecord[] = [
-  { id: 1, studentId: 1, classId: 1, date: new Date().toISOString().split('T')[0], status: 'Present', markedBy: 1, markedByName: 'قاری محمد اسحاق' },
-  { id: 2, studentId: 2, classId: 1, date: new Date().toISOString().split('T')[0], status: 'Absent', markedBy: 1, markedByName: 'قاری محمد اسحاق' },
-  { id: 3, studentId: 4, classId: 4, date: new Date().toISOString().split('T')[0], status: 'Present', markedBy: 2, markedByName: 'مفتی عبد القدوس' },
-  { id: 4, studentId: 5, classId: 4, date: new Date().toISOString().split('T')[0], status: 'Present', markedBy: 2, markedByName: 'مفتی عبد القدوس' },
+  { id: 1, studentId: 1, classId: 1, date: getLocalTodayIso(), status: 'Present', markedBy: 1, markedByName: 'قاری محمد اسحاق' },
+  { id: 2, studentId: 2, classId: 1, date: getLocalTodayIso(), status: 'Absent', markedBy: 1, markedByName: 'قاری محمد اسحاق' },
+  { id: 3, studentId: 4, classId: 4, date: getLocalTodayIso(), status: 'Present', markedBy: 2, markedByName: 'مفتی عبد القدوس' },
+  { id: 4, studentId: 5, classId: 4, date: getLocalTodayIso(), status: 'Present', markedBy: 2, markedByName: 'مفتی عبد القدوس' },
 ];
 
 export const INITIAL_SALARIES: Salary[] = [

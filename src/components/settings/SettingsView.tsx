@@ -55,7 +55,7 @@ import {
   formatCurrency,
 } from '../../utils/currency';
 import { LOGIN_THEME_PRESETS, LoginHeroPresetId, resolveLoginTheme } from '../../utils/loginTheme';
-import { getTenantDomain } from '../../utils/apiConfig';
+import { authHeaders, getTenantDomain } from '../../utils/apiConfig';
 
 interface SettingsViewProps {
   settings: MadrasaSettings;
@@ -252,7 +252,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       if (newAdminPassword.trim()) {
         fetch('https://api.mbasofthub.com/api/saas/update-tenant-password', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             domain: getTenantDomain(),
             username: adminUsername.trim().toLowerCase(),
@@ -2213,9 +2213,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <input
                   type={showFinancialPin ? 'text' : 'password'}
                   maxLength={8}
-                  value={formData.financialPin || '1234'}
+                  value={formData.financialPin && !String(formData.financialPin).startsWith('s256i$') ? formData.financialPin : ''}
                   onChange={(e) => setFormData({ ...formData, financialPin: e.target.value })}
-                  placeholder="••••"
+                  placeholder={formData.financialPin ? 'New PIN (blank = keep current)' : 'Set a PIN (min 4 digits)'}
                   className="w-full text-center tracking-widest font-mono text-base font-bold bg-white dark:bg-stone-900 border border-amber-300 dark:border-amber-700/60 rounded-xl px-3 pe-14 py-2 text-amber-950 dark:text-amber-200 focus:ring-2 focus:ring-amber-500"
                 />
                 <button

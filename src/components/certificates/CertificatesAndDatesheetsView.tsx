@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 import { StudentCertificate, ExamDatesheetItem, Student, Teacher } from '../../types';
-import { createWhatsAppLink } from '../../utils/formatters';
+import { createWhatsAppLink, getLocalTodayIso, toLocalIsoDate } from '../../utils/formatters';
 import {
   Award,
   Calendar,
@@ -94,7 +94,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     fatherNameUrdu: defaultStudent?.fatherNameUrdu || 'محمد اسحاق',
     admissionNo: defaultStudent?.admissionNo || 'STD-0042',
     className: classes.find((c) => c.id === defaultStudent?.classId)?.name || 'Class 10',
-    issueDate: new Date().toISOString().split('T')[0],
+    issueDate: getLocalTodayIso(),
     conduct: 'Exemplary',
     remarks: '',
     remarksUrdu: '',
@@ -128,7 +128,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     designation: 'سینئر مدرس / سبجیکٹ اسپیشلسٹ',
     department: 'شعبہ علومِ اسلامیہ و عصریہ',
     periodFrom: '2022-03-01',
-    periodTo: new Date().toISOString().split('T')[0],
+    periodTo: getLocalTodayIso(),
     // DMC specifics
     examTitle: 'سالانہ امتحانات تعلیمی سیشن 2026',
     marksData: DEFAULT_DMC_SUBJECTS,
@@ -225,7 +225,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
       designation: tch.designation || 'سینئر مدرس',
       department: tch.subjectSpecialty || 'شعبہ تدریس',
       periodFrom: tch.joiningDate || '2022-01-01',
-      periodTo: new Date().toISOString().split('T')[0],
+      periodTo: getLocalTodayIso(),
       fatherName: '—',
       fatherNameUrdu: '—',
       className: tch.subjectSpecialty || 'Faculty',
@@ -419,7 +419,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     const dt = iso ? new Date(`${iso}T00:00:00`) : new Date();
     return Number.isNaN(dt.getTime()) ? 'Monday' : dt.toLocaleDateString('en-US', { weekday: 'long' });
   };
-  const defaultDsDate = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
+  const defaultDsDate = toLocalIsoDate(new Date(Date.now() + 7 * 86400000));
 
   // ===================== 2. DATE SHEET GENERATOR STATE =====================
   const [datesheetItems, setDatesheetItems] = useState<ExamDatesheetItem[]>(() => dataService.getDatesheetItems());

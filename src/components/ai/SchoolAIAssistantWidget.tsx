@@ -36,7 +36,7 @@ import {
 } from 'lucide-react';
 import { dataService } from '../../services/dataService';
 import { useLanguage } from '../../context/LanguageContext';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
 import { User, MadrasaSettings, StoreProduct } from '../../types';
 import {
   SaasLanguageMode,
@@ -188,34 +188,33 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
     const fees = dataService.getFees();
     const transactions = dataService.getTransactions();
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalTodayIso();
 
-    // Attendance rate
+    // Attendance rate — real records only; null when nothing is marked yet.
     const todayRecords = attendance.filter((r) => r.date === today);
     const presentCount = todayRecords.filter((r) => r.status === 'Present').length;
     const absentCount = todayRecords.filter((r) => r.status === 'Absent').length;
-    const attendanceRate =
-      todayRecords.length > 0 ? Math.round((presentCount / todayRecords.length) * 100) : 88;
+    const attendanceRate: number | null =
+      todayRecords.length > 0 ? Math.round((presentCount / todayRecords.length) * 100) : null;
 
-    // Fees
+    // Fees — collected from this month's receipts; pending from the fee
+    // engine's remaining balances (same numbers as the Fees screen).
     const nowMonth = new Date().getMonth() + 1;
     const nowYear = new Date().getFullYear();
     const paidFees = fees.filter(
       (f) => f.periodYear === nowYear && f.periodMonth === nowMonth && (f.amountPaid || 0) > 0
     );
     const totalPaid = paidFees.reduce((acc, f) => acc + (f.amountPaid || 0), 0);
-    const pendingFees = fees.filter((f) => (f.monthlyFee || 0) - (f.amountPaid || 0) > 0);
-    const totalPending = pendingFees.reduce(
-      (acc, f) => acc + Math.max(0, (f.monthlyFee || 0) - (f.amountPaid || 0)),
-      0
-    );
+    const totalPending = students
+      .filter((st) => st.status !== 'Graduated' && st.status !== 'LeftMadrasa')
+      .reduce((acc, st) => acc + dataService.getStudentEffectiveFeeDetails(st, nowMonth, nowYear, students, fees).remainingBalance, 0);
 
     // Hifz
     const todayProgress = progress.filter((p) => p.reportDate === today);
     const avgTajweed =
       todayProgress.length > 0
         ? (todayProgress.reduce((acc, p) => acc + (p.rating || 5), 0) / todayProgress.length).toFixed(1)
-        : '4.8';
+        : '—';
 
     // Fund balance
     const income = transactions
@@ -228,17 +227,19 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
 
     return {
       totalStudents: students.length,
-      activeStudents: students.filter((s) => s.status === 'Regular' || s.status === 'New').length,
+      activeStudents: students.filter((s) => s.status !== 'Graduated' && s.status !== 'LeftMadrasa').length,
       totalTeachers: teachers.length,
       totalClasses: classes.length,
       attendanceRate,
-      presentCount: presentCount > 0 ? presentCount : Math.round(students.length * 0.88),
-      absentCount: absentCount > 0 ? absentCount : Math.round(students.length * 0.12),
-      monthlyFeeCollected: totalPaid > 0 ? totalPaid : 145000,
-      totalPendingFees: totalPending > 0 ? totalPending : 38000,
-      hifzLessonsToday: todayProgress.length > 0 ? todayProgress.length : 24,
+      attendanceRateLabel: attendanceRate === null ? 'Not marked yet' : `${attendanceRate}%`,
+      presentCount,
+      absentCount,
+      markedToday: todayRecords.length,
+      monthlyFeeCollected: totalPaid,
+      totalPendingFees: totalPending,
+      hifzLessonsToday: todayProgress.length,
       avgTajweed,
-      netBalance: netBalance !== 0 ? netBalance : 85000,
+      netBalance,
     };
   }, [isOpen, statsTick]);
 
@@ -723,6 +724,133 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
     const respondInUrdu = queryLang === 'ur_script';
     const isRoman = queryLang === 'roman_urdu';
     const detectedLang: 'ur' | 'en' | 'roman' = respondInUrdu ? 'ur' : isRoman ? 'roman' : 'en';
+
+    // 0. DATA-QUESTION INTENT LAYER — count/total questions are answered
+    // from live school data locally, before how-to guides, autonomous
+    // actions, or any cloud AI path. Numbers here are always real.
+    const dataAnswer = ((): Omit<Message, 'id' | 'role' | 'time'> | null => {
+      const asksCount = /(how many|kitne|kitna|kitni|total|count|kul kitne|kul kitna|تعداد|کتنے|کتنا|کتنی)/i.test(q);
+      const asksAmount = /(how much|kitni fee|kitna paisa|kitni wasooli|collected|pending|baqaya|arrears|defaulter|due)/i.test(q);
+      if (!asksCount && !asksAmount) return null;
+
+      const studentsAll = dataService.getStudents();
+      const activeStudents = studentsAll.filter((s) => s.status !== 'Graduated' && s.status !== 'LeftMadrasa');
+      const teachersAll = dataService.getTeachers();
+      const classesAll = dataService.getClasses();
+      const nowM = new Date().getMonth() + 1;
+      const nowY = new Date().getFullYear();
+
+      if (/(student|talib|bach|enrolled|enrollment|dakhil|طالب|بچ)/i.test(q)) {
+        const feeDueCount = activeStudents.filter(
+          (s) => dataService.getStudentEffectiveFeeDetails(s, nowM, nowY).remainingBalance > 0
+        ).length;
+        return {
+          detectedLang,
+          text: respondInUrdu
+            ? `اس وقت اسکول میں **${activeStudents.length}** فعال طلباء زیرِ تعلیم ہیں (کل ریکارڈ: ${studentsAll.length})۔ ان میں سے **${feeDueCount}** طلباء کی اس ماہ کی فیس باقی ہے۔`
+            : isRoman
+            ? `Is waqt school me **${activeStudents.length}** active students parh rahe hain (kul record: ${studentsAll.length}). In me se **${feeDueCount}** students ki is mah ki fee baqi hai.`
+            : `There are **${activeStudents.length}** active students currently enrolled (${studentsAll.length} total records). **${feeDueCount}** of them still have a fee balance this month.`,
+          metrics: [
+            { label: 'Active Students', value: String(activeStudents.length), color: 'text-emerald-400' },
+            { label: 'Fee Pending', value: String(feeDueCount), color: 'text-amber-400' },
+            { label: 'Classes', value: String(classesAll.length), color: 'text-cyan-400' },
+          ],
+          actions: [{ label: isRoman ? '🎓 Students Desk Kholo' : respondInUrdu ? '🎓 طلباء ماڈیول کھولیں' : 'Open Students Desk', tab: 'students' }],
+        };
+      }
+
+      if (/(teacher|ustad|faculty|استاد|اساتذہ)/i.test(q)) {
+        return {
+          detectedLang,
+          text: respondInUrdu
+            ? `اسکول میں کل **${teachersAll.length}** اساتذہ رجسٹرڈ ہیں، اور **${classesAll.length}** کلاسیں فعال ہیں۔`
+            : isRoman
+            ? `School me kul **${teachersAll.length}** teachers registered hain, aur **${classesAll.length}** classes active hain.`
+            : `The school has **${teachersAll.length}** registered teachers across **${classesAll.length}** active classes.`,
+          metrics: [
+            { label: 'Teachers', value: String(teachersAll.length), color: 'text-emerald-400' },
+            { label: 'Classes', value: String(classesAll.length), color: 'text-cyan-400' },
+          ],
+          actions: [{ label: isRoman ? '👨‍🏫 Teachers Kholo' : respondInUrdu ? '👨‍🏫 اساتذہ کھولیں' : 'Open Teachers', tab: 'teachers' }],
+        };
+      }
+
+      if (/(attendance|hazri|hazir|present|absent|حاضری|حاضر|غیر حاضر)/i.test(q)) {
+        const summary = dataService.getDailyAttendanceSummary(getLocalTodayIso());
+        const rateText = summary.marked > 0 ? `${summary.rateMarked}%` : null;
+        return {
+          detectedLang,
+          text:
+            summary.marked === 0
+              ? respondInUrdu
+                ? `آج ابھی تک حاضری درج نہیں ہوئی۔ کل **${summary.enrolled}** فعال طلباء ہیں — حاضری لگتے ہی شرح یہاں نظر آئے گی۔`
+                : isRoman
+                ? `Aaj abhi tak hazri darj nahi hui. Kul **${summary.enrolled}** active students hain — hazri lagte hi rate yahan nazar ayega.`
+                : `Attendance has not been marked yet today. There are **${summary.enrolled}** active students — the rate will appear once registers are saved.`
+              : respondInUrdu
+              ? `آج کی حاضری: **${summary.present} حاضر**، **${summary.absent} غیر حاضر**، ${summary.late} لیٹ، ${summary.leave} رخصت — شرح **${rateText}** (${summary.marked} طلباء کی حاضری درج)۔`
+              : isRoman
+              ? `Aaj ki hazri: **${summary.present} Present**, **${summary.absent} Absent**, ${summary.late} Late, ${summary.leave} Leave — rate **${rateText}** (${summary.marked} students ki hazri darj).`
+              : `Today's attendance: **${summary.present} present**, **${summary.absent} absent**, ${summary.late} late, ${summary.leave} on leave — rate **${rateText}** (${summary.marked} students marked).`,
+          metrics: [
+            { label: 'Present', value: String(summary.present), color: 'text-emerald-400' },
+            { label: 'Absent', value: String(summary.absent), color: 'text-rose-400' },
+            { label: 'Rate', value: rateText || '—', color: 'text-cyan-400' },
+          ],
+          actions: [{ label: isRoman ? '📋 Attendance Kholo' : respondInUrdu ? '📋 حاضری کھولیں' : 'Open Attendance', tab: 'attendance' }],
+        };
+      }
+
+      if (/(fee|wasool|collected|pending|baqaya|arrears|defaulter|due|فیس|بقایا|وصول)/i.test(q)) {
+        const feesAll = dataService.getFees();
+        const collected = feesAll
+          .filter((f) => f.periodMonth === nowM && f.periodYear === nowY)
+          .reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0);
+        let pending = 0;
+        let defaulterCount = 0;
+        for (const s of activeStudents) {
+          const eff = dataService.getStudentEffectiveFeeDetails(s, nowM, nowY, studentsAll, feesAll);
+          if (eff.remainingBalance > 0) {
+            pending += eff.remainingBalance;
+            defaulterCount++;
+          }
+        }
+        return {
+          detectedLang,
+          text: respondInUrdu
+            ? `اس ماہ فیس وصولی **${formatCurrency(collected)}** ہے۔ باقی بقایا جات **${formatCurrency(pending)}** ہیں، جو **${defaulterCount}** طلباء کے ذمے ہیں۔`
+            : isRoman
+            ? `Is mah fee wasooli **${formatCurrency(collected)}** hai. Baqi baqaya jaat **${formatCurrency(pending)}** hain, jo **${defaulterCount}** students ke zimme hain.`
+            : `Fee collected this month is **${formatCurrency(collected)}**. Pending dues total **${formatCurrency(pending)}** across **${defaulterCount}** students.`,
+          metrics: [
+            { label: 'Collected', value: formatCurrency(collected), color: 'text-emerald-400' },
+            { label: 'Pending', value: formatCurrency(pending), color: 'text-amber-400' },
+            { label: 'Defaulters', value: String(defaulterCount), color: 'text-rose-400' },
+          ],
+          actions: [{ label: isRoman ? '💳 Fees Kholo' : respondInUrdu ? '💳 فیس کھولیں' : 'Open Fees', tab: 'fees' }],
+        };
+      }
+
+      if (/(class|classes|کلاس)/i.test(q)) {
+        return {
+          detectedLang,
+          text: respondInUrdu
+            ? `اسکول میں **${classesAll.length}** کلاسیں فعال ہیں، جن میں **${activeStudents.length}** طلباء زیرِ تعلیم ہیں۔`
+            : isRoman
+            ? `School me **${classesAll.length}** classes active hain, jin me **${activeStudents.length}** students parh rahe hain.`
+            : `The school runs **${classesAll.length}** active classes with **${activeStudents.length}** enrolled students.`,
+          metrics: [
+            { label: 'Classes', value: String(classesAll.length), color: 'text-emerald-400' },
+            { label: 'Students', value: String(activeStudents.length), color: 'text-cyan-400' },
+          ],
+          actions: [{ label: isRoman ? '🏫 Classes Kholo' : respondInUrdu ? '🏫 کلاسیں کھولیں' : 'Open Classes', tab: 'classes' }],
+        };
+      }
+
+      return null;
+    })();
+    if (dataAnswer) return dataAnswer;
 
     // 0A. AUTONOMOUS ACTION 1: Add Student(s) directly into database
     const addStudentResult = executeSchoolAddStudent(userQuery);
@@ -1210,18 +1338,18 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
     ) {
       let text = '';
       if (isRoman) {
-        text = `📋 **Daily Attendance Lagane Ka Tariqa:**\n1. **'Daily Attendance'** tab par jayein.\n2. Apni class aur section select karein.\n3. Har student ke samnay **Present (P)**, **Absent (A)** ya **Leave (L)** mark karein.\n4. Jaldi ke liye **'Mark All Present'** button dabayein.\n5. **Save** par click karein — absent students ki list foran parents SMS alert ke liye tayyar ho jayegi!\n\n- Aaj Ki Attendance Ratio: **${liveStats.attendanceRate}%**\n- Present: **${liveStats.presentCount}** | Absent: **${liveStats.absentCount}**`;
+        text = `📋 **Daily Attendance Lagane Ka Tariqa:**\n1. **'Daily Attendance'** tab par jayein.\n2. Apni class aur section select karein.\n3. Har student ke samnay **Present (P)**, **Absent (A)** ya **Leave (L)** mark karein.\n4. Jaldi ke liye **'Mark All Present'** button dabayein.\n5. **Save** par click karein — absent students ki list foran parents SMS alert ke liye tayyar ho jayegi!\n\n- Aaj Ki Attendance Ratio: **${liveStats.attendanceRateLabel}**\n- Present: **${liveStats.presentCount}** | Absent: **${liveStats.absentCount}**`;
       } else if (respondInUrdu) {
-        text = `📋 **روزانہ حاضری لگانے کا طریقہ کار:**\n1. سائیڈ مینو سے **'روزانہ حاضری' (Attendance)** منتخب کریں۔\n2. مطلوبہ کلاس یا سیکشن کا انتخاب کریں۔\n3. طلباء کے ناموں کے سامنے **حاضر (P)**، **غیر حاضر (A)** یا **رخصت (L)** مارک کریں۔\n4. 1-کلک میں تمام حاضر کرنے کے لیے **'سب حاضر (Mark All Present)'** دبائیں۔\n5. **'محفوظ کریں'** پر کلک کرتے ہی غیر حاضر طلباء کی لسٹ خودکار والدین کو SMS الرٹ کے لیے تیار ہو جائے گی!\n\n- آج کی اوسط حاضری شرح: **${liveStats.attendanceRate}%**\n- آج حاضر طلباء: **${liveStats.presentCount}** | غیر حاضر: **${liveStats.absentCount}**`;
+        text = `📋 **روزانہ حاضری لگانے کا طریقہ کار:**\n1. سائیڈ مینو سے **'روزانہ حاضری' (Attendance)** منتخب کریں۔\n2. مطلوبہ کلاس یا سیکشن کا انتخاب کریں۔\n3. طلباء کے ناموں کے سامنے **حاضر (P)**، **غیر حاضر (A)** یا **رخصت (L)** مارک کریں۔\n4. 1-کلک میں تمام حاضر کرنے کے لیے **'سب حاضر (Mark All Present)'** دبائیں۔\n5. **'محفوظ کریں'** پر کلک کرتے ہی غیر حاضر طلباء کی لسٹ خودکار والدین کو SMS الرٹ کے لیے تیار ہو جائے گی!\n\n- آج کی اوسط حاضری شرح: **${liveStats.attendanceRateLabel}**\n- آج حاضر طلباء: **${liveStats.presentCount}** | غیر حاضر: **${liveStats.absentCount}**`;
       } else {
-        text = `📋 **How to Mark Daily Attendance:**\n1. Go to the **'Daily Attendance'** tab.\n2. Select your grade/class section.\n3. Mark each student as **Present (P)**, **Absent (A)**, or **Leave (L)**.\n4. Use the 1-click **'Mark All Present'** button to speed up the register.\n5. Click **Save** — absent alerts can be dispatched to parents immediately!\n\n- Today Attendance Ratio: **${liveStats.attendanceRate}%**\n- Present: **${liveStats.presentCount}** | Absent: **${liveStats.absentCount}**`;
+        text = `📋 **How to Mark Daily Attendance:**\n1. Go to the **'Daily Attendance'** tab.\n2. Select your grade/class section.\n3. Mark each student as **Present (P)**, **Absent (A)**, or **Leave (L)**.\n4. Use the 1-click **'Mark All Present'** button to speed up the register.\n5. Click **Save** — absent alerts can be dispatched to parents immediately!\n\n- Today Attendance Ratio: **${liveStats.attendanceRateLabel}**\n- Present: **${liveStats.presentCount}** | Absent: **${liveStats.absentCount}**`;
       }
 
       return {
         detectedLang,
         text,
         metrics: [
-          { label: isRoman ? 'Attendance %' : respondInUrdu ? 'حاضری شرح' : 'Attendance %', value: `${liveStats.attendanceRate}%`, color: 'text-emerald-400' },
+          { label: isRoman ? 'Attendance %' : respondInUrdu ? 'حاضری شرح' : 'Attendance %', value: `${liveStats.attendanceRateLabel}`, color: 'text-emerald-400' },
           { label: isRoman ? 'Present' : respondInUrdu ? 'حاضر' : 'Present', value: String(liveStats.presentCount), color: 'text-cyan-400' },
           { label: isRoman ? 'Absent' : respondInUrdu ? 'غیر حاضر' : 'Absent', value: String(liveStats.absentCount), color: 'text-rose-400' },
         ],
@@ -1441,7 +1569,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
         liveContext: {
           schoolName: settings?.schoolNameEn || settings?.madrasaNameEn || 'School Portal',
           totalStudents: liveStats.totalStudents,
-          attendanceRate: `${liveStats.attendanceRate}%`,
+          attendanceRate: `${liveStats.attendanceRateLabel}`,
           presentToday: liveStats.presentCount,
           absentToday: liveStats.absentCount,
           monthlyFeeCollected: liveStats.monthlyFeeCollected,

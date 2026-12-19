@@ -708,6 +708,17 @@ export const FeesView: React.FC<FeesViewProps> = ({
                       {selectedFeeInfo.concessionPct}% ({selectedFeeInfo.concessionReason || 'Concession'})
                     </div>
                   )}
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span>{language === 'en' ? 'Tuition' : 'ٹیوشن'}: {formatCurrency(selectedFeeInfo.discountedTuition)}</span>
+                    {selectedFeeInfo.transportFee > 0 && (
+                      <span>{language === 'en' ? 'Transport' : 'ٹرانسپورٹ'}: {formatCurrency(selectedFeeInfo.transportFee)}</span>
+                    )}
+                    {selectedFeeInfo.creditApplied > 0 && (
+                      <span className="text-indigo-700 dark:text-indigo-300">
+                        {language === 'en' ? 'Credit Applied' : 'کریڈٹ لاگو'}: −{formatCurrency(selectedFeeInfo.creditApplied)}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex flex-wrap justify-between gap-2 font-bold">
                     <span>{language === 'en' ? 'Net Payable' : 'قابل ادا رقم'}: {formatCurrency(selectedFeeInfo.netDue)}</span>
                     <span>{language === 'en' ? 'Paid Earlier' : 'سابقہ ادا'}: {formatCurrency(selectedFeeInfo.paidAmount)}</span>
@@ -715,9 +726,9 @@ export const FeesView: React.FC<FeesViewProps> = ({
                       {language === 'en' ? 'Remaining' : 'بقایا'}: {formatCurrency(selectedFeeInfo.remainingBalance)}
                     </span>
                   </div>
-                  {Number(selectedStudent.advanceCredit || 0) > 0 && (
+                  {selectedFeeInfo.advanceCreditAvailable > 0 && (
                     <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
-                      {language === 'en' ? 'Available Advance Wallet Credit:' : 'موجود پیشگی کریڈٹ:'} {formatCurrency(Number(selectedStudent.advanceCredit || 0))}
+                      {language === 'en' ? 'Available Advance Wallet Credit:' : 'موجود پیشگی کریڈٹ:'} {formatCurrency(selectedFeeInfo.advanceCreditAvailable)}
                     </div>
                   )}
                   {selectedFeeInfo.remainingBalance <= 0 && (
