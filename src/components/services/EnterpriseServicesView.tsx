@@ -160,7 +160,7 @@ export const EnterpriseServicesView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-stone-900 via-indigo-950 to-stone-950 p-6 sm:p-8 text-white shadow-2xl border border-indigo-500/20">
+      <div className="preserve-dark relative overflow-hidden rounded-3xl bg-gradient-to-br from-stone-900 via-indigo-950 to-stone-950 p-6 sm:p-8 text-white shadow-2xl border border-indigo-500/20">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 text-xs font-bold uppercase tracking-wider mb-2">
@@ -286,7 +286,7 @@ export const EnterpriseServicesView: React.FC = () => {
           </div>
 
           {/* Sync & Backup Action Card */}
-          <div className="p-6 rounded-3xl bg-gradient-to-r from-stone-900 via-stone-800 to-indigo-950 text-white flex flex-col md:flex-row items-center justify-between gap-6 border border-stone-700 shadow-xl">
+          <div className="preserve-dark p-6 rounded-3xl bg-gradient-to-r from-stone-900 via-stone-800 to-indigo-950 text-white flex flex-col md:flex-row items-center justify-between gap-6 border border-stone-700 shadow-xl">
             <div>
               <h3 className="text-lg font-bold flex items-center gap-2">
                 <UploadCloud className="w-5 h-5 text-indigo-400" />
@@ -363,7 +363,7 @@ export const EnterpriseServicesView: React.FC = () => {
                 <FileSpreadsheet className="w-4 h-4 text-indigo-500" />
                 {isEn ? 'Download Blank CSV Templates' : 'بلینک ایکسل / سی ایس وی ٹیمپلیٹس'}
               </h3>
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-stone-500 dark:text-stone-400">
                 Use our pre-configured CSV templates to populate your students or faculty lists in bulk.
               </p>
 
@@ -432,7 +432,7 @@ export const EnterpriseServicesView: React.FC = () => {
                 </div>
               </div>
 
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-stone-500 dark:text-stone-400">
                 Paste rows below in format: <code className="font-mono bg-stone-100 dark:bg-stone-800 px-1.5 py-0.5 rounded">FullName, FatherName, MonthlyFee, Phone</code>
               </p>
 
@@ -445,7 +445,7 @@ export const EnterpriseServicesView: React.FC = () => {
               />
 
               <div className="flex items-center justify-between pt-2">
-                <span className="text-xs text-emerald-600 font-bold">{importStatus}</span>
+                <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold">{importStatus}</span>
                 <button
                   onClick={handleBulkImport}
                   className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-2 shadow-md cursor-pointer"
@@ -469,7 +469,7 @@ export const EnterpriseServicesView: React.FC = () => {
                   <AlertCircle className="w-5 h-5" />
                 </div>
                 <h4 className="text-sm font-black text-stone-900 dark:text-stone-100">Fee Defaulters & Arrears</h4>
-                <p className="text-xs text-stone-500 mt-1">Detailed list of students with outstanding dues over 30 days.</p>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">Detailed list of students with outstanding dues over 30 days.</p>
               </div>
               <button
                 onClick={() => window.print()}
@@ -486,7 +486,7 @@ export const EnterpriseServicesView: React.FC = () => {
                   <Layers className="w-5 h-5" />
                 </div>
                 <h4 className="text-sm font-black text-stone-900 dark:text-stone-100">Class Enrollment Strength</h4>
-                <p className="text-xs text-stone-500 mt-1">Class-wise and section-wise capacity, active and leave students.</p>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">Class-wise and section-wise capacity, active and leave students.</p>
               </div>
               <button
                 onClick={() => window.print()}
@@ -503,7 +503,7 @@ export const EnterpriseServicesView: React.FC = () => {
                   <Clock className="w-5 h-5" />
                 </div>
                 <h4 className="text-sm font-black text-stone-900 dark:text-stone-100">Teacher Workload Matrix</h4>
-                <p className="text-xs text-stone-500 mt-1">Periods per week, multi-class assignments, and clash audits.</p>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">Periods per week, multi-class assignments, and clash audits.</p>
               </div>
               <button
                 onClick={() => window.print()}
@@ -520,7 +520,7 @@ export const EnterpriseServicesView: React.FC = () => {
                   <Sparkles className="w-5 h-5" />
                 </div>
                 <h4 className="text-sm font-black text-stone-900 dark:text-stone-100">Academic Merit Gazette</h4>
-                <p className="text-xs text-stone-500 mt-1">Term exams position holders, distinction awards, and pass rates.</p>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">Term exams position holders, distinction awards, and pass rates.</p>
               </div>
               <button
                 onClick={() => window.print()}
@@ -580,7 +580,7 @@ export const EnterpriseServicesView: React.FC = () => {
                     <FileCheck className="w-4 h-4 text-emerald-500" />
                   </div>
                   <h4 className="text-sm font-black text-stone-900 dark:text-stone-100">{res.title}</h4>
-                  <p className="text-xs text-stone-500 mt-1">{res.desc}</p>
+                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">{res.desc}</p>
                 </div>
 
                 <button
@@ -637,7 +637,7 @@ export const EnterpriseServicesView: React.FC = () => {
                 <h4 className="text-sm font-black text-stone-900 dark:text-stone-100">
                   {isEn ? 'Book Free Video Training for Staff' : 'اسٹاف اور ایڈمن کے لیے لائیو ٹریننگ'}
                 </h4>
-                <p className="text-xs text-stone-500">
+                <p className="text-xs text-stone-500 dark:text-stone-400">
                   Interactive 45-minute Google Meet/Zoom session covering timetable generation, exam entry, and fee reconciliation.
                 </p>
                 <button
@@ -674,7 +674,7 @@ export const EnterpriseServicesView: React.FC = () => {
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-stone-500">Run an instant integrity check on database indices, photos, and roles.</p>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">Run an instant integrity check on database indices, photos, and roles.</p>
                 )}
               </div>
             </div>
@@ -685,7 +685,7 @@ export const EnterpriseServicesView: React.FC = () => {
                 <LifeBuoy className="w-5 h-5 text-indigo-600" />
                 {isEn ? 'Submit Priority VIP Support Ticket' : 'ترجیحی وی آئی پی سپورٹ ٹکٹ درج کریں'}
               </h3>
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-stone-500 dark:text-stone-400">
                 Guaranteed 15-minute response time by our dedicated engineering team for critical school ERP issues.
               </p>
 
@@ -716,7 +716,7 @@ export const EnterpriseServicesView: React.FC = () => {
                 >
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="font-bold text-stone-500 block mb-1">Issue Category</label>
+                      <label className="font-bold text-stone-500 dark:text-stone-400 block mb-1">Issue Category</label>
                       <select className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl">
                         <option>Timetable & Multi-Class Scheduling</option>
                         <option>Fee Challan & Concessions</option>
@@ -726,7 +726,7 @@ export const EnterpriseServicesView: React.FC = () => {
                       </select>
                     </div>
                     <div>
-                      <label className="font-bold text-stone-500 block mb-1">Priority SLA</label>
+                      <label className="font-bold text-stone-500 dark:text-stone-400 block mb-1">Priority SLA</label>
                       <select
                         value={ticketPriority}
                         onChange={(e) => setTicketPriority(e.target.value as any)}
@@ -740,7 +740,7 @@ export const EnterpriseServicesView: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="font-bold text-stone-500 block mb-1">Ticket Subject</label>
+                    <label className="font-bold text-stone-500 dark:text-stone-400 block mb-1">Ticket Subject</label>
                     <input
                       type="text"
                       required
@@ -752,7 +752,7 @@ export const EnterpriseServicesView: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="font-bold text-stone-500 block mb-1">Detailed Description</label>
+                    <label className="font-bold text-stone-500 dark:text-stone-400 block mb-1">Detailed Description</label>
                     <textarea
                       rows={4}
                       required
