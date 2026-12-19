@@ -939,18 +939,24 @@ export const StudentParentPortalView: React.FC = () => {
                               <span>-{formatCurrency(pd.creditApplied)}</span>
                             </div>
                           )}
+                          {pd.lateFine > 0 && (
+                            <div className="flex justify-between text-rose-700">
+                              <span>Late Fine:</span>
+                              <span>+{formatCurrency(pd.lateFine)}</span>
+                            </div>
+                          )}
                           <div className="flex justify-between pt-1 border-t font-black text-xs text-emerald-800">
                             <span>Total Payable:</span>
-                            <span>{formatCurrency(pd.netDue)}</span>
+                            <span>{formatCurrency(pd.netDueWithFine)}</span>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-stone-500">Paid:</span>
                             <span>{formatCurrency(activeChallan.amountPaid)}</span>
                           </div>
-                          {pd.remainingBalance > 0 && (
+                          {pd.remainingWithFine > 0 && (
                             <div className="flex justify-between font-bold text-rose-700">
                               <span>Remaining:</span>
-                              <span>{formatCurrency(pd.remainingBalance)}</span>
+                              <span>{formatCurrency(pd.remainingWithFine)}</span>
                             </div>
                           )}
                         </>
