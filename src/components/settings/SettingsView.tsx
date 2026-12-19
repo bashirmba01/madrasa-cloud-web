@@ -670,7 +670,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
                                   selected
                                     ? 'border-stone-900 dark:border-white bg-white dark:bg-stone-700 shadow-xs'
-                                    : 'border-stone-200 dark:border-stone-700 bg-white/60 dark:bg-stone-800/60 hover:bg-white'
+                                    : 'border-stone-200 dark:border-stone-700 bg-white/60 dark:bg-stone-800/60 hover:bg-white dark:hover:bg-stone-700'
                                 }`}
                               >
                                 <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: preset.primaryHex }} />
@@ -1382,7 +1382,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
 
                 {/* Scaled Luxury DMC Card Container */}
-                <div className="p-3 sm:p-5 rounded-2xl bg-stone-950/80 border border-amber-500/20 shadow-inner overflow-x-auto">
+                <div className="preserve-dark p-3 sm:p-5 rounded-2xl bg-stone-950/80 border border-amber-500/20 shadow-inner overflow-x-auto">
                   <div
                     className={`max-w-2xl mx-auto p-5 sm:p-6 rounded-2xl bg-white text-stone-900 shadow-2xl border-4 relative overflow-hidden transition-all ${
                       (formData.dmcTheme || 'gold_luxury') === 'gold_luxury'
@@ -1470,7 +1470,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             : formData.dmcTheme === 'classic_emerald'
                             ? 'bg-emerald-800 text-white'
                             : formData.dmcTheme === 'modern_minimal'
-                            ? 'bg-stone-900 text-white'
+                            ? 'preserve-dark bg-stone-900 text-white'
                             : 'bg-amber-700 text-white'
                         }`}>
                           <tr>
@@ -1531,9 +1531,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       ) : <div />}
 
                       {formData.dmcShowQrCode !== false && (
-                        <div className="flex items-center gap-2 p-1.5 rounded-lg border border-stone-200 bg-white shadow-xs">
+                        <div className="flex items-center gap-2 p-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white shadow-xs">
                           <QrCode className="w-10 h-10 text-stone-900" />
-                          <div className="text-[8px] font-mono text-stone-500 leading-tight">
+                          <div className="text-[8px] font-mono text-stone-500 dark:text-stone-400 leading-tight">
                             <span className="font-bold block text-stone-900">VERIFIED</span>
                             <span>Scan to authenticate</span>
                           </div>
@@ -1546,17 +1546,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <div className="grid grid-cols-3 gap-4 pt-6 text-center text-[10px]">
                         <div>
                           <div className="border-b border-stone-400 pb-1 font-serif italic text-stone-700 font-bold">Tariq Mehmood</div>
-                          <span className="text-[9px] text-stone-500 uppercase font-semibold">Class Incharge</span>
+                          <span className="text-[9px] text-stone-500 dark:text-stone-400 uppercase font-semibold">Class Incharge</span>
                         </div>
                         <div className="flex flex-col items-center">
                           <div className="w-8 h-8 rounded-full border border-dashed border-amber-600/50 flex items-center justify-center text-[7px] text-amber-700 font-black uppercase">
                             SEAL
                           </div>
-                          <span className="text-[9px] text-stone-500 uppercase font-semibold">Official Seal</span>
+                          <span className="text-[9px] text-stone-500 dark:text-stone-400 uppercase font-semibold">Official Seal</span>
                         </div>
                         <div>
                           <div className="border-b border-stone-400 pb-1 font-serif italic text-stone-700 font-bold">Dr. H. M. Yaseen</div>
-                          <span className="text-[9px] text-stone-500 uppercase font-semibold">Principal / Controller</span>
+                          <span className="text-[9px] text-stone-500 dark:text-stone-400 uppercase font-semibold">Principal / Controller</span>
                         </div>
                       </div>
                     )}
@@ -1699,7 +1699,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           type="checkbox"
                           checked={isChecked}
                           onChange={e => setFormData({ ...formData, [item.key]: e.target.checked })}
-                          className="rounded text-blue-600 focus:ring-blue-500 h-4 w-4"
+                          className="rounded text-blue-600 dark:text-blue-400 focus:ring-blue-500 h-4 w-4"
                         />
                       </label>
                     );
@@ -1737,7 +1737,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
 
                 {/* Card Canvas */}
-                <div className="p-4 sm:p-6 rounded-2xl bg-stone-950/80 border border-blue-500/20 shadow-inner flex justify-center items-center overflow-x-auto">
+                <div className="preserve-dark p-4 sm:p-6 rounded-2xl bg-stone-950/80 border border-blue-500/20 shadow-inner flex justify-center items-center overflow-x-auto">
                   {/* Card Container */}
                   <div
                     className={`preserve-dark rounded-2xl shadow-2xl text-white relative overflow-hidden transition-all border-2 ${
@@ -1962,7 +1962,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       className={`py-1.5 px-2 rounded-xl border text-center font-bold text-xs transition-all cursor-pointer ${
                         (formData.teacherCardOrientation || 'vertical') === 'vertical'
                           ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                          : 'bg-white dark:bg-stone-800 border-stone-200 text-stone-700 dark:text-stone-300'
+                          : 'bg-white dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300'
                       }`}
                     >
                       Vertical (Badge)
@@ -1973,7 +1973,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       className={`py-1.5 px-2 rounded-xl border text-center font-bold text-xs transition-all cursor-pointer ${
                         formData.teacherCardOrientation === 'horizontal'
                           ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                          : 'bg-white dark:bg-stone-800 border-stone-200 text-stone-700 dark:text-stone-300'
+                          : 'bg-white dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300'
                       }`}
                     >
                       Horizontal (Wallet)
@@ -2036,7 +2036,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
 
                 {/* Card Canvas */}
-                <div className="p-4 sm:p-6 rounded-2xl bg-stone-950/80 border border-emerald-500/20 shadow-inner flex justify-center items-center overflow-x-auto">
+                <div className="preserve-dark p-4 sm:p-6 rounded-2xl bg-stone-950/80 border border-emerald-500/20 shadow-inner flex justify-center items-center overflow-x-auto">
                   {/* Card Container */}
                   <div
                     className={`preserve-dark rounded-2xl shadow-2xl text-white relative overflow-hidden transition-all border-2 ${

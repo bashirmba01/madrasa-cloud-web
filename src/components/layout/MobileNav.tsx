@@ -52,7 +52,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ currentTab, onTabChange, r
               className={`flex flex-col items-center gap-1 py-1.5 px-3 rounded-xl transition-all duration-200 cursor-pointer relative ${
                 isActive
                   ? 'text-emerald-700 dark:text-[#39FFC8] font-black'
-                  : 'text-stone-500 hover:text-stone-900 dark:hover:text-[#9CFFE3]'
+                  : 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#9CFFE3]'
               }`}
             >
               {/* Active Neon Aura Pill */}

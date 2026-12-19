@@ -20,7 +20,7 @@ export const ChartEmptyState: React.FC<{ label: string }> = ({ label }) => (
  */
 export const Sparkline: React.FC<{ values: number[]; stroke?: string; fill?: string; width?: number; height?: number }> = ({
   values,
-  stroke = '#10b981',
+  stroke = 'var(--chart-line-2)',
   fill = 'rgba(16,185,129,0.16)',
   width = 96,
   height = 28,
@@ -63,7 +63,7 @@ export const TrendLine: React.FC<{
   formatValue: (v: number) => string;
   emptyLabel: string;
   height?: number;
-}> = ({ points, stroke = '#f5c542', formatValue, emptyLabel, height = 120 }) => {
+}> = ({ points, stroke = 'var(--chart-line)', formatValue, emptyLabel, height = 120 }) => {
   const present = points.filter((p) => p.value !== null);
   if (present.length === 0) return <ChartEmptyState label={emptyLabel} />;
   const width = 560;
@@ -101,7 +101,7 @@ export const TrendLine: React.FC<{
       {coords.map((c, i) =>
         c.y === null ? null : (
           <g key={i}>
-            <circle cx={c.x} cy={c.y} r="3.5" fill={stroke} stroke="#0b1411" strokeWidth="1.5" />
+            <circle cx={c.x} cy={c.y} r="3.5" fill={stroke} stroke="var(--chart-dot-ring)" strokeWidth="1.5" />
             <text x={c.x} y={Math.max(9, c.y - 7)} textAnchor="middle" fontSize="9" fontWeight="700" fill="currentColor" opacity="0.75">
               {formatValue(c.value as number)}
             </text>

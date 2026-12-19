@@ -627,7 +627,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
               activeSubTab === 'certificates'
                 ? 'bg-amber-600 text-white shadow-md'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
+                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
             }`}
           >
             <Award className="w-4 h-4" />
@@ -638,7 +638,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
               activeSubTab === 'datesheet'
                 ? 'bg-amber-600 text-white shadow-md'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
+                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
             }`}
           >
             <CalendarDays className="w-4 h-4" />
@@ -1016,7 +1016,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                   <button
                     onClick={() => setStudioActiveTab('controls')}
                     className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                      studioActiveTab === 'controls' ? 'bg-white dark:bg-stone-900 shadow-xs' : 'text-stone-500'
+                      studioActiveTab === 'controls' ? 'bg-white dark:bg-stone-900 shadow-xs' : 'text-stone-500 dark:text-stone-400'
                     }`}
                   >
                     {isEn ? 'Controls' : 'ترمیم'}
@@ -1024,7 +1024,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                   <button
                     onClick={() => setStudioActiveTab('preview')}
                     className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                      studioActiveTab === 'preview' ? 'bg-white dark:bg-stone-900 shadow-xs' : 'text-stone-500'
+                      studioActiveTab === 'preview' ? 'bg-white dark:bg-stone-900 shadow-xs' : 'text-stone-500 dark:text-stone-400'
                     }`}
                   >
                     {isEn ? 'Live Preview' : 'پریویو'}
@@ -1795,7 +1795,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
         <div className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto print:p-0 print:m-0 print:bg-white print:fixed print:inset-0">
           <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[96vh] flex flex-col shadow-2xl overflow-hidden border border-stone-300 print:border-none print:shadow-none print:max-w-none print:w-full print:rounded-none my-auto">
             {/* Toolbar (hidden on print) */}
-            <div className="no-print flex items-center justify-between px-6 py-4 bg-stone-900 text-white">
+            <div className="preserve-dark no-print flex items-center justify-between px-6 py-4 bg-stone-900 text-white">
               <div className="flex items-center gap-2">
                 <Printer className="w-5 h-5 text-amber-400" />
                 <span className="font-bold text-sm sm:text-base">
@@ -1989,7 +1989,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsAddDatesheetOpen(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 font-bold text-stone-600"
+                  className="flex-1 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 font-bold text-stone-600 dark:text-stone-300"
                 >
                   {isEn ? 'Cancel' : 'منسوخ'}
                 </button>

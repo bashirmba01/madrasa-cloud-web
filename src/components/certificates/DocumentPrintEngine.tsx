@@ -204,7 +204,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
       accentBg: 'bg-stone-50',
       accentText: 'text-stone-900',
       badgeBg: 'bg-stone-200 text-stone-900 border-stone-400',
-      tableHeadBg: 'bg-stone-900 text-white',
+      tableHeadBg: 'bg-[#1c1917] text-white',
       sealBorder: 'border-stone-800 text-stone-900',
       sealBg: 'bg-stone-50',
       flourishColor: 'text-stone-700',
@@ -424,7 +424,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                   {isUrdu ? 'تاریخ:' : 'Date:'} {doc.issueDate} • {isUrdu ? 'پاس #:' : 'Pass #:'} {doc.certificateNo}
                 </p>
               </div>
-              <span className="px-2.5 py-1 rounded bg-stone-900 text-white font-mono font-bold text-[10px]">
+              <span className="px-2.5 py-1 rounded bg-[#1c1917] text-white font-mono font-bold text-[10px]">
                 GATE ENTRY RECORD
               </span>
             </div>

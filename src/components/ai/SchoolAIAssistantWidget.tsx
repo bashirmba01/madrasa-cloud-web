@@ -1796,7 +1796,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
           }`}
         >
           {/* Header Bar */}
-          <div className="px-4 py-3.5 bg-gradient-to-r from-emerald-700 via-teal-700 to-stone-900 text-white flex items-center justify-between shrink-0 shadow-md">
+          <div className="preserve-dark px-4 py-3.5 bg-gradient-to-r from-emerald-700 via-teal-700 to-stone-900 text-white flex items-center justify-between shrink-0 shadow-md">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-white/15 backdrop-blur-md flex items-center justify-center text-emerald-200 border border-white/20">
                 <Bot className="w-5 h-5 text-emerald-300" />

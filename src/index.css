@@ -23,13 +23,36 @@
     --status-paid: #059669;
     --status-partial: #d97706;
     --status-due: #e11d48;
+
+    /* Theme tokens (Round 10): light defaults, .dark overrides below.
+       --ring is deep enough on white (>=4.5:1); --chart-* keep SVG
+       series readable on both surfaces. */
+    --ring: #047857;
+    --chart-line: #b45309;
+    --chart-line-2: #047857;
+    --chart-expense: #57534e;
+    --chart-dot-ring: #ffffff;
+  }
+
+  .dark {
+    --ring: #34d399;
+    --chart-line: #f5c542;
+    --chart-line-2: #10b981;
+    --chart-expense: #fbbf24;
+    --chart-dot-ring: #0b1411;
   }
 
   /* Visible keyboard focus everywhere (generator checklist) */
   :focus-visible {
-    outline: 2px solid var(--awais-ring);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
     border-radius: 6px;
+  }
+
+  /* Always-dark showcase surfaces (heroes, wallet card): native
+     controls and scrollbars inside render dark in both themes. */
+  .preserve-dark {
+    color-scheme: dark;
   }
 
   [dir="rtl"] {

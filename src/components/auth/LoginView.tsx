@@ -557,7 +557,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               <div className="flex items-center gap-1.5 shrink-0">
                 {/* Language Switcher supporting EN / UR / PS / AR */}
                 <label className="relative flex items-center gap-1 px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 text-xs font-bold border border-stone-200 dark:border-stone-700 transition-colors cursor-pointer shadow-2xs">
-                  <Languages className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <Languages className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <select
                     aria-label={tr('Select Language', 'زبان منتخب کریں', 'ژبه وټاکئ', 'اختر اللغة')}
                     value={language}
@@ -818,7 +818,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                 ) : (
                   <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 text-xs space-y-1">
                     <div className="flex items-center gap-1.5 font-bold">
-                      <BookOpen className="h-4 w-4 text-blue-600 shrink-0" />
+                      <BookOpen className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
                       <span>{isEn ? 'Student & Parent Portal:' : 'طلباء و سرپرست لاگ ان:'}</span>
                     </div>
                     <p className="text-[11px] text-stone-500 dark:text-stone-400">
@@ -874,7 +874,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                         : (isEn ? '6-Digit Authenticator Code:' : '6 ہندسوں کا سیکیورٹی کوڈ:')}
                     </label>
                     <div className="relative">
-                      <KeyRound className="absolute start-3 top-1/2 -translate-y-1/2 h-5 w-5 text-emerald-600" />
+                      <KeyRound className="absolute start-3 top-1/2 -translate-y-1/2 h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                       <input
                         type="text"
                         autoFocus

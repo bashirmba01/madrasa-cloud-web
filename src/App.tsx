@@ -618,7 +618,7 @@ const AppContent: React.FC = () => {
                   }}
                   className="w-full py-2.5 px-3 rounded-xl bg-stone-100 dark:bg-stone-800 text-xs font-bold text-stone-700 dark:text-stone-300 hover:text-emerald-600 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <Lock className="h-3.5 w-3.5 text-emerald-600" />
+                  <Lock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   {currentUser.role === 'admin' ? (isEn ? 'Switch to Teacher 🔒' : 'استاد پورٹل سوئچ کریں 🔒') : (isEn ? 'Switch to Admin 🔒' : 'ایڈمن پورٹل سوئچ کریں 🔒')}
                 </button>
               </div>

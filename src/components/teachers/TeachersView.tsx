@@ -507,7 +507,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
                   detailTab === 'students'
                     ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
-                    : 'border-transparent text-stone-500 hover:text-stone-900'
+                    : 'border-transparent text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
                 }`}
               >
                 {isEn ? `Enrolled Students (${detailStudents.length})` : `زیرِ نگرانی طلباء (${detailStudents.length})`}
@@ -519,7 +519,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
                   detailTab === 'syllabus'
                     ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
-                    : 'border-transparent text-stone-500 hover:text-stone-900'
+                    : 'border-transparent text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
                 }`}
               >
                 {isEn ? `Syllabus Topics (${detailSyllabus.length})` : `نصاب و مضامین (${detailSyllabus.length})`}
@@ -531,7 +531,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
                   detailTab === 'fees'
                     ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
-                    : 'border-transparent text-stone-500 hover:text-stone-900'
+                    : 'border-transparent text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
                 }`}
               >
                 {isEn ? `Fee Collections (${detailFees.length})` : `فیس وصولی ریکارڈ (${detailFees.length})`}
@@ -543,7 +543,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
                   detailTab === 'creds'
                     ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
-                    : 'border-transparent text-stone-500 hover:text-stone-900'
+                    : 'border-transparent text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
                 }`}
               >
                 {isEn ? 'Portal Credentials' : 'لاگ ان و پورٹل معلومات'}

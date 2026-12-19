@@ -1008,7 +1008,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       </div>
                     ))}
                     {csvPreview.valid.length > 20 && (
-                      <div className="px-3 py-2 text-stone-500 font-semibold">…{language === 'en' ? `and ${csvPreview.valid.length - 20} more` : `مزید ${csvPreview.valid.length - 20}`}</div>
+                      <div className="px-3 py-2 text-stone-500 dark:text-stone-400 font-semibold">…{language === 'en' ? `and ${csvPreview.valid.length - 20} more` : `مزید ${csvPreview.valid.length - 20}`}</div>
                     )}
                   </div>
                 </div>
@@ -1484,7 +1484,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 className={`pb-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer ${
                   activePromoTab === 'promote'
                     ? 'border-amber-500 text-amber-600 dark:text-amber-400'
-                    : 'border-transparent text-stone-500 hover:text-stone-700 dark:hover:text-stone-300'
+                    : 'border-transparent text-stone-500 dark:text-stone-400 hover:text-stone-700 dark:hover:text-stone-300'
                 }`}
               >
                 {language === 'en' ? 'Batch Class Promotion' : 'کلاس پروموشن لاگو کریں'}
@@ -1494,7 +1494,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 className={`pb-2.5 text-xs font-bold border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
                   activePromoTab === 'history'
                     ? 'border-amber-500 text-amber-600 dark:text-amber-400'
-                    : 'border-transparent text-stone-500 hover:text-stone-700 dark:hover:text-stone-300'
+                    : 'border-transparent text-stone-500 dark:text-stone-400 hover:text-stone-700 dark:hover:text-stone-300'
                 }`}
               >
                 <History className="h-3.5 w-3.5" />

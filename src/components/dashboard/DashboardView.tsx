@@ -457,7 +457,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-6 pb-20 lg:pb-8 font-sans">
       {/* Top Welcome & Quick Actions Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-emerald-800 to-teal-800 rounded-3xl p-6 text-white shadow-lg relative overflow-hidden">
+      <div className="preserve-dark flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-emerald-800 to-teal-800 rounded-3xl p-6 text-white shadow-lg relative overflow-hidden">
         <div className="relative z-10 space-y-1">
           <span className="text-emerald-200 text-xs font-semibold uppercase tracking-wider">
             {role === 'admin' ? t('AdminPanel') : t('TeacherPanel')}
@@ -572,7 +572,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 ? 'موبائل یا ٹیبلٹ پر کھولنے کے لیے وائی فائی سے کنیکٹ کر کے براؤزر میں درج کریں: '
                 : 'To access from mobile or tablet on the same Wi-Fi, open in browser: '}
               <strong className="font-mono text-cyan-600 dark:text-cyan-300">{lanUrl}</strong> •{' '}
-              <span className="text-stone-400">{isUrdu ? 'پِن: سیٹنگز میں دیکھیں' : 'PIN: Managed in Settings'}</span>
+              <span className="text-stone-500 dark:text-stone-400">{isUrdu ? 'پِن: سیٹنگز میں دیکھیں' : 'PIN: Managed in Settings'}</span>
             </p>
           </div>
         </div>
@@ -585,7 +585,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               setCopiedLan(true);
               setTimeout(() => setCopiedLan(false), 2000);
             }}
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 font-bold text-xs hover:bg-stone-100 transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 font-bold text-xs hover:bg-stone-100 dark:hover:bg-stone-700 transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
           >
             {copiedLan ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
             <span>{copiedLan ? (isUrdu ? 'کاپی ہو گیا' : 'Copied!') : (isUrdu ? 'لنک کاپی کریں' : 'Copy Link')}</span>
@@ -975,7 +975,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     return (
                       <g key={`${val}-${idx}`}>
                         <line x1={padL} y1={y} x2={chartW - padR} y2={y} stroke="currentColor" className="text-stone-200 dark:text-stone-800" strokeDasharray="4 4" />
-                        <text x={padL - 8} y={y + 3} fill="#78716c" fontSize="10" fontFamily="monospace" textAnchor="end">
+                        <text x={padL - 8} y={y + 3} fill="currentColor" className="text-stone-500 dark:text-stone-400" fontSize="10" fontFamily="monospace" textAnchor="end">
                           {val >= 1000 ? `${Math.round(val / 1000)}k` : val}
                         </text>
                       </g>
@@ -1035,8 +1035,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 width={Math.max(8, capW - 6)}
                                 height={expH}
                                 rx={Math.max(4, (capW - 6) / 2)}
-                                fill="#0c1512"
-                                fillOpacity={0.76}
+                                fill="var(--chart-expense)"
+                                fillOpacity={0.85}
                                 className="bento-capsule-bar"
                               />
                             )}
@@ -1073,7 +1073,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <text
                           x={pt.x}
                           y={chartH - 8}
-                          fill={isHovered ? '#10B981' : '#78716c'}
+                          fill={isHovered ? '#10B981' : 'currentColor'} className={isHovered ? '' : 'text-stone-500 dark:text-stone-400'}
                           fontSize={isHovered ? '11' : '9.5'}
                           fontWeight={isHovered ? 'bold' : 'normal'}
                           fontFamily="monospace"
@@ -1089,7 +1089,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {/* Hover Tooltip Overlay */}
                 {hoveredPointIndex !== null && chartPoints[hoveredPointIndex] && (
                   <div
-                    className="absolute z-20 pointer-events-none p-2.5 rounded-xl bg-stone-900/95 text-white border border-emerald-500/60 shadow-2xl backdrop-blur-md text-xs font-mono -translate-x-1/2 -translate-y-full"
+                    className="preserve-dark absolute z-20 pointer-events-none p-2.5 rounded-xl bg-stone-900/95 text-white border border-emerald-500/60 shadow-2xl backdrop-blur-md text-xs font-mono -translate-x-1/2 -translate-y-full"
                     style={{
                       left: `${(chartPoints[hoveredPointIndex].x / chartW) * 100}%`,
                       top: `${(chartPoints[hoveredPointIndex].y / chartH) * 100}%`,
@@ -1162,7 +1162,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={onNewAdmission}
-                    className="w-8 h-8 rounded-full bg-stone-950 text-white hover:scale-105 transition grid place-items-center text-xs font-black cursor-pointer"
+                    className="preserve-dark w-8 h-8 rounded-full bg-stone-950 text-white hover:scale-105 transition grid place-items-center text-xs font-black cursor-pointer"
                     title={isUrdu ? 'نیا داخلہ' : 'New Admission'}
                   >
                     +
@@ -1170,7 +1170,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={onRecordFee}
-                    className="w-8 h-8 rounded-full bg-stone-950/85 text-white hover:scale-105 transition grid place-items-center text-xs font-black cursor-pointer"
+                    className="preserve-dark w-8 h-8 rounded-full bg-stone-950/85 text-white hover:scale-105 transition grid place-items-center text-xs font-black cursor-pointer"
                     title={isUrdu ? 'فیس جمع کریں' : 'Collect Fee'}
                   >
                     $
@@ -1178,7 +1178,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate('reports')}
-                    className="w-8 h-8 rounded-full bg-stone-950/85 text-white hover:scale-105 transition grid place-items-center text-xs font-black cursor-pointer"
+                    className="preserve-dark w-8 h-8 rounded-full bg-stone-950/85 text-white hover:scale-105 transition grid place-items-center text-xs font-black cursor-pointer"
                     title={isUrdu ? 'مالی رپورٹس' : 'Reports'}
                   >
                     ↗
@@ -2008,7 +2008,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <button
               onClick={() => onNavigate('accounts')}
-              className="w-full mt-4 py-2 px-3 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 text-xs font-bold text-stone-700 dark:text-stone-300 transition-colors text-center cursor-pointer"
+              className="w-full mt-4 py-2 px-3 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-xs font-bold text-stone-700 dark:text-stone-300 transition-colors text-center cursor-pointer"
             >
               {isEn ? 'Record New Income or Expense' : 'نئی آمدنی یا خرچ درج کریں'}
             </button>
@@ -2048,7 +2048,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             {cls.department || (isEn ? 'General' : 'عام')}
                           </span>
                         </div>
-                        <p className="text-xs text-stone-500 mt-0.5">
+                        <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
                           {isEn ? 'Timing:' : 'اوقات:'} {cls.schedule || '08:00 – 01:30'} • {isEn ? 'Capacity:' : 'گنجائش:'} {cls.capacity || 35}
                         </p>
                       </div>
@@ -2071,7 +2071,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 p-5 shadow-xs space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-emerald-600" />
+            <Building2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
             <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
               {isUrdu ? 'اسکول کلاسز اور طلباء تقسیم' : 'Class Enrollment & Capacity Overview'}
             </h3>
@@ -2111,7 +2111,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden border border-stone-200 dark:border-stone-800 p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-emerald-600" />
+                <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                 <h3 className="font-bold text-sm text-stone-900 dark:text-stone-100">
                   {needsPinSetup
                     ? (isEn ? 'Set Financial PIN' : 'مالیاتی پن مقرر کریں (Set Financial PIN)')
@@ -2205,7 +2205,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ) : (
                 <div className="w-48 h-48 flex items-center justify-center text-xs text-stone-400">Loading...</div>
               )}
-              <span className="text-[11px] text-stone-500 mt-2 font-medium">
+              <span className="text-[11px] text-stone-500 dark:text-stone-400 mt-2 font-medium">
                 {isEn ? 'Scan with phone camera connected to same Wi-Fi' : 'موبائل کیمرے سے اسکین کریں'}
               </span>
             </div>

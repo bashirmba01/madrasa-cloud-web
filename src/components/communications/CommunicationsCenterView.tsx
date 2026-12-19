@@ -226,7 +226,7 @@ export const CommunicationsCenterView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-stone-900 via-teal-950 to-stone-950 p-6 sm:p-8 text-white shadow-2xl border border-teal-500/20">
+      <div className="preserve-dark relative overflow-hidden rounded-3xl bg-gradient-to-br from-stone-900 via-teal-950 to-stone-950 p-6 sm:p-8 text-white shadow-2xl border border-teal-500/20">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-500/30 text-teal-400 text-xs font-bold uppercase tracking-wider mb-2">

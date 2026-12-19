@@ -120,7 +120,7 @@ export const StudentParentPortalView: React.FC = () => {
   return (
     <div className="space-y-6 w-full max-w-[1920px] mx-auto font-sans pb-16">
       {/* Student Top Profile Header */}
-      <div className="bg-gradient-to-r from-teal-900/60 via-slate-900/70 to-emerald-950/60 rounded-3xl p-5 sm:p-6 border border-teal-500/30 shadow-xl relative overflow-hidden backdrop-blur-md">
+      <div className="preserve-dark bg-gradient-to-r from-teal-900/60 via-slate-900/70 to-emerald-950/60 rounded-3xl p-5 sm:p-6 border border-teal-500/30 shadow-xl relative overflow-hidden backdrop-blur-md">
         {/* Glow ambient aura */}
         <div className="absolute top-0 right-0 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -265,7 +265,7 @@ export const StudentParentPortalView: React.FC = () => {
             className={`px-4 py-2.5 rounded-2xl text-xs font-bold shrink-0 transition-all cursor-pointer flex items-center gap-2 ${
               activePortalTab === tab.id
                 ? 'bg-emerald-600 text-white shadow-md'
-                : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border border-stone-200 dark:border-stone-800 hover:bg-stone-100'
+                : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border border-stone-200 dark:border-stone-800 hover:bg-stone-100 dark:hover:bg-stone-800'
             }`}
           >
             <span>{tab.label}</span>
@@ -327,7 +327,7 @@ export const StudentParentPortalView: React.FC = () => {
                       )}
                     </div>
                     <div className="space-y-1.5">
-                      <div className="flex justify-between text-[11px] text-stone-500 font-mono">
+                      <div className="flex justify-between text-[11px] text-stone-500 dark:text-stone-400 font-mono">
                         <span>Lectures: {comp}/{total}</span>
                         <span className="font-bold text-emerald-600 dark:text-emerald-400">{pct}%</span>
                       </div>
@@ -740,7 +740,7 @@ export const StudentParentPortalView: React.FC = () => {
               >
                 <div className="flex items-center justify-between">
                   <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                    notice.priority === 'high' ? 'bg-rose-100 text-rose-800' : 'bg-blue-100 text-blue-800'
+                    notice.priority === 'high' ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300' : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
                   }`}>
                     {notice.category.toUpperCase()}
                   </span>

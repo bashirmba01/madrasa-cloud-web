@@ -218,7 +218,7 @@ export const TransportManagementView: React.FC = () => {
             className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
               activeTab === 'routes'
                 ? 'bg-amber-600 text-white shadow-sm'
-                : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-200'
+                : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-200 dark:hover:bg-stone-700'
             }`}
           >
             🚌 {isEn ? 'Vehicle Routes & Drivers' : 'وین روٹس و ڈرائیورز'}
@@ -228,7 +228,7 @@ export const TransportManagementView: React.FC = () => {
             className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
               activeTab === 'students'
                 ? 'bg-amber-600 text-white shadow-sm'
-                : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-200'
+                : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-200 dark:hover:bg-stone-700'
             }`}
           >
             👥 {isEn ? 'Enrolled Students & Stops' : 'طلباء لسٹ و اسٹاپس'}

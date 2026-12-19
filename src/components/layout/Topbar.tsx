@@ -212,7 +212,7 @@ export const Topbar: React.FC<TopbarProps> = ({
         )}
         {currentUser.role !== 'admin' && currentUser.role !== 'teacher' && currentUser.role !== 'student' && (
           <div className="flex items-center gap-1.5 text-stone-700 dark:text-stone-300">
-            <UserCheck className="h-4 w-4 text-stone-500" />
+            <UserCheck className="h-4 w-4 text-stone-500 dark:text-stone-400" />
             <span>{currentUser.fullName} ({currentUser.role})</span>
           </div>
         )}
@@ -220,7 +220,7 @@ export const Topbar: React.FC<TopbarProps> = ({
 
       {/* Global search */}
       <div ref={searchWrapRef} className="relative hidden sm:block w-44 lg:w-64 xl:w-80 shrink-0">
-        <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400 pointer-events-none" />
+        <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400 dark:text-stone-500 pointer-events-none" />
         <input
           ref={searchInputRef}
           type="search"
