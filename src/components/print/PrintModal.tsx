@@ -2,6 +2,7 @@ import React from 'react';
 import { X, Printer } from 'lucide-react';
 import { MadrasaSettings } from '../../types';
 import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
+import { buildReceiptLines } from '../../services/feeEngine';
 import { toAssetUrl } from '../../utils/assets';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -157,61 +158,81 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   </div>
                 </div>
 
-                {/* Amount Details Table */}
-                <table className="w-full min-w-[300px] print:min-w-0 text-xs text-start border-collapse my-2">
-                  <tbody>
-                    <tr className="border-b border-stone-200">
-                      <td className="py-1.5 text-stone-600">{t('OriginalFee')}</td>
-                      <td className="py-1.5 text-end font-semibold money">{formatCurrency(data.monthlyFee)}</td>
-                    </tr>
-                    <tr className="border-b border-stone-200 text-emerald-700">
-                      <td className="py-1.5">{t('ConcessionScholarship')} ({data.concessionPct || 0}%{data.concessionReason ? ` · ${data.concessionReason}` : ''})</td>
-                      <td className="py-1.5 text-end font-semibold money">-{formatCurrency((data.monthlyFee || 0) - Math.round((data.monthlyFee || 0) * (1 - (data.concessionPct || 0) / 100)))}</td>
-                    </tr>
-                    {(data.creditApplied || 0) > 0 && (
-                      <tr className="border-b border-stone-200 text-indigo-700">
-                        <td className="py-1.5">{language === 'en' ? 'Advance Credit' : 'ایڈوانس کریڈٹ'}</td>
-                        <td className="py-1.5 text-end font-semibold">-{formatCurrency(data.creditApplied)}</td>
-                      </tr>
-                    )}
-                    {(data.lateFine || 0) > 0 && (
-                      <tr className="border-b border-stone-200 text-rose-700">
-                        <td className="py-1.5">{language === 'en' ? 'Late Fine' : 'تاخیری جرمانہ'}</td>
-                        <td className="py-1.5 text-end font-semibold money">+{formatCurrency(data.lateFine)}</td>
-                      </tr>
-                    )}
-                    <tr className="border-b border-stone-200">
-                      <td className="py-1.5 text-stone-600">{language === 'en' ? 'Net Payable' : 'کل واجب الادا'}</td>
-                      <td className="py-1.5 text-end font-bold money">{formatCurrency(data.netDue ?? Math.max(0, Math.round((data.monthlyFee || 0) * (1 - (data.concessionPct || 0) / 100)) + (data.lateFine || 0) - (data.creditApplied || 0)))}</td>
-                    </tr>
-                    {(data.advanceDeposited || 0) > 0 && (
-                      <tr className="border-b border-stone-200 text-indigo-700">
-                        <td className="py-1.5">{language === 'en' ? 'Advance Credit Saved' : 'ایڈوانس کریڈٹ محفوظ'}</td>
-                        <td className="py-1.5 text-end font-semibold">+{formatCurrency(data.advanceDeposited)}</td>
-                      </tr>
-                    )}
-                    {(data.previouslyPaid || 0) > 0 && (
-                      <tr className="border-b border-stone-200 text-stone-600">
-                        <td className="py-1.5">{language === 'en' ? 'Previously Paid' : 'پہلے سے ادا شدہ'}</td>
-                        <td className="py-1.5 text-end font-semibold">{formatCurrency(data.previouslyPaid)}</td>
-                      </tr>
-                    )}
-                    <tr className="border-t-2 border-emerald-800 font-bold text-sm text-emerald-950 bg-emerald-50/50">
-                      <td className="py-2 px-1">{t('PaidAmount')}</td>
-                      <td className="py-2 px-1 text-end text-base money">{formatCurrency(data.amountPaid)}</td>
-                    </tr>
-                    <tr className="border-b border-stone-200 font-bold text-xs text-rose-700 bg-rose-50/40">
-                      <td className="py-1.5 px-1">{language === 'en' ? 'Remaining Balance' : 'بقایا بیلنس'}</td>
-                      <td className="py-1.5 px-1 text-end money">
-                        {formatCurrency(
-                          data.remainingBalance !== undefined
-                            ? data.remainingBalance
-                            : Math.max(0, Math.round((data.monthlyFee || 0) * (1 - (data.concessionPct || 0) / 100)) - (data.amountPaid || 0))
+                {/* Amount Details Table — Round-16: rendered from
+                    buildReceiptLines (the same builder as Fees Details /
+                    challan / Collect) so Gross, Concession, Transport,
+                    Advance Credit, Late Fine, Net, Paid and Balance can
+                    never disagree with the screen. The old hand-built
+                    rows used the stored netDue, which excludes the fine. */}
+                {(() => {
+                  const receipt = buildReceiptLines({
+                    grossFee: data.monthlyFee || 0,
+                    concessionPct: data.concessionPct || 0,
+                    transportFee: data.transportFee || 0,
+                    creditApplied: data.creditApplied || 0,
+                    lateFine: Math.max(data.lateFine || 0, data.lateFineAssessed || 0, data.lateFinePaid || 0),
+                    previouslyPaid: data.previouslyPaid || 0,
+                    paidNow: data.amountPaid || 0,
+                  });
+                  const labelFor = (key: string): string => {
+                    switch (key) {
+                      case 'gross': return t('OriginalFee');
+                      case 'concession': return `${t('ConcessionScholarship')} (${data.concessionPct || 0}%${data.concessionReason ? ` · ${data.concessionReason}` : ''})`;
+                      case 'transport': return language === 'en' ? 'Transport Fee' : 'ٹرانسپورٹ فیس';
+                      case 'advanceCredit': return language === 'en' ? 'Advance Credit' : 'ایڈوانس کریڈٹ';
+                      case 'lateFine': return language === 'en' ? 'Late Fine' : 'تاخیری جرمانہ';
+                      case 'net': return language === 'en' ? 'Net Payable' : 'کل واجب الادا';
+                      case 'previouslyPaid': return language === 'en' ? 'Previously Paid' : 'پہلے سے ادا شدہ';
+                      case 'paid': return t('PaidAmount');
+                      case 'balance': return language === 'en' ? 'Remaining Balance' : 'بقایا بیلنس';
+                      default: return key;
+                    }
+                  };
+                  return (
+                    <table className="w-full min-w-[300px] print:min-w-0 text-xs text-start border-collapse my-2">
+                      <tbody>
+                        {receipt.lines.map((line) => {
+                          if (line.key === 'paid') {
+                            return (
+                              <tr key={line.key} className="border-t-2 border-emerald-800 font-bold text-sm text-emerald-950 bg-emerald-50/50">
+                                <td className="py-2 px-1">{labelFor(line.key)}</td>
+                                <td className="py-2 px-1 text-end text-base money">{formatCurrency(line.amount)}</td>
+                              </tr>
+                            );
+                          }
+                          if (line.key === 'balance') {
+                            return (
+                              <tr key={line.key} className="border-b border-stone-200 font-bold text-xs text-rose-700 bg-rose-50/40">
+                                <td className="py-1.5 px-1">{labelFor(line.key)}</td>
+                                <td className="py-1.5 px-1 text-end money">{formatCurrency(line.amount)}</td>
+                              </tr>
+                            );
+                          }
+                          const tone =
+                            line.key === 'concession' ? 'text-emerald-700'
+                            : line.key === 'advanceCredit' ? 'text-indigo-700'
+                            : line.key === 'lateFine' ? 'text-rose-700'
+                            : line.key === 'net' ? 'font-bold'
+                            : 'text-stone-600';
+                          return (
+                            <tr key={line.key} className={`border-b border-stone-200 ${tone}`}>
+                              <td className="py-1.5">{labelFor(line.key)}</td>
+                              <td className="py-1.5 text-end font-semibold money">
+                                {line.amount < 0 ? `-${formatCurrency(Math.abs(line.amount))}` : line.key === 'lateFine' || line.key === 'transport' ? `+${formatCurrency(line.amount)}` : formatCurrency(line.amount)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {(data.advanceDeposited || 0) > 0 && (
+                          <tr className="border-b border-stone-200 text-indigo-700">
+                            <td className="py-1.5">{language === 'en' ? 'Advance Credit Saved' : 'ایڈوانس کریڈٹ محفوظ'}</td>
+                            <td className="py-1.5 text-end font-semibold">+{formatCurrency(data.advanceDeposited)}</td>
+                          </tr>
                         )}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                      </tbody>
+                    </table>
+                  );
+                })()}
 
                 {data.notes && (
                   <p className="text-[11px] text-stone-500 italic bg-stone-50 p-2 rounded">
