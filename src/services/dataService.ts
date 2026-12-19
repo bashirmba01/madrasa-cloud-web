@@ -59,7 +59,7 @@ import {
 } from './mockData';
 import { idb } from './indexedDbService';
 import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
-import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent, feeRecordMatchesStudent, computePeriodLateFine } from './feeEngine';
+import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent, feeRecordMatchesStudent, computePeriodLateFine, synthesizeBilledPeriods, computePeriodFineTotal } from './feeEngine';
 import { attendanceDateKey } from './attendanceEngine';
 import type { PeriodCreditState } from './feeEngine';
 import { summarizeAttendance, classesForTeacher } from './attendanceEngine';
@@ -1777,7 +1777,8 @@ class DataService {
     student: Student,
     byPeriod: Map<string, StudentFee[]>,
     studentsList: Student[],
-    transportByStudent: Map<number, number>
+    transportByStudent: Map<number, number>,
+    throughPeriod?: { periodMonth: number; periodYear: number }
   ): PeriodCreditState[] {
     const effPct = this.getEffectiveConcessionPct(student, studentsList);
     const recordStates = [...byPeriod.values()].map((recs) => {
@@ -1811,43 +1812,22 @@ class DataService {
         hasRecords: true,
       };
     });
-    // Round-16 (Bilal): synthesize every BILLED month from the earliest
-    // record period through the current period. Reconcile previously
-    // walked only months WITH fee records, so Bilal's Rs 500 December
-    // overpayment skipped January 2026 (unpaid, no record) and was
-    // stamped onto the next record-bearing month — January then showed
-    // Net 2,250 with no credit and the wallet read 0. FIFO allocation
-    // must visit billed-but-unpaid months too. Lifecycle-ended students
-    // stop at their latest record month.
-    if (recordStates.length === 0) return recordStates;
+    // Round-16/17: synthesize every BILLED month for the FIFO walk —
+    // from the admission month (or earliest record) through the next
+    // billed month and the period being viewed. Round-16 stopped at
+    // the current month and built nothing for recordless students, so
+    // January 2027 (viewed next month) had no allocation: Ahmed's
+    // Rs 500 stayed "available" (1,500 not 1,000) and Bilal's
+    // external-proven Rs 500 never allocated (2,250 not 1,750).
     const studentGross = Math.max(0, Number(student.monthlyFee) || 0);
     const billedNet = Math.round(studentGross * (1 - effPct / 100)) + (transportByStudent.get(student.id) || 0);
-    const idx = (y: number, m: number) => y * 12 + (m - 1);
-    const sortedIdx = recordStates.map((p) => idx(p.periodYear, p.periodMonth)).sort((a, b) => a - b);
-    const startIdx = sortedIdx[0];
-    const latestIdx = sortedIdx[sortedIdx.length - 1];
-    const now = new Date();
-    const currentIdx = idx(now.getFullYear(), now.getMonth() + 1);
-    const lifecycleEnded = student.status === 'Graduated' || student.status === 'LeftMadrasa';
-    const endIdx = lifecycleEnded ? latestIdx : Math.max(latestIdx, currentIdx);
-    const have = new Set(recordStates.map((p) => idx(p.periodYear, p.periodMonth)));
-    const synthesized: PeriodCreditState[] = [];
-    // Cap the walk at 60 months so a stray legacy period cannot blow up.
-    for (let i = startIdx; i <= endIdx && i - startIdx < 60; i++) {
-      if (have.has(i)) continue;
-      synthesized.push({
-        periodMonth: (i % 12) + 1,
-        periodYear: Math.floor(i / 12),
-        net: billedNet,
-        paid: 0,
-        creditRecorded: 0,
-        depositedRecorded: 0,
-        hasRecords: false,
-      });
-    }
-    return [...recordStates, ...synthesized].sort(
-      (a, b) => a.periodYear - b.periodYear || a.periodMonth - b.periodMonth
-    );
+    const adm = String(student.admissionDate || '').match(/^(\d{4})-(\d{2})/);
+    return synthesizeBilledPeriods(recordStates, {
+      billedNet,
+      admissionPeriod: adm ? { periodYear: Number(adm[1]), periodMonth: Number(adm[2]) } : null,
+      throughPeriod: throughPeriod || null,
+      lifecycleEnded: student.status === 'Graduated' || student.status === 'LeftMadrasa',
+    });
   }
 
   /**
@@ -1968,7 +1948,7 @@ class DataService {
   }
 
   /** Advance wallet across every credit source (fee records + stored field + ledger). */
-  getStudentWallet(student: Student, feesList?: StudentFee[]) {
+  getStudentWallet(student: Student, feesList?: StudentFee[], throughPeriod?: { periodMonth: number; periodYear: number }) {
     const allFees = feesList || this.getFees();
     const students = this.getStudents();
     const mine = allFees.filter((f) => feeRecordMatchesStudent(f, student, students));
@@ -1987,7 +1967,7 @@ class DataService {
         }
       }
     } catch {}
-    const periods = this.buildPeriodCreditStates(student, byPeriod, students, transportByStudent);
+    const periods = this.buildPeriodCreditStates(student, byPeriod, students, transportByStudent, throughPeriod);
     const walletInfo = computeStudentWallet(mine, {
       storedAdvanceCredit: student.advanceCredit,
       ledgerAdvanceTotal: ledger.total,
@@ -2009,7 +1989,19 @@ class DataService {
       /** FIFO allocation state for one period (zeros when unknown). */
       allocationForPeriod: (month: number, year: number) => {
         const adj = adjustments.find((a) => a.periodMonth === month && a.periodYear === year);
-        if (!adj) return { appliedTotal: 0, additional: 0, walletAfter: walletBalance, remaining: 0 };
+        if (!adj) {
+          // Round-17 belt-and-braces: a viewed period beyond the walk
+          // (e.g. past the 60-month cap) still draws the remaining
+          // wallet — computeFeeDetails caps it at the uncovered
+          // balance. Returning 0 here was the "available but never
+          // deducted" regression.
+          const idx = (y: number, m: number) => y * 12 + (m - 1);
+          const lastIdx = adjustments.length > 0 ? Math.max(...adjustments.map((a) => idx(a.periodYear, a.periodMonth))) : -Infinity;
+          if (idx(year, month) > lastIdx && walletBalance > 0) {
+            return { appliedTotal: walletBalance, additional: walletBalance, walletAfter: 0, remaining: 0 };
+          }
+          return { appliedTotal: 0, additional: 0, walletAfter: walletBalance, remaining: 0 };
+        }
         return {
           appliedTotal: adj.creditAppliedTarget,
           additional: adj.applyDelta,
@@ -2106,7 +2098,7 @@ class DataService {
     // to THIS period is what FIFO assigns it (first unpaid billed
     // month first) — a global wallet let any viewed month claim the
     // credit, and a later month's recorded stamp starved January.
-    const walletInfo = this.getStudentWallet(student, allFees);
+    const walletInfo = this.getStudentWallet(student, allFees, { periodMonth: targetMonth, periodYear: targetYear });
     const alloc = walletInfo.allocationForPeriod(targetMonth, targetYear);
     const walletBalance = alloc.additional;
     // Round-15 D6: fine cash already settled is not tuition cash. Adjust
@@ -2124,19 +2116,25 @@ class DataService {
     const comp = computeFeeDetails({ grossFee, concessionPct, transportFee, walletBalance, periodFees: tuitionFees });
     const challanCfg = this.getChallanConfig();
     const fineCap = Number((challanCfg as any).lateFeeCap ?? (challanCfg as any).lateFeeFineCap) || undefined;
-    const accrued = computePeriodLateFine({
+    // Round-17: fine total includes a late SETTLEMENT (paid after the
+    // due date) — the old accrual zeroed the fine once tuition was
+    // settled, so Fatima's voucher omitted the Rs 100 fine that Fees
+    // Details showed. computePeriodFineTotal assesses the fine at
+    // the settlement date and freezes assessed amounts.
+    const fineInfo = computePeriodFineTotal({
       periodMonth: targetMonth,
       periodYear: targetYear,
       dueDayOfMonth: challanCfg.dueDayOfMonth || 10,
       ratePerDay: challanCfg.lateFeeFinePerDay || 0,
       cap: fineCap,
       asOf: getLocalTodayIso(),
-      outstandingBeforeFine: comp.remainingBalance,
+      netBeforeFine: comp.netBeforeCredit - comp.creditApplied,
+      payments: tuitionFees.map((f) => ({ date: f.paymentDate || null, amount: Number(f.amountPaid) || 0 })),
+      fineSettled,
+      assessedRecorded,
     });
-    // Freeze: once assessed (e.g. tuition paid late), the fine does not
-    // vanish just because the tuition balance reached zero.
-    const fineTotal = Math.max(accrued.lateFine, assessedRecorded);
-    const lateFine = Math.max(0, fineTotal - fineSettled);
+    const accrued = { daysOverdue: fineInfo.daysOverdue };
+    const lateFine = fineInfo.lateFine;
     const compF = computeFeeDetails({ grossFee, concessionPct, transportFee, walletBalance, periodFees: tuitionFees, lateFine });
 
     return {
