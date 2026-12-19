@@ -125,6 +125,48 @@ export const TimetableScheduleView: React.FC = () => {
     });
   }, [periods, selectedClassId, selectedTeacherId, isStudent, isTeacher, activeTeacherId, studentClass]);
 
+  // D15: detect real clashes across the whole timetable (not just the
+  // filtered view): same day + overlapping slot (same period number OR
+  // overlapping clock time) + shared teacher, class, or room.
+  const periodClashes = useMemo(() => {
+    const parseMin = (tStr?: string): number | null => {
+      const m = String(tStr || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+      if (!m) return null;
+      let hh = parseInt(m[1], 10);
+      const mm = parseInt(m[2], 10);
+      const ap = (m[3] || '').toUpperCase();
+      if (ap === 'PM' && hh < 12) hh += 12;
+      if (ap === 'AM' && hh === 12) hh = 0;
+      return hh * 60 + mm;
+    };
+    const slotsOverlap = (a: TimetablePeriod, b: TimetablePeriod): boolean => {
+      if (a.dayOfWeek !== b.dayOfWeek) return false;
+      if (a.periodNumber === b.periodNumber) return true;
+      const aStart = parseMin(a.startTime);
+      const aEnd = parseMin(a.endTime);
+      const bStart = parseMin(b.startTime);
+      const bEnd = parseMin(b.endTime);
+      if (aStart !== null && aEnd !== null && bStart !== null && bEnd !== null && aEnd > aStart && bEnd > bStart) {
+        return aStart < bEnd && bStart < aEnd;
+      }
+      return false;
+    };
+    const map = new Map<string, string[]>();
+    periods.forEach((p) => {
+      const reasons: string[] = [];
+      periods.forEach((other) => {
+        if (other.id === p.id || !slotsOverlap(p, other)) return;
+        if (other.teacherId === p.teacherId) reasons.push(isUrdu ? 'استاد کا تصادم' : 'Teacher clash');
+        if (other.classId === p.classId) reasons.push(isUrdu ? 'کلاس کا تصادم' : 'Class clash');
+        if (p.roomNo && other.roomNo && other.roomNo.trim().toLowerCase() === p.roomNo.trim().toLowerCase()) {
+          reasons.push(isUrdu ? 'کمرے کا تصادم' : 'Room clash');
+        }
+      });
+      if (reasons.length > 0) map.set(p.id, Array.from(new Set(reasons)));
+    });
+    return map;
+  }, [periods, isUrdu]);
+
   const handleOpenAdd = (day?: typeof DAYS_OF_WEEK[number], periodNo?: number) => {
     if (isStudent) return; // Students cannot add
     setEditingPeriodId(null);
@@ -434,6 +476,12 @@ export const TimetableScheduleView: React.FC = () => {
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-bold">
                     {dayPeriods.length} Periods Scheduled
                   </span>
+                  {dayPeriods.some((p) => periodClashes.has(p.id)) && (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 font-bold flex items-center gap-1">
+                      <AlertTriangle className="w-3 h-3" />
+                      {dayPeriods.filter((p) => periodClashes.has(p.id)).length} {isUrdu ? 'تصادم' : 'clash(es)'}
+                    </span>
+                  )}
                 </div>
 
                 {!isStudent && (
@@ -460,7 +508,11 @@ export const TimetableScheduleView: React.FC = () => {
                     .map(p => (
                       <div
                         key={p.id}
-                        className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/60 space-y-2 hover:border-emerald-500/40 transition-all text-xs relative group"
+                        className={`p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border space-y-2 transition-all text-xs relative group ${
+                          periodClashes.has(p.id)
+                            ? 'border-rose-400 dark:border-rose-700 ring-1 ring-rose-300 dark:ring-rose-800'
+                            : 'border-slate-200 dark:border-slate-700/60 hover:border-emerald-500/40'
+                        }`}
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md text-[10px]">
@@ -471,6 +523,17 @@ export const TimetableScheduleView: React.FC = () => {
                             {p.startTime} - {p.endTime}
                           </span>
                         </div>
+
+                        {periodClashes.has(p.id) && (
+                          <div className="flex flex-wrap gap-1">
+                            {periodClashes.get(p.id)!.map((reason) => (
+                              <span key={reason} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 text-[10px] font-bold">
+                                <AlertTriangle className="w-3 h-3" />
+                                {reason}
+                              </span>
+                            ))}
+                          </div>
+                        )}
 
                         <div>
                           <h4 className="font-black text-slate-900 dark:text-white leading-tight">
@@ -494,7 +557,7 @@ export const TimetableScheduleView: React.FC = () => {
 
                         {/* Action Hover Buttons (Hidden for Students) */}
                         {!isStudent && (
-                          <div className="absolute top-2 end-2 hidden group-hover:flex items-center gap-1 bg-white dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm">
+                          <div className="absolute top-2 end-2 flex items-center gap-1 bg-white dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm">
                             <button
                               onClick={() => handleOpenEdit(p)}
                               className="p-1 text-slate-500 hover:text-emerald-600 cursor-pointer"
@@ -523,8 +586,8 @@ export const TimetableScheduleView: React.FC = () => {
       {/* --- ADD / EDIT TIMETABLE MODAL --- */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl">
+            <div className="shrink-0 flex items-center justify-between px-6 pt-6 pb-3 border-b border-slate-100 dark:border-slate-800">
               <h3 className="font-black text-slate-900 dark:text-white text-base">
                 {editingPeriodId
                   ? (isUrdu ? 'پیریڈ میں ترمیم کریں' : 'Edit Timetable Period')
@@ -537,7 +600,7 @@ export const TimetableScheduleView: React.FC = () => {
 
             {/* Clash Error Alert */}
             {clashError && (
-              <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2 animate-shake">
+              <div className="shrink-0 mx-6 mt-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2 animate-shake">
                 <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-rose-500" />
                 <div>
                   <strong className="font-bold">{isUrdu ? 'ٹائم ٹیبل کا تصادم!' : 'Schedule Clash Detected!'}</strong>
@@ -546,7 +609,8 @@ export const TimetableScheduleView: React.FC = () => {
               </div>
             )}
 
-            <form onSubmit={handleSave} className="space-y-4 text-xs">
+            <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 text-xs">
+              <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
@@ -694,7 +758,8 @@ export const TimetableScheduleView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex gap-3 pt-2">
+              </div>
+              <div className="shrink-0 flex gap-3 px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
@@ -717,8 +782,8 @@ export const TimetableScheduleView: React.FC = () => {
       {/* --- MULTI-CLASS BATCH SCHEDULER MODAL (ADMIN ONLY) --- */}
       {batchModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="w-full max-w-4xl rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between px-6 pt-6 pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-bold">
                   <Zap className="w-5 h-5 text-amber-300" />
@@ -743,13 +808,14 @@ export const TimetableScheduleView: React.FC = () => {
             </div>
 
             {batchSuccessMsg && (
-              <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-bold flex items-center gap-2">
+              <div className="shrink-0 mx-6 mt-4 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-bold flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                 <span>{batchSuccessMsg}</span>
               </div>
             )}
 
-            <form onSubmit={handleSaveBatch} className="space-y-4 text-xs">
+            <form onSubmit={handleSaveBatch} className="flex flex-col flex-1 min-h-0 text-xs">
+              <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4">
               {/* Teacher Selector */}
               <div className="p-4 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -761,7 +827,7 @@ export const TimetableScheduleView: React.FC = () => {
                 <select
                   value={batchTeacherId}
                   onChange={(e) => setBatchTeacherId(Number(e.target.value))}
-                  className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold min-w-[240px]"
+                  className="w-full min-w-0 sm:w-auto sm:min-w-[240px] px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold"
                 >
                   {teachers.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -881,7 +947,8 @@ export const TimetableScheduleView: React.FC = () => {
                 ))}
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+              </div>
+              <div className="shrink-0 flex items-center justify-between px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
                 <span className="text-slate-400 text-[11px]">
                   {isUrdu
                     ? 'ہفتے کے تمام 6 ایام (پیر تا ہفتہ) میں خودکار اندراج ہو گا'
@@ -946,8 +1013,8 @@ export const TimetableScheduleView: React.FC = () => {
           </div>
 
           {/* Timetable Weekly Matrix Table */}
-          <div className="py-4">
-            <table className="w-full text-[11px] text-left border-collapse border border-stone-900">
+          <div className="py-4 overflow-x-auto print:overflow-visible">
+            <table className="w-full min-w-[640px] print:min-w-0 text-[11px] text-left border-collapse border border-stone-900">
               <thead>
                 <tr className="bg-stone-100 border-b border-stone-900">
                   <th className="py-2 px-2 border-r border-stone-900 w-16">Period</th>
