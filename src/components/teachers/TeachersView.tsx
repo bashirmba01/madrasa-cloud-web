@@ -40,6 +40,8 @@ interface TeachersViewProps {
   onSwitchToTeacherPortal?: (teacherId: number) => void;
   /** Ctrl+K focus: filter to this teacher, highlight + open detail. */
   focusRequest?: { id: number; query: string; nonce: number } | null;
+  /** Called once the focus request has been applied (Round-11). */
+  onFocusConsumed?: () => void;
 }
 
 export const TeachersView: React.FC<TeachersViewProps> = ({
@@ -50,6 +52,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   onDeleteTeacher,
   onSwitchToTeacherPortal,
   focusRequest,
+  onFocusConsumed,
 }) => {
   const { language } = useLanguage();
   const isEn = language === 'en';
@@ -72,7 +75,10 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     const scrollTimer = setTimeout(() => {
       document.getElementById(`teacher-card-${target.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 120);
-    const openTimer = setTimeout(() => setSelectedTeacherForDetail(target), 650);
+    const openTimer = setTimeout(() => {
+      setSelectedTeacherForDetail(target);
+      onFocusConsumed?.();
+    }, 650);
     const clearTimer = setTimeout(() => setHighlightId(null), 6000);
     return () => {
       clearTimeout(scrollTimer);
@@ -402,9 +408,10 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   <button
                     onClick={() => handleOpenEdit(teacher)}
                     title={isEn ? "Edit Details" : "ترمیم کریں"}
-                    className="p-1.5 rounded-lg bg-stone-100 hover:bg-emerald-50 dark:bg-stone-800 dark:hover:bg-emerald-950/50 text-stone-600 hover:text-emerald-600 transition-colors cursor-pointer"
+                    aria-label={isEn ? "Edit Details" : "ترمیم کریں"}
+                    className="p-2 rounded-lg bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/60 dark:hover:bg-emerald-800/70 text-emerald-800 dark:text-emerald-200 border border-emerald-300/70 dark:border-emerald-700/60 transition-colors cursor-pointer"
                   >
-                    <Edit2 className="h-3.5 w-3.5" />
+                    <Edit2 className="h-4 w-4" />
                   </button>
                   {onDeleteTeacher && (
                     <button
@@ -417,9 +424,10 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                         }
                       }}
                       title={isEn ? "Delete" : "حذف کریں"}
-                      className="p-1.5 rounded-lg bg-stone-100 hover:bg-rose-50 dark:bg-stone-800 dark:hover:bg-rose-950/50 text-stone-600 hover:text-rose-600 transition-colors cursor-pointer"
+                      aria-label={isEn ? "Delete" : "حذف کریں"}
+                      className="p-2 rounded-lg bg-rose-100 hover:bg-rose-200 dark:bg-rose-900/60 dark:hover:bg-rose-800/70 text-rose-800 dark:text-rose-200 border border-rose-300/70 dark:border-rose-700/60 transition-colors cursor-pointer"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   )}
                   <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
@@ -434,8 +442,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
       {/* ===================== TEACHER DETAIL / ACTIVITY MODAL ===================== */}
       {selectedTeacherForDetail && detailAnalytics && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden border border-stone-200 dark:border-stone-800 flex flex-col animate-in fade-in">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-3 sm:p-6 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-4xl max-h-[92dvh] overflow-hidden border border-stone-200 dark:border-stone-800 flex flex-col animate-in fade-in my-auto">
             {/* Modal Header */}
             <div className="p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/60 flex items-center justify-between">
               <div className="flex items-center gap-3.5">
@@ -724,8 +732,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
       {/* ===================== ADD / EDIT TEACHER MODAL ===================== */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-stone-200 dark:border-stone-800">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-y-auto max-h-[92dvh] border border-stone-200 dark:border-stone-800 my-auto">
             <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
                 {editingTeacher ? (isEn ? 'Edit Teacher Details' : 'استاد کے کوائف میں ترمیم') : (isEn ? 'Add New Teacher' : 'نئے استاد کا اندراج')}
