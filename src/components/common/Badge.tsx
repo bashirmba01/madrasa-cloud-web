@@ -6,6 +6,15 @@ interface BadgeProps {
   size?: 'sm' | 'md';
 }
 
+/** D16: grade → badge tone. F is always red/rose, never green. */
+export function gradeTone(grade: string): BadgeProps['tone'] {
+  const g = String(grade || '').toUpperCase();
+  if (g.includes('(F)') || g === 'F' || g.includes('FAIL') || g.includes('راسب')) return 'red';
+  if (g.includes('(C)') || g === 'C') return 'orange';
+  if (g.includes('(B)') || g === 'B') return 'blue';
+  return 'green';
+}
+
 export const Badge: React.FC<BadgeProps> = ({ children, tone = 'green', size = 'sm' }) => {
   const toneClasses = {
     green: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
