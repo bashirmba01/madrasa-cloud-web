@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CreditCard, Plus, Printer, Check, X, Calendar } from 'lucide-react';
 import { Teacher, Salary } from '../../types';
-import { formatCurrency, generateReceiptNo } from '../../utils/formatters';
+import { formatCurrency, generateReceiptNo, getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 
 interface SalariesViewProps {
@@ -67,7 +67,7 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
       deductions,
       netAmount,
       isPaid: true,
-      paymentDate: new Date().toISOString().split('T')[0],
+      paymentDate: getLocalTodayIso(),
       paymentMethod: method,
       slipNo,
     });
