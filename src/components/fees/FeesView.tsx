@@ -855,7 +855,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setChallanModalStudent(null)}
-                  className="px-3 py-2 rounded-xl bg-stone-200 text-stone-800 text-xs font-bold cursor-pointer"
+                  className="px-3 py-2 rounded-xl bg-stone-200 dark:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-bold cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -872,7 +872,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                 return (
                   <div key={copy.key} className="border-2 border-dashed border-stone-400 rounded-xl p-3.5 text-[11px] space-y-2.5 bg-white">
                     <div className="text-center border-b border-stone-300 pb-2">
-                      <div className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 bg-stone-900 text-white rounded inline-block mb-1">
+                      <div className="preserve-dark text-[10px] font-black uppercase tracking-wider px-2 py-0.5 bg-stone-900 text-white rounded inline-block mb-1">
                         {copy.title}
                       </div>
                       <h4 className="font-black text-sm">{schoolDisplayName}</h4>
