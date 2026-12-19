@@ -148,6 +148,12 @@ export interface StudentFee {
   creditApplied?: number;
   /** Overpayment from this payment deposited into the advance wallet. */
   advanceDeposited?: number;
+  /** Late fine (Rs) that was due for the period when this payment was made (Round-15 D6). */
+  lateFine?: number;
+  /** Portion of amountPaid allocated to settling the late fine (excluded from tuition-paid math). */
+  lateFinePaid?: number;
+  /** Total late fine assessed for the period up to this payment (freeze point). */
+  lateFineAssessed?: number;
   amountPaid: number;
   dueDate?: string;
   paymentDate?: string;
@@ -248,6 +254,8 @@ export interface MadrasaSettings {
   madrasaNameEn: string;
   madrasaNameUr: string;
   principalNameEn?: string;
+  dmcPrincipalSignatureName?: string;
+  dmcExamInChargeSignatureName?: string;
   principalNameUr?: string;
   founderEn: string;
   founderUr: string;
