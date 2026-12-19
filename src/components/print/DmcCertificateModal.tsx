@@ -1,3 +1,4 @@
+import { getLocalTodayIso } from '../../utils/formatters';
 import React, { useEffect, useState } from 'react';
 import { X, Printer, Award, ShieldCheck, QrCode } from 'lucide-react';
 import { Student, Result, Exam, MadrasaSettings } from '../../types';
@@ -100,7 +101,7 @@ export const DmcCertificateModal: React.FC<DmcCertificateModalProps> = ({
 
   useEffect(() => {
     async function makeQr() {
-      const verifyData = `DMC VERIFICATION\nSchool: ${settings.schoolNameEn}\nStudent: ${student.fullName}\nRoll: ${student.admissionNo}\nTotal: ${totalObtained}/${totalMaxMarks} (${percentage}%)\nGrade: ${overallGrade}\nStatus: ${isPassed ? 'PASSED' : 'FAILED'}\nDate: ${new Date().toISOString().split('T')[0]}`;
+      const verifyData = `DMC VERIFICATION\nSchool: ${settings.schoolNameEn}\nStudent: ${student.fullName}\nRoll: ${student.admissionNo}\nTotal: ${totalObtained}/${totalMaxMarks} (${percentage}%)\nGrade: ${overallGrade}\nStatus: ${isPassed ? 'PASSED' : 'FAILED'}\nDate: ${getLocalTodayIso()}`;
       const url = await generateQrDataUrl(verifyData);
       setQrUrl(url);
     }
