@@ -269,6 +269,16 @@ html:not(.dark) .bg-slate-900:not(.preserve-dark):not(.preserve-dark *) {
   background-color: #ffffff !important;
 }
 
+/* Dark-filled buttons keep their dark fill in light mode — the surface
+   remap above turned selected toggle pills white-on-white (Round-11). */
+html:not(.dark) button.bg-stone-900:not(.preserve-dark),
+html:not(.dark) button.bg-slate-900:not(.preserve-dark),
+html:not(.dark) button.bg-stone-950:not(.preserve-dark),
+html:not(.dark) button.bg-slate-950:not(.preserve-dark) {
+  background-color: #1c1917 !important;
+  color: #ffffff !important;
+}
+
 html:not(.dark) .bg-stone-900\/90:not(.preserve-dark):not(.preserve-dark *),
 html:not(.dark) .bg-stone-900\/80:not(.preserve-dark):not(.preserve-dark *),
 html:not(.dark) .bg-slate-900\/90:not(.preserve-dark):not(.preserve-dark *),
