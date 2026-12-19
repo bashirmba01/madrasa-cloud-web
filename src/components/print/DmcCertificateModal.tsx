@@ -154,7 +154,7 @@ export const DmcCertificateModal: React.FC<DmcCertificateModalProps> = ({
       cornerFlourish: 'text-stone-700',
       headerBadge: 'bg-stone-100 text-stone-900 border-stone-300',
       headerTitle: 'text-stone-900',
-      tableHeader: 'bg-stone-900 text-white',
+      tableHeader: 'bg-[#1c1917] text-white',
       accentBg: 'bg-stone-50 border-stone-200',
       accentText: 'text-stone-900',
     },
