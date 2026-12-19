@@ -865,8 +865,8 @@ export const FeesView: React.FC<FeesViewProps> = ({
 
       {/* 3-Part Bank Fee Challan Print Modal */}
       {challanModalStudent && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center p-4 bg-black/75 backdrop-blur-xs overflow-y-auto print:bg-white print:p-0">
-          <div className="bg-white text-stone-900 rounded-2xl shadow-2xl w-full max-w-5xl p-6 space-y-4 print:shadow-none print:max-w-none my-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs print:bg-white print:p-0 print:items-start">
+          <div className="bg-white text-stone-900 rounded-2xl shadow-2xl w-full max-w-5xl p-6 space-y-4 max-h-[92vh] overflow-y-auto print:shadow-none print:max-w-none print:max-h-none print:overflow-visible">
             <div className="flex items-center justify-between border-b pb-3 no-print">
               <h3 className="text-base font-black">
                 {language === 'en' ? '3-Part Bank Fee Challan' : 'بینک فیس چالان (تین نقول)'} — {challanModalStudent.challanNo}
