@@ -715,7 +715,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
 
             {/* Marks Table */}
             <div className="overflow-x-auto my-4 rounded-xl border border-stone-300">
-              <table className="w-full text-xs text-center border-collapse">
+              <table className="w-full min-w-[520px] print:min-w-0 text-xs text-center border-collapse">
                 <thead>
                   <tr className={`${themeClasses.tableHeadBg} font-bold text-[11px]`}>
                     <th className="py-2 px-2 text-center w-12">{isUrdu ? 'نمبر' : 'Sr.'}</th>
