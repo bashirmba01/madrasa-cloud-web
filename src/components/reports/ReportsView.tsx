@@ -149,20 +149,24 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </p>
           </div>
 
-          <div className="tokari-wallet-card preserve-dark p-4 rounded-2xl border border-lime-400/35 text-center flex flex-col justify-between space-y-2">
+          <div className={`preserve-dark p-4 rounded-2xl border text-center flex flex-col justify-between space-y-2 ${totalIncome - totalExpense < 0 ? 'bg-gradient-to-br from-rose-950 via-stone-950 to-rose-900/60 border-rose-400/40 text-rose-100' : 'tokari-wallet-card border-lime-400/35'}`}>
             <span className="text-xs font-extrabold uppercase tracking-wider opacity-85">
-              خالص محفوظ کیش (Net Reserve)
+              {totalIncome - totalExpense < 0 ? 'خالص خسارہ (Net Deficit)' : 'خالص محفوظ کیش (Net Reserve)'}
             </span>
-            <p className="text-2xl font-black font-mono tabular-nums">
+            <p className={`text-2xl font-black font-mono tabular-nums ${totalIncome - totalExpense < 0 ? 'text-rose-300' : ''}`}>
               {formatCurrency(totalIncome - totalExpense)}
             </p>
             <div className="grid gap-0.5 h-3.5 items-end" style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}>
               {Array.from({ length: 24 }).map((_, i) => {
-                const ratio = totalIncome > 0 ? Math.max(15, Math.min(100, Math.round(((totalIncome - totalExpense) / totalIncome) * 100))) : 50;
+                const reserve = totalIncome - totalExpense;
+                const ratio = reserve < 0 ? 0 : totalIncome > 0 ? Math.max(4, Math.min(100, Math.round((reserve / totalIncome) * 100))) : 0;
                 const lit = i < Math.round((ratio / 100) * 24);
                 return <div key={i} className={`h-full rounded-xs ${lit ? 'bg-current opacity-95' : 'bg-current opacity-20'}`} />;
               })}
             </div>
+            {totalIncome - totalExpense < 0 && (
+              <p className="text-[10px] font-bold text-rose-300/90">اخراجات آمدنی سے زیادہ ہیں (Expenses exceed income)</p>
+            )}
           </div>
         </div>
       </div>

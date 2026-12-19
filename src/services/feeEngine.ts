@@ -218,6 +218,78 @@ export interface WalletSources {
   storedAdvanceCredit?: number;
   /** Σ accounts-ledger 'Advance Fee Credit' entries for the student. */
   ledgerAdvanceTotal?: number;
+  /**
+   * Deposits proven by the audit log: max over matching 'Fee Payment'
+   * entries of (wallet balance after that payment + credit already
+   * applied by then). Last-resort proof when the original payment
+   * record and ledger entry are both gone (Round-11 Bilal case).
+   */
+  auditWalletProof?: number;
+}
+
+/** Normalize free text for identity matching: lowercase, strip punctuation. */
+export function normalizeMatchText(text: string): string {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function matchTokens(text: string): string[] {
+  return normalizeMatchText(text).split(' ').filter(Boolean);
+}
+
+export interface StudentMatchIdentity {
+  id: number;
+  admissionNo?: string;
+  fullName?: string;
+  /** Fee/audit records may carry the Urdu name instead of the English one. */
+  fullNameUrdu?: string;
+  fatherName?: string;
+}
+
+/**
+ * Does a free-text record (ledger description / party name / audit
+ * details) belong to this student? Round-11: Round-9 matched only
+ * `desc.includes(fullName)` or `desc.includes(admissionNo)`, which
+ * missed Bilal's credit — his ledger proof was keyed by party name /
+ * first name only. Match rules (any one is enough):
+ *   1. admission number appears in the text;
+ *   2. every token of the student's full name appears;
+ *   3. first-name token + a father-name token both appear;
+ *   4. first-name token appears AND no other student shares that
+ *      first-name token (unambiguous first-name-only records).
+ */
+export function textMatchesStudent(
+  text: string,
+  student: StudentMatchIdentity,
+  allStudents: StudentMatchIdentity[] = []
+): boolean {
+  const hay = normalizeMatchText(text);
+  if (!hay) return false;
+  const adm = normalizeMatchText(student.admissionNo || '');
+  if (adm && hay.includes(adm)) return true;
+  const urduTokens = matchTokens(student.fullNameUrdu || '');
+  if (urduTokens.length > 0) {
+    const haySet = new Set(hay.split(' '));
+    if (urduTokens.every((t) => haySet.has(t))) return true;
+  }
+  const nameTokens = matchTokens(student.fullName || '');
+  if (nameTokens.length === 0) return false;
+  const hayTokens = new Set(hay.split(' '));
+  if (nameTokens.every((t) => hayTokens.has(t))) return true;
+  const first = nameTokens[0];
+  if (!hayTokens.has(first)) return false;
+  const fatherTokens = matchTokens(student.fatherName || '');
+  if (fatherTokens.some((t) => hayTokens.has(t))) return true;
+  if (allStudents.length > 0) {
+    const sharesFirst = allStudents.some(
+      (s) => Number(s.id) !== Number(student.id) && matchTokens(s.fullName || '')[0] === first
+    );
+    if (!sharesFirst) return true;
+  }
+  return false;
 }
 
 export interface StudentWallet {
@@ -253,12 +325,14 @@ export function computeStudentWallet(allFees: FeeRecordLike[], sources: WalletSo
   const appliedRecorded = allFees.reduce((s, f) => s + (Number(f.creditApplied) || 0), 0);
   const stored = Math.max(0, Number(sources.storedAdvanceCredit) || 0);
   const ledgerTotal = Math.max(0, Number(sources.ledgerAdvanceTotal) || 0);
+  const auditProof = Math.max(0, Number(sources.auditWalletProof) || 0);
   const storedImpliedDeposits = stored + appliedRecorded;
-  const totalDeposits = Math.max(feeDeposits, ledgerTotal, storedImpliedDeposits);
+  const totalDeposits = Math.max(feeDeposits, ledgerTotal, storedImpliedDeposits, auditProof);
   const names: string[] = [];
   if (feeDeposits > 0) names.push('fee-record deposits');
   if (ledgerTotal > 0) names.push('accounts ledger Advance Fee Credit');
   if (stored > 0) names.push('student advanceCredit field');
+  if (auditProof > 0) names.push('audit log wallet proof');
   return {
     walletBalance: Math.max(0, totalDeposits - appliedRecorded),
     totalDeposits,
@@ -279,6 +353,11 @@ export function deriveWalletBalance(allFees: FeeRecordLike[]): number {
 const ADVANCE_ADJUSTED_RE = /Advance Adjusted:\s*-?\s*(?:Rs\.?|PKR|₨)?\s*([\d,]+)/i;
 const ADVANCE_ADDED_RE = /Advance Credit Added:\s*\+?\s*(?:Rs\.?|PKR|₨)?\s*([\d,]+)/i;
 const ADVANCE_SAVED_RE = /Advance Credit Saved:\s*(?:Rs\.?|PKR|₨)?\s*([\d,]+)/i;
+// Round-11: older note shapes seen on legacy records whose numeric
+// fields were later rewritten as 0 (sync overwrites), so the migration
+// must parse whenever the numeric field is falsy, not only undefined.
+const ADVANCE_HELD_RE = /Advance (?:Credit )?(?:Held|Saved|Added|Credit)[:\s]+\+?\s*(?:Rs\.?|PKR|₨)?\s*([\d,]+)/i;
+const WALLET_CREDIT_RE = /Wallet Credit[:\s]+\+?\s*(?:Rs\.?|PKR|₨)?\s*([\d,]+)/i;
 
 function parseAmount(m: RegExpMatchArray | null): number {
   if (!m) return 0;
@@ -294,15 +373,22 @@ function parseAmount(m: RegExpMatchArray | null): number {
 export function migrateLegacyFeeCredit<T extends FeeRecordLike>(fee: T): boolean {
   let changed = false;
   const notes = String(fee.notes || '');
-  if (fee.creditApplied === undefined) {
+  // Parse whenever the numeric field is falsy (undefined OR 0): later
+  // rewrites (cloud sync, teacher collection) stamped explicit 0 over
+  // legacy records, which hid the notes-proven credit (Round-11).
+  if (!fee.creditApplied) {
     const v = parseAmount(notes.match(ADVANCE_ADJUSTED_RE));
     if (v > 0) {
       fee.creditApplied = v;
       changed = true;
     }
   }
-  if (fee.advanceDeposited === undefined) {
-    const v = parseAmount(notes.match(ADVANCE_ADDED_RE)) || parseAmount(notes.match(ADVANCE_SAVED_RE));
+  if (!fee.advanceDeposited) {
+    const v =
+      parseAmount(notes.match(ADVANCE_ADDED_RE)) ||
+      parseAmount(notes.match(ADVANCE_SAVED_RE)) ||
+      parseAmount(notes.match(ADVANCE_HELD_RE)) ||
+      parseAmount(notes.match(WALLET_CREDIT_RE));
     if (v > 0) {
       fee.advanceDeposited = v;
       changed = true;

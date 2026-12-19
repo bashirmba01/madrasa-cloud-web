@@ -59,7 +59,7 @@ import {
 } from './mockData';
 import { idb } from './indexedDbService';
 import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
-import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet } from './feeEngine';
+import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, textMatchesStudent } from './feeEngine';
 import { summarizeAttendance, classesForTeacher } from './attendanceEngine';
 
 // All data table keys stored in IndexedDB & synced to Cloud PostgreSQL per domain tenant
@@ -1683,11 +1683,13 @@ class DataService {
         }
       } catch {}
       for (const s of students) {
-        const mine = list.filter((f) => f.studentId === s.id);
-        const ledger = this.getLedgerAdvanceCredit(s);
+        const mine = list.filter((f) => Number(f.studentId) === Number(s.id));
+        const ledger = this.getLedgerAdvanceCredit(s, students, list);
+        const audit = this.getAuditWalletProof(s, students, list);
         const walletInfo = computeStudentWallet(mine, {
           storedAdvanceCredit: s.advanceCredit,
           ledgerAdvanceTotal: ledger.total,
+          auditWalletProof: audit.proof,
         });
         if (mine.length === 0) {
           // No fee records to write onto; the stored field already
@@ -1725,7 +1727,7 @@ class DataService {
         });
         const { adjustments, walletBalance } = reconcileStudentCredit(periods, {
           externalDeposit: walletInfo.externalDeposit,
-          externalPeriod: ledger.earliestPeriod,
+          externalPeriod: ledger.earliestPeriod || audit.earliestPeriod,
         });
         for (const adj of adjustments) {
           if (adj.applyDelta <= 0 && adj.depositDelta <= 0) continue;
@@ -1759,20 +1761,41 @@ class DataService {
   }
 
   /**
-   * Accounts-ledger advance-credit proof for a student: Σ 'Advance Fee
-   * Credit' transactions (written alongside Round-5 wallet deposits).
-   * Matched by admission number or full name in the description.
+   * Accounts-ledger advance-credit proof for a student: Σ advance-credit
+   * transactions (written alongside Round-5 wallet deposits). Round-11
+   * matching: category 'Advance Fee Credit' OR any Income entry whose
+   * text mentions advance credit; identity matched by studentId,
+   * receipt number (against the student's own fee receipts), or
+   * textMatchesStudent over description + partyName (admissionNo /
+   * full name / name+father / unambiguous first name). The Round-9
+   * description-only substring match missed Bilal's proof.
    */
-  getLedgerAdvanceCredit(student: Student): { total: number; earliestPeriod?: { periodMonth: number; periodYear: number } } {
+  getLedgerAdvanceCredit(
+    student: Student,
+    studentsList?: Student[],
+    feesList?: StudentFee[]
+  ): { total: number; earliestPeriod?: { periodMonth: number; periodYear: number } } {
     let total = 0;
     let earliest: { periodMonth: number; periodYear: number } | undefined;
     try {
-      const adm = (student.admissionNo || '').trim().toLowerCase();
-      const name = (student.fullName || '').trim().toLowerCase();
+      const allStudents = studentsList || this.getStudents();
+      const receipts = new Set(
+        (feesList || [])
+          .filter((f) => Number(f.studentId) === Number(student.id))
+          .map((f) => String(f.receiptNo || '').trim().toLowerCase())
+          .filter(Boolean)
+      );
       for (const t of this.getTransactions()) {
-        if (t.category !== 'Advance Fee Credit') continue;
-        const desc = String(t.description || '').toLowerCase();
-        const hit = (adm && desc.includes(adm)) || (name && desc.includes(name)) || Number((t as any).studentId) === student.id;
+        const text = `${t.description || ''} ${t.partyName || ''}`;
+        const isAdvance =
+          t.category === 'Advance Fee Credit' ||
+          (t.type === 'Income' && /advance credit/i.test(`${t.category || ''} ${text}`));
+        if (!isAdvance) continue;
+        const receiptHit = !!t.receiptNo && receipts.has(String(t.receiptNo).trim().toLowerCase());
+        const hit =
+          Number((t as any).studentId) === Number(student.id) ||
+          receiptHit ||
+          textMatchesStudent(text, student, allStudents);
         if (!hit) continue;
         total += Math.max(0, Number(t.amount) || 0);
         const d = new Date(t.date);
@@ -1785,6 +1808,55 @@ class DataService {
       }
     } catch {}
     return { total, earliestPeriod: earliest };
+  }
+
+  /**
+   * Audit-log wallet proof (Round-11 last resort): 'Fee Payment' audit
+   * entries record "Wallet N" after each payment. Deposits proven by
+   * an entry = wallet-after + credit already applied on fee records
+   * paid on/before that entry. The max over matching entries is a
+   * deposits proof that survives loss of the payment record, the
+   * ledger entry, and the stored wallet field.
+   */
+  getAuditWalletProof(
+    student: Student,
+    studentsList?: Student[],
+    feesList?: StudentFee[]
+  ): { proof: number; earliestPeriod?: { periodMonth: number; periodYear: number } } {
+    let proof = 0;
+    let earliest: { periodMonth: number; periodYear: number } | undefined;
+    try {
+      const allStudents = studentsList || this.getStudents();
+      const mine = (feesList || []).filter((f) => Number(f.studentId) === Number(student.id));
+      for (const log of this.getAuditLogs()) {
+        if (log.action !== 'Fee Payment') continue;
+        if (!textMatchesStudent(log.details || '', student, allStudents)) continue;
+        const m = String(log.details || '').match(/Wallet\s*:?\s*(?:Rs\.?|PKR|₨)?\s*([\d,]+)/i);
+        if (!m) continue;
+        const walletAfter = Number(m[1].replace(/,/g, '')) || 0;
+        if (walletAfter <= 0) continue;
+        const ts = new Date(log.timestamp).getTime();
+        const appliedByThen = mine
+          .filter((f) => {
+            const pd = f.paymentDate ? new Date(f.paymentDate).getTime() : NaN;
+            if (!Number.isNaN(pd) && !Number.isNaN(ts)) return pd <= ts + 86400000;
+            // No payment date: fall back to period comparison.
+            if (Number.isNaN(ts)) return true;
+            const d = new Date(ts);
+            return f.periodYear < d.getFullYear() || (f.periodYear === d.getFullYear() && f.periodMonth <= d.getMonth() + 1);
+          })
+          .reduce((s, f) => s + (Number(f.creditApplied) || 0), 0);
+        const candidate = walletAfter + appliedByThen;
+        if (candidate > proof) {
+          proof = candidate;
+          const d = new Date(log.timestamp);
+          if (!Number.isNaN(d.getTime())) {
+            earliest = { periodMonth: d.getMonth() + 1, periodYear: d.getFullYear() };
+          }
+        }
+      }
+    } catch {}
+    return { proof, earliestPeriod: earliest };
   }
 
   /** Effective concession %: explicit scholarship wins, else 25% sibling. */
@@ -1804,11 +1876,14 @@ class DataService {
   /** Advance wallet across every credit source (fee records + stored field + ledger). */
   getStudentWallet(student: Student, feesList?: StudentFee[]) {
     const allFees = feesList || this.getFees();
-    const mine = allFees.filter((f) => f.studentId === student.id);
-    const ledger = this.getLedgerAdvanceCredit(student);
+    const mine = allFees.filter((f) => Number(f.studentId) === Number(student.id));
+    const students = this.getStudents();
+    const ledger = this.getLedgerAdvanceCredit(student, students, allFees);
+    const audit = this.getAuditWalletProof(student, students, allFees);
     return computeStudentWallet(mine, {
       storedAdvanceCredit: student.advanceCredit,
       ledgerAdvanceTotal: ledger.total,
+      auditWalletProof: audit.proof,
     });
   }
 

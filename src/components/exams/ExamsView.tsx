@@ -406,7 +406,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                         {res.grade}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-stone-500 italic text-[11px]">
+                    <td className="py-3 px-4 text-stone-700 dark:text-stone-200 font-semibold text-[11px]">
                       {res.remarks || '—'}
                     </td>
                     <td className="py-3 px-3 text-center">

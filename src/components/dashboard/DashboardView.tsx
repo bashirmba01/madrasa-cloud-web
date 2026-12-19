@@ -36,7 +36,7 @@ import {
   Award,
 } from 'lucide-react';
 import { StatCard } from '../common/StatCard';
-import { TrendLine, MiniBars, SkeletonCard, SkeletonTable } from '../common/Charts';
+import { TrendLine, MiniBars, SkeletonCard, SkeletonTable, BarSparkline } from '../common/Charts';
 import { Badge } from '../common/Badge';
 import { useLanguage } from '../../context/LanguageContext';
 import {
@@ -336,6 +336,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const plotW = chartW - padL - padR;
   const plotH = chartH - padT - padB;
   const maxChartVal = Math.max(1000, ...chartDays.map(d => Math.max(d.fees, d.expenses))) * 1.15;
+  const chartHasData = chartDays.some((d) => d.fees > 0 || d.expenses > 0);
+  // Real 7-day series for Master overview sparklines.
+  const feesSpark = chartDays.map((d) => d.fees);
+  const expensesSpark = chartDays.map((d) => d.expenses);
+  const netSpark = chartDays.map((d) => d.net);
+  const cashSpark = chartDays.reduce<number[]>((acc, d) => [...acc, (acc[acc.length - 1] || 0) + d.net], []);
 
   const chartPoints = chartDays.map((d, i) => {
     const x = padL + (i / (chartDays.length - 1)) * plotW;
@@ -738,6 +744,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="text-2xl font-black font-mono text-emerald-700 dark:text-emerald-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(totalFeeArrears) : '••••••••'}
               </div>
+              {isAmountsVisible && feesSpark.some((v) => v > 0) && (
+                <div className="relative z-10 flex items-end justify-between gap-2">
+                  <BarSparkline values={feesSpark} barClass="bg-emerald-500" />
+                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کی وصولی' : '7-day collection'}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{debtorStudents.length} {isUrdu ? 'طلباء کے ذمہ واجبات' : 'Students with dues'}</span>
                 <span className="font-bold text-emerald-600 dark:text-emerald-400 group-hover:underline">{isUrdu ? 'فیس وصولی ←' : 'Collect →'}</span>
@@ -810,6 +822,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className={`text-2xl font-black font-mono group-hover:scale-[1.02] transition-transform relative z-10 ${netSurplus < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-cyan-700 dark:text-cyan-400'}`}>
                 {isAmountsVisible ? formatCurrency(netSurplus) : '••••••••'}
               </div>
+              {isAmountsVisible && netSpark.some((v) => v !== 0) && (
+                <div className="relative z-10 flex items-end justify-between gap-2">
+                  <BarSparkline values={netSpark} barClass="bg-cyan-500" signed />
+                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کا خالص' : '7-day net'}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'فیس وصولی منہا اخراجات' : 'Collection minus costs'}</span>
                 <span className="font-bold text-cyan-600 dark:text-cyan-400 group-hover:underline">{isUrdu ? 'کھاتہ دیکھیں ←' : 'Ledger →'}</span>
@@ -834,6 +852,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(totalOperatingExpenses) : '••••••••'}
               </div>
+              {isAmountsVisible && expensesSpark.some((v) => v > 0) && (
+                <div className="relative z-10 flex items-end justify-between gap-2">
+                  <BarSparkline values={expensesSpark} barClass="bg-amber-500" />
+                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کے اخراجات' : '7-day expenses'}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'کرایہ، بجلی، پرنٹنگ و مرمت' : 'Rent, bills & maintenance'}</span>
                 <span className="font-bold text-amber-600 dark:text-amber-400 group-hover:underline">{isUrdu ? 'خرچہ درج کریں ←' : 'Add Exp →'}</span>
@@ -858,6 +882,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="text-2xl font-black font-mono text-teal-700 dark:text-teal-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(netBalance) : '••••••••'}
               </div>
+              {isAmountsVisible && cashSpark.some((v) => v !== 0) && (
+                <div className="relative z-10 flex items-end justify-between gap-2">
+                  <BarSparkline values={cashSpark} barClass="bg-teal-500" signed />
+                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کا کیش رجحان' : '7-day cash trend'}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'بینک اکاؤنٹس و پیٹی کیش' : 'Bank accounts & petty cash'}</span>
                 <span className="font-bold text-teal-600 dark:text-teal-400 group-hover:underline">{isUrdu ? 'کھاتہ کھولیں ←' : 'Open Fund →'}</span>
@@ -926,7 +956,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       onClick={() => setChartVisual('capsules')}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer ${
                         chartVisual === 'capsules'
-                          ? 'bg-stone-900 dark:bg-lime-400 text-white dark:text-stone-950 shadow-xs'
+                          ? 'bg-emerald-600 dark:bg-lime-400 text-white dark:text-stone-950 shadow-xs'
                           : 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
                       }`}
                     >
@@ -937,7 +967,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       onClick={() => setChartVisual('spline')}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition cursor-pointer ${
                         chartVisual === 'spline'
-                          ? 'bg-stone-900 dark:bg-lime-400 text-white dark:text-stone-950 shadow-xs'
+                          ? 'bg-emerald-600 dark:bg-lime-400 text-white dark:text-stone-950 shadow-xs'
                           : 'text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
                       }`}
                     >
@@ -976,7 +1006,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <g key={`${val}-${idx}`}>
                         <line x1={padL} y1={y} x2={chartW - padR} y2={y} stroke="currentColor" className="text-stone-200 dark:text-stone-800" strokeDasharray="4 4" />
                         <text x={padL - 8} y={y + 3} fill="currentColor" className="text-stone-500 dark:text-stone-400" fontSize="10" fontFamily="monospace" textAnchor="end">
-                          {val >= 1000 ? `${Math.round(val / 1000)}k` : val}
+                          {!chartHasData ? '0' : val >= 1000 ? `${Math.round(val / 1000)}k` : val}
                         </text>
                       </g>
                     );
@@ -1086,6 +1116,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   })}
                 </svg>
 
+                {/* Zero state: no collections or expenses in the last 7 days */}
+                {!chartHasData && (
+                  <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+                    <p className="px-4 py-2 rounded-xl bg-white/85 dark:bg-stone-900/85 border border-dashed border-stone-300 dark:border-stone-700 text-[11px] font-bold text-stone-500 dark:text-stone-400 text-center">
+                      {isUrdu ? 'پچھلے 7 دنوں میں کوئی فیس وصولی یا خرچ درج نہیں' : 'No fee collections or expenses in the last 7 days'}
+                    </p>
+                  </div>
+                )}
+
                 {/* Hover Tooltip Overlay */}
                 {hoveredPointIndex !== null && chartPoints[hoveredPointIndex] && (
                   <div
@@ -1144,19 +1183,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </p>
                 </div>
 
-                {/* 24-Bar Segmented Attendance / Recovery Meter */}
-                <div className="grid gap-1 h-5 items-end" style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}>
-                  {Array.from({ length: 24 }).map((_, i) => {
-                    const pctVal = Math.max(0, Math.min(100, Number(attendanceRate || 0)));
-                    const lit = i < Math.round((pctVal / 100) * 24);
-                    return (
-                      <div
-                        key={i}
-                        className={`h-full rounded-sm transition-all duration-300 ${lit ? 'bg-current opacity-95' : 'bg-current opacity-20'}`}
-                      />
-                    );
-                  })}
-                </div>
+                {/* 7-Day Attendance Bars (real marked-day rates; unmarked = hollow) */}
+                {attendanceTrend.some((p) => p.value !== null) ? (
+                  <div>
+                    <div className="flex items-end gap-1.5 h-9">
+                      {attendanceTrend.map((p, i) => (
+                        <div key={i} className="flex-1 flex flex-col items-center gap-1">
+                          <div
+                            className={`w-full rounded-sm transition-all duration-300 ${p.value === null ? 'border border-current opacity-30' : 'bg-current opacity-90'}`}
+                            style={{ height: p.value === null ? 6 : Math.max(5, Math.round((p.value / 100) * 28)) }}
+                            title={p.value === null ? `${p.label}: ${isUrdu ? 'حاضری درج نہیں' : 'Not marked'}` : `${p.label}: ${p.value}%`}
+                          />
+                          <span className="text-[8px] font-mono opacity-70 leading-none">{p.label.slice(0, 2)}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-[10px] opacity-75 mt-1">{isUrdu ? 'پچھلے 7 دن کی حاضری' : 'Attendance, last 7 days'}</p>
+                  </div>
+                ) : (
+                  <p className="text-[11px] font-semibold opacity-80 py-1.5">
+                    {isUrdu ? 'پچھلے 7 دنوں میں حاضری درج نہیں ہوئی' : 'No attendance marked in the last 7 days'}
+                  </p>
+                )}
 
                 <div className="flex items-center gap-2 pt-0.5">
                   <button
@@ -1704,7 +1752,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               onClick={handleToggleAmounts}
               title={isAmountsVisible ? (isEn ? 'Hide Amount' : 'رقم چھپائیں') : (isEn ? 'Enter PIN to unlock' : 'خفیہ کوڈ درج کر کے رقم دیکھیں')}
-              className="absolute top-4 end-4 p-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 transition-colors z-10 cursor-pointer"
+              className="absolute bottom-4 end-4 p-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 border border-stone-200 dark:border-stone-700 shadow-sm transition-colors z-10 cursor-pointer"
             >
               {isAmountsVisible ? (
                 <EyeOff className="h-4 w-4 text-emerald-600" />

@@ -160,14 +160,26 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                     </tr>
                     {data.concessionPct > 0 && (
                       <tr className="border-b border-stone-200 text-emerald-700">
-                        <td className="py-1.5">{t('ConcessionScholarship')} ({data.concessionReason || t('Yateem')})</td>
-                        <td className="py-1.5 text-end font-semibold">-{data.concessionPct}%</td>
+                        <td className="py-1.5">{t('ConcessionScholarship')} ({data.concessionPct}%{data.concessionReason ? ` · ${data.concessionReason}` : ''})</td>
+                        <td className="py-1.5 text-end font-semibold">-{formatCurrency((data.monthlyFee || 0) - Math.round((data.monthlyFee || 0) * (1 - (data.concessionPct || 0) / 100)))}</td>
+                      </tr>
+                    )}
+                    {(data.creditApplied || 0) > 0 && (
+                      <tr className="border-b border-stone-200 text-indigo-700">
+                        <td className="py-1.5">{language === 'en' ? 'Advance Credit' : 'ایڈوانس کریڈٹ'}</td>
+                        <td className="py-1.5 text-end font-semibold">-{formatCurrency(data.creditApplied)}</td>
                       </tr>
                     )}
                     <tr className="border-b border-stone-200">
                       <td className="py-1.5 text-stone-600">{language === 'en' ? 'Net Payable' : 'کل واجب الادا'}</td>
-                      <td className="py-1.5 text-end font-bold">{formatCurrency(data.netDue ?? Math.round((data.monthlyFee || 0) * (1 - (data.concessionPct || 0) / 100)))}</td>
+                      <td className="py-1.5 text-end font-bold">{formatCurrency(data.netDue ?? Math.max(0, Math.round((data.monthlyFee || 0) * (1 - (data.concessionPct || 0) / 100)) - (data.creditApplied || 0)))}</td>
                     </tr>
+                    {(data.advanceDeposited || 0) > 0 && (
+                      <tr className="border-b border-stone-200 text-indigo-700">
+                        <td className="py-1.5">{language === 'en' ? 'Advance Credit Saved' : 'ایڈوانس کریڈٹ محفوظ'}</td>
+                        <td className="py-1.5 text-end font-semibold">+{formatCurrency(data.advanceDeposited)}</td>
+                      </tr>
+                    )}
                     {(data.previouslyPaid || 0) > 0 && (
                       <tr className="border-b border-stone-200 text-stone-600">
                         <td className="py-1.5">{language === 'en' ? 'Previously Paid' : 'پہلے سے ادا شدہ'}</td>

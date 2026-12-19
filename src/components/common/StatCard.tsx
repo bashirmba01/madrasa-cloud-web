@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LucideIcon } from 'lucide-react';
-import { Sparkline } from './Charts';
+import { BarSparkline } from './Charts';
 
 /** Animate the numeric part of a KPI value (e.g. "Rs 12,400", "95%"). */
 function useCountUp(value: string | number): string {
@@ -128,7 +128,7 @@ export const StatCard: React.FC<StatCardProps> = ({
             </p>
           )}
           {spark && spark.some((v) => v > 0) && (
-            <Sparkline values={spark} stroke={accent === 'amber' ? '#f59e0b' : accent === 'rose' ? '#f43f5e' : accent === 'blue' ? '#38bdf8' : '#10b981'} fill={accent === 'amber' ? 'rgba(245,158,11,0.16)' : 'rgba(16,185,129,0.16)'} />
+            <BarSparkline values={spark} barClass={accent === 'amber' ? 'bg-amber-500' : accent === 'rose' ? 'bg-rose-500' : accent === 'blue' ? 'bg-sky-500' : accent === 'purple' ? 'bg-purple-500' : 'bg-emerald-500'} />
           )}
         </div>
         <div className={`rounded-2xl p-3.5 ${accentStyles.bg} transition-all duration-300 group-hover:scale-110`}>

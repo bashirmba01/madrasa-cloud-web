@@ -6,6 +6,7 @@ import {
   migrateLegacyFeeCredit,
   reconcileStudentCredit,
   computeStudentWallet,
+  textMatchesStudent,
   FeeRecordLike,
 } from '../src/services/feeEngine';
 
@@ -291,5 +292,100 @@ describe('legacy reconciliation (Round-8: credit applied to existing records)', 
     expect(r.adjustments[3].applyDelta).toBe(0);
     expect(r.adjustments[3].remaining).toBe(1000);
     expect(r.walletBalance).toBe(0);
+  });
+});
+
+describe('Round-11 Bilal credit matching (live shape)', () => {
+  const bilal = { id: 5, admissionNo: 'STD-0005', fullName: 'Bilal QA', fullNameUrdu: 'بلال', fatherName: 'Muhammad QA' };
+  const ahmed = { id: 1, admissionNo: 'STD-0001', fullName: 'Ahmed QA', fatherName: 'Muhammad QA' };
+  const students = [bilal, ahmed];
+
+  it('matches ledger proof keyed by admission number in party text', () => {
+    expect(textMatchesStudent('Advance Credit Held: STD-0005', bilal, students)).toBe(true);
+  });
+
+  it('matches first-name-only ledger text when the first name is unambiguous', () => {
+    // Round-9 substring match on the full name missed this shape.
+    expect(textMatchesStudent('Advance Credit Held: Bilal', bilal, students)).toBe(true);
+    expect(textMatchesStudent('Bilal QA: Paid 2750, Credit Used 0, Wallet 500, Remaining 0', bilal, students)).toBe(true);
+  });
+
+  it('matches name + father tokens, and the Urdu name', () => {
+    expect(textMatchesStudent('Bilal s/o Muhammad', bilal, students)).toBe(true);
+    expect(textMatchesStudent('بلال: Paid 2750, Wallet 500', bilal, students)).toBe(true);
+  });
+
+  it('does not cross-match siblings or shared first names', () => {
+    expect(textMatchesStudent('Advance Credit Held: Ahmed QA', bilal, students)).toBe(false);
+    const twoBilals = [bilal, { id: 9, admissionNo: 'STD-0009', fullName: 'Bilal Khan', fatherName: 'Raza Khan' }];
+    expect(textMatchesStudent('Advance Credit Held: Bilal', bilal, twoBilals)).toBe(false);
+    expect(textMatchesStudent('Bilal s/o Muhammad', bilal, twoBilals)).toBe(true);
+  });
+
+  it('notes migration parses when numeric fields were rewritten as 0', () => {
+    const f1 = dec({ amountPaid: 0, creditApplied: 0, advanceDeposited: 0, notes: 'Advance Credit Saved: Rs. 500' });
+    expect(migrateLegacyFeeCredit(f1)).toBe(true);
+    expect(f1.advanceDeposited).toBe(500);
+    const f2 = dec({ amountPaid: 0, creditApplied: 0, advanceDeposited: 0, notes: 'Advance Credit Held: 500' });
+    expect(migrateLegacyFeeCredit(f2)).toBe(true);
+    expect(f2.advanceDeposited).toBe(500);
+    // Already-numeric records are untouched (idempotent).
+    const f3 = dec({ amountPaid: 2750, creditApplied: 0, advanceDeposited: 500, notes: 'Advance Credit Saved: Rs. 500' });
+    expect(migrateLegacyFeeCredit(f3)).toBe(false);
+  });
+
+  it('Bilal live shape: Dec unpaid + ledger/audit proof 500 -> Jan remaining 1,750, idempotent', () => {
+    // Live state at Round-9 retest: Dec record pending 2,250, Paid
+    // Earlier 0, stored wallet 0; only ledger + audit prove the 500.
+    const fees: FeeRecordLike[] = [
+      dec({ amountPaid: 0, creditApplied: 0, advanceDeposited: 0 }),
+      jan({ amountPaid: 0, creditApplied: 0, advanceDeposited: 0 }),
+    ];
+    const ledgerMatched = textMatchesStudent('Advance Credit Held: Bilal STD-0005', bilal, students);
+    expect(ledgerMatched).toBe(true);
+    const wallet = computeStudentWallet(fees, {
+      storedAdvanceCredit: 0,
+      ledgerAdvanceTotal: ledgerMatched ? 500 : 0,
+      auditWalletProof: 500,
+    });
+    expect(wallet.walletBalance).toBe(500);
+    expect(wallet.externalDeposit).toBe(500);
+
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    const r = reconcileStudentCredit(periods, {
+      externalDeposit: wallet.externalDeposit,
+      externalPeriod: { periodMonth: 12, periodYear: 2026 },
+    });
+    expect(r.adjustments[0].depositDelta).toBe(500);
+    expect(r.adjustments[1].applyDelta).toBe(500);
+    expect(r.adjustments[1].remaining).toBe(1750);
+
+    // Write deltas back; a second run must produce zero deltas.
+    const periods2 = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 0, creditRecorded: 0, depositedRecorded: 500 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 0, creditRecorded: 500, depositedRecorded: 0 },
+    ];
+    const wallet2 = computeStudentWallet(
+      [dec({ amountPaid: 0, advanceDeposited: 500 }), jan({ amountPaid: 0, creditApplied: 500 })],
+      { storedAdvanceCredit: 0, ledgerAdvanceTotal: 500, auditWalletProof: 500 }
+    );
+    expect(wallet2.externalDeposit).toBe(0);
+    expect(wallet2.walletBalance).toBe(0);
+    const r2 = reconcileStudentCredit(periods2, { externalDeposit: wallet2.externalDeposit });
+    expect(r2.adjustments.every((a) => a.applyDelta === 0 && a.depositDelta === 0)).toBe(true);
+    expect(r2.adjustments[1].remaining).toBe(1750);
+  });
+
+  it('audit proof never double-counts settled credit (Ahmed settled shape)', () => {
+    const fees: FeeRecordLike[] = [
+      dec({ amountPaid: 2750, creditApplied: 0, advanceDeposited: 500 }),
+      jan({ amountPaid: 1000, creditApplied: 500, advanceDeposited: 0 }),
+    ];
+    const wallet = computeStudentWallet(fees, { storedAdvanceCredit: 0, ledgerAdvanceTotal: 500, auditWalletProof: 500 });
+    expect(wallet.totalDeposits).toBe(500);
+    expect(wallet.walletBalance).toBe(0);
   });
 });
