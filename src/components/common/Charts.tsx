@@ -51,6 +51,35 @@ export const Sparkline: React.FC<{ values: number[]; stroke?: string; fill?: str
   );
 };
 
+/**
+ * Bar sparkline: one vertical bar per value, heights scaled to the
+ * series max. Reads unambiguously as data at KPI-card size (the
+ * polyline read as flat dots when most days were zero). Hidden when
+ * the series has fewer than 2 points or no positive value.
+ */
+export const BarSparkline: React.FC<{ values: number[]; barClass?: string; height?: number; signed?: boolean }> = ({
+  values,
+  barClass = 'bg-emerald-500',
+  height = 28,
+  signed = false,
+}) => {
+  const clean = values.map((v) => (Number.isFinite(v) ? (signed ? v : Math.max(0, v)) : 0));
+  if (clean.length < 2) return null;
+  const max = Math.max(...clean.map((v) => Math.abs(v)));
+  if (max <= 0) return null;
+  return (
+    <div className="flex items-end gap-[3px]" style={{ height }} aria-hidden="true">
+      {clean.map((v, i) => (
+        <div
+          key={i}
+          className={`w-[5px] rounded-sm ${v > 0 ? barClass : v < 0 ? 'bg-rose-500' : 'bg-stone-300/60 dark:bg-white/10'}`}
+          style={{ height: v !== 0 ? Math.max(4, Math.round((Math.abs(v) / max) * height)) : 2 }}
+        />
+      ))}
+    </div>
+  );
+};
+
 export interface TrendPoint {
   label: string;
   value: number | null; // null = no data that day (gap, never fabricated)
