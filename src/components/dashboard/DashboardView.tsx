@@ -36,6 +36,8 @@ import {
   Award,
 } from 'lucide-react';
 import { StatCard } from '../common/StatCard';
+import { buildTenantLanUrl } from '../settings/settingsValidation';
+import { getTenantDomain } from '../../utils/apiConfig';
 import { TrendLine, MiniBars, SkeletonCard, SkeletonTable, BarSparkline } from '../common/Charts';
 import { Badge } from '../common/Badge';
 import { useLanguage } from '../../context/LanguageContext';
@@ -112,11 +114,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [depositSuccessMsg, setDepositSuccessMsg] = useState('');
 
   // Portal / LAN access URL (uses clean origin in HTTPS production; lazy QR generation on modal open)
-  const lanUrl = typeof window !== 'undefined'
+  // Round-16: tenant-scoped like Settings (D14) — the bare origin sent
+  // phones to the generic portal instead of this school's.
+  const lanBaseUrl = typeof window !== 'undefined'
     ? (window.location.port
         ? `${window.location.protocol}//${window.location.hostname}:${window.location.port}`
         : window.location.origin)
     : 'https://school.mbasofthub.com';
+  const lanTenant = typeof window !== 'undefined'
+    ? (new URLSearchParams(window.location.search).get('tenant') || getTenantDomain())
+    : '';
+  const lanUrl = buildTenantLanUrl(lanBaseUrl, lanTenant);
   const [copiedLan, setCopiedLan] = useState(false);
   const [showLanModal, setShowLanModal] = useState(false);
   const [lanQrUrl, setLanQrUrl] = useState('');
@@ -798,12 +806,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="text-2xl font-black font-mono text-emerald-700 dark:text-emerald-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(totalFeeArrears) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
               </div>
-              {feesSpark.some((v) => v > 0) && (
-                <div className="relative z-10 flex items-end justify-between gap-2">
-                  <span className={isAmountsVisible ? '' : 'opacity-50'}><BarSparkline values={feesSpark} barClass="bg-emerald-500" /></span>
-                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کی وصولی' : '7-day collection'}</span>
-                </div>
-              )}
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={feesSpark} barClass="bg-emerald-500" locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کی وصولی' : '7-day collection'}</span>
+              </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{debtorStudents.length} {isUrdu ? 'طلباء کے ذمہ واجبات' : 'Students with dues'}</span>
                 <span className="font-bold text-emerald-600 dark:text-emerald-400 group-hover:underline">{isUrdu ? 'فیس وصولی ←' : 'Collect →'}</span>
@@ -827,6 +833,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="text-2xl font-black font-mono text-rose-700 dark:text-rose-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(totalSalariesPayable) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
+              </div>
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={[]} barClass="bg-rose-500" locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? 'تنخواہ رجحان' : 'Payroll trend'}</span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{teachers.length} {isUrdu ? 'اساتذہ و ملازمین' : 'Faculty members'}</span>
@@ -852,6 +862,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="text-2xl font-black font-mono text-blue-700 dark:text-blue-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(totalStoreValuation) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
               </div>
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={[]} barClass="bg-blue-500" locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? 'اسٹاک رجحان' : 'Stock trend'}</span>
+              </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'کتب، یونیفارم و اسٹیشنری' : 'Uniform, books & stock'}</span>
                 <span className="font-bold text-blue-600 dark:text-blue-400 group-hover:underline">{isUrdu ? 'اسٹور دیکھیں ←' : 'Store →'}</span>
@@ -876,12 +890,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className={`text-2xl font-black font-mono group-hover:scale-[1.02] transition-transform relative z-10 ${netSurplus < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-cyan-700 dark:text-cyan-400'}`}>
                 {isAmountsVisible ? formatCurrency(netSurplus) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
               </div>
-              {netSpark.some((v) => v !== 0) && (
-                <div className="relative z-10 flex items-end justify-between gap-2">
-                  <span className={isAmountsVisible ? '' : 'opacity-50'}><BarSparkline values={netSpark} barClass="bg-cyan-500" signed /></span>
-                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کا خالص' : '7-day net'}</span>
-                </div>
-              )}
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={netSpark} barClass="bg-cyan-500" signed locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کا خالص' : '7-day net'}</span>
+              </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'فیس وصولی منہا اخراجات' : 'Collection minus costs'}</span>
                 <span className="font-bold text-cyan-600 dark:text-cyan-400 group-hover:underline">{isUrdu ? 'کھاتہ دیکھیں ←' : 'Ledger →'}</span>
@@ -906,12 +918,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(totalOperatingExpenses) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
               </div>
-              {expensesSpark.some((v) => v > 0) && (
-                <div className="relative z-10 flex items-end justify-between gap-2">
-                  <span className={isAmountsVisible ? '' : 'opacity-50'}><BarSparkline values={expensesSpark} barClass="bg-amber-500" /></span>
-                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کے اخراجات' : '7-day expenses'}</span>
-                </div>
-              )}
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={expensesSpark} barClass="bg-amber-500" locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کے اخراجات' : '7-day expenses'}</span>
+              </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'کرایہ، بجلی، پرنٹنگ و مرمت' : 'Rent, bills & maintenance'}</span>
                 <span className="font-bold text-amber-600 dark:text-amber-400 group-hover:underline">{isUrdu ? 'خرچہ درج کریں ←' : 'Add Exp →'}</span>
@@ -936,12 +946,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="text-2xl font-black font-mono text-teal-700 dark:text-teal-400 group-hover:scale-[1.02] transition-transform relative z-10">
                 {isAmountsVisible ? formatCurrency(netBalance) : (<span className="inline-flex items-center gap-1.5 text-sm font-bold"><Lock className="h-4 w-4" />{isUrdu ? 'مقفل' : 'Locked'}</span>)}
               </div>
-              {cashSpark.some((v) => v !== 0) && (
-                <div className="relative z-10 flex items-end justify-between gap-2">
-                  <span className={isAmountsVisible ? '' : 'opacity-50'}><BarSparkline values={cashSpark} barClass="bg-teal-500" signed /></span>
-                  <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کا کیش رجحان' : '7-day cash trend'}</span>
-                </div>
-              )}
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <BarSparkline values={cashSpark} barClass="bg-teal-500" signed locked={!isAmountsVisible} />
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">{isUrdu ? '7 دن کا کیش رجحان' : '7-day cash trend'}</span>
+              </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
                 <span>{isUrdu ? 'بینک اکاؤنٹس و پیٹی کیش' : 'Bank accounts & petty cash'}</span>
                 <span className="font-bold text-teal-600 dark:text-teal-400 group-hover:underline">{isUrdu ? 'کھاتہ کھولیں ←' : 'Open Fund →'}</span>
