@@ -12,7 +12,12 @@ export const ChartEmptyState: React.FC<{ label: string }> = ({ label }) => (
   </div>
 );
 
-/** Tiny 7-point sparkline for KPI cards. Renders nothing when all zero. */
+/**
+ * Tiny sparkline for KPI cards: an actual polyline + area shaped by the
+ * series values (min–max scaled so real variation is visible). Renders
+ * nothing for fewer than 2 points or an all-zero series — never flat
+ * placeholder dots.
+ */
 export const Sparkline: React.FC<{ values: number[]; stroke?: string; fill?: string; width?: number; height?: number }> = ({
   values,
   stroke = '#10b981',
@@ -20,19 +25,28 @@ export const Sparkline: React.FC<{ values: number[]; stroke?: string; fill?: str
   width = 96,
   height = 28,
 }) => {
-  const max = Math.max(...values, 0);
-  if (values.length < 2 || max <= 0) return null;
-  const pad = 2;
-  const pts = values.map((v, i) => {
-    const x = pad + (i / (values.length - 1)) * (width - pad * 2);
-    const y = height - pad - (v / max) * (height - pad * 2);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  const clean = values.map((v) => (Number.isFinite(v) ? v : 0));
+  if (clean.length < 2) return null;
+  const max = Math.max(...clean);
+  if (max <= 0) return null;
+  const min = Math.min(...clean);
+  const range = max - min;
+  const pad = 3;
+  const coords = clean.map((v, i) => {
+    const x = pad + (i / (clean.length - 1)) * (width - pad * 2);
+    // Flat-but-nonzero series sit mid-height; varying series use the
+    // full height so the shape reads as data, not dots.
+    const y = range === 0 ? height / 2 : height - pad - ((v - min) / range) * (height - pad * 2);
+    return { x, y };
   });
+  const pts = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`);
   const area = `${pad},${height - pad} ${pts.join(' ')} ${width - pad},${height - pad}`;
+  const last = coords[coords.length - 1];
   return (
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" className="shrink-0">
       <polygon points={area} fill={fill} />
       <polyline points={pts.join(' ')} fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={last.x} cy={last.y} r="2.4" fill={stroke} />
     </svg>
   );
 };

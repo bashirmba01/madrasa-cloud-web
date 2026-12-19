@@ -701,7 +701,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                 >
                   {students.map((s) => {
                     const eff = dataService.getStudentEffectiveFeeDetails(s, selectedMonth, selectedYear, students, fees);
-                    const adv = Number(s.advanceCredit || 0);
+                    const adv = eff.advanceCreditAvailable;
                     return (
                       <option key={s.id} value={s.id}>
                         {language === 'en' ? s.fullName : (s.fullNameUrdu || s.fullName)} ({s.admissionNo}) — {language === 'en' ? 'Net Due' : 'واجب الادا'}: {formatCurrency(eff.remainingBalance)}
@@ -713,7 +713,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                 </select>
               </div>
 
-              {selectedStudent && selectedFeeInfo && (selectedFeeInfo.concessionPct > 0 || selectedFeeInfo.paidAmount > 0 || selectedFeeInfo.remainingBalance === 0 || Number(selectedStudent.advanceCredit || 0) > 0) && (
+              {selectedStudent && selectedFeeInfo && (selectedFeeInfo.concessionPct > 0 || selectedFeeInfo.paidAmount > 0 || selectedFeeInfo.remainingBalance === 0 || selectedFeeInfo.advanceCreditAvailable > 0 || Number(selectedStudent.advanceCredit || 0) > 0) && (
                 <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 space-y-1">
                   {selectedFeeInfo.concessionPct > 0 && (
                     <div>
@@ -741,7 +741,10 @@ export const FeesView: React.FC<FeesViewProps> = ({
                   </div>
                   {selectedFeeInfo.advanceCreditAvailable > 0 && (
                     <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
-                      {language === 'en' ? 'Available Advance Wallet Credit:' : 'موجود پیشگی کریڈٹ:'} {formatCurrency(selectedFeeInfo.advanceCreditAvailable)}
+                      {language === 'en' ? 'Advance Credit available:' : 'موجود پیشگی کریڈٹ:'} {formatCurrency(selectedFeeInfo.advanceCreditAvailable)}
+                      {selectedFeeInfo.creditAvailableNow > 0 && (
+                        <span className="font-semibold"> ({language === 'en' ? 'applied to this bill' : 'اس بل میں لاگو'}: −{formatCurrency(selectedFeeInfo.creditAvailableNow)})</span>
+                      )}
                     </div>
                   )}
                   {selectedFeeInfo.remainingBalance <= 0 && (

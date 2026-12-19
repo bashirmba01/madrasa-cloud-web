@@ -59,7 +59,7 @@ import {
 } from './mockData';
 import { idb } from './indexedDbService';
 import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
-import { computeFeeDetails, applyPayment, deriveWalletBalance, migrateLegacyFeeCredit, reconcileStudentCredit } from './feeEngine';
+import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet } from './feeEngine';
 import { summarizeAttendance, classesForTeacher } from './attendanceEngine';
 
 // All data table keys stored in IndexedDB & synced to Cloud PostgreSQL per domain tenant
@@ -834,17 +834,57 @@ class DataService {
     };
   }
 
+  /** Lock the stored session: password re-entry required before use. */
+  private lockSession(u: User): null {
+    try {
+      localStorage.setItem(
+        `${PREFIX}locked_session`,
+        JSON.stringify({ username: u.username, role: u.role, fullName: u.fullName, tenantSlug: getTenantSlug(), lockedAt: Date.now() })
+      );
+      localStorage.removeItem(`${PREFIX}current_user`);
+      if (isPrimaryTenant) localStorage.removeItem('madrasa_current_user');
+    } catch {}
+    return null;
+  }
+
+  /** Locked-session info for the login screen (username prefill + notice). */
+  getLockedSession(): { username: string; role: string; fullName: string } | null {
+    try {
+      const raw = localStorage.getItem(`${PREFIX}locked_session`);
+      if (!raw) return null;
+      const s = JSON.parse(raw);
+      if (!s || s.tenantSlug !== getTenantSlug()) return null;
+      return { username: String(s.username || ''), role: String(s.role || ''), fullName: String(s.fullName || '') };
+    } catch {
+      return null;
+    }
+  }
+
   getCurrentUser(): User | null {
     const raw = localStorage.getItem(`${PREFIX}current_user`) || (isPrimaryTenant ? localStorage.getItem('madrasa_current_user') : null);
     if (!raw) return null;
     try {
-      const u = JSON.parse(raw) as User;
+      const u = JSON.parse(raw) as User & { sessionIssuedAt?: number };
       // Tenant-scoped session: a session minted for another tenant slug
-      // must never authenticate this tenant's portal.
-      if (u.tenantSlug && u.tenantSlug !== getTenantSlug()) {
-        localStorage.removeItem(`${PREFIX}current_user`);
-        return null;
+      // must never authenticate this tenant's portal. Sessions without a
+      // slug (pre-Round-8) are legacy and must re-authenticate.
+      if (!u.tenantSlug || u.tenantSlug !== getTenantSlug()) {
+        return this.lockSession(u);
       }
+      // Session expiry: 12 hours from issue.
+      const issuedAt = Number(u.sessionIssuedAt) || 0;
+      if (!issuedAt || Date.now() - issuedAt > 12 * 60 * 60 * 1000) {
+        return this.lockSession(u);
+      }
+      // Tenant-switch re-auth: if the last active tenant in this browser
+      // profile was a different school, this tenant's stored session
+      // must be unlocked with its password before use.
+      try {
+        const lastTenant = localStorage.getItem('mba_school_last_tenant');
+        if (lastTenant && lastTenant !== getTenantSlug()) {
+          return this.lockSession(u);
+        }
+      } catch {}
       // Auto-resolve teacherId if missing
       if (u.role === 'teacher' && !u.teacherId) {
         const teachers = this.getTeachers();
@@ -1105,8 +1145,12 @@ class DataService {
       found.password = hashSecret((password || '').trim());
       this.setStorage('users', users);
     }
-    const sessionUser: User = { ...found, password: '', tenantSlug: getTenantSlug() };
+    const sessionUser: User = { ...found, password: '', tenantSlug: getTenantSlug(), sessionIssuedAt: Date.now() } as User;
     this.setStorage('current_user', sessionUser);
+    try {
+      localStorage.setItem('mba_school_last_tenant', getTenantSlug());
+      localStorage.removeItem(`${PREFIX}locked_session`);
+    } catch {}
     return sessionUser;
   }
 
@@ -1422,8 +1466,15 @@ class DataService {
 
   confirmLogin(user: User): void {
     // Session record never carries the stored secret; it is stamped with
-    // the tenant slug so it cannot leak into another tenant's portal.
-    this.setStorage('current_user', { ...user, password: '', tenantSlug: getTenantSlug() });
+    // the tenant slug + issue time so it cannot leak into another
+    // tenant's portal and expires after 12 hours. A successful login
+    // also marks this tenant as the profile's last active tenant and
+    // clears any locked-session marker.
+    this.setStorage('current_user', { ...user, password: '', tenantSlug: getTenantSlug(), sessionIssuedAt: Date.now() } as User);
+    try {
+      localStorage.setItem('mba_school_last_tenant', getTenantSlug());
+      localStorage.removeItem(`${PREFIX}locked_session`);
+    } catch {}
   }
 
   deleteTeacher(id: number): void {
@@ -1612,11 +1663,13 @@ class DataService {
     if (migrated) {
       this.setStorage('fees', list);
     }
-    // Round-8 legacy reconciliation: derive each student's advance credit
-    // from their full payment history (legacy overpayments were plain cash
-    // with no numeric credit fields) and write the missing creditApplied /
+    // Round-8/9 legacy reconciliation: derive each student's advance
+    // credit from EVERY source (fee-record deposits incl. notes-parsed,
+    // the student-level advanceCredit wallet field, and accounts-ledger
+    // 'Advance Fee Credit' entries) and write the missing creditApplied /
     // advanceDeposited onto existing fee records, oldest period first.
-    // Idempotent — once written, re-running produces zero deltas.
+    // Idempotent — external deposits are written onto a fee record, so
+    // the next run sees them as recorded and produces zero deltas.
     {
       const students = this.getStudents();
       let feesChanged = false;
@@ -1631,27 +1684,49 @@ class DataService {
       } catch {}
       for (const s of students) {
         const mine = list.filter((f) => f.studentId === s.id);
-        if (mine.length === 0) continue;
+        const ledger = this.getLedgerAdvanceCredit(s);
+        const walletInfo = computeStudentWallet(mine, {
+          storedAdvanceCredit: s.advanceCredit,
+          ledgerAdvanceTotal: ledger.total,
+        });
+        if (mine.length === 0) {
+          // No fee records to write onto; the stored field already
+          // surfaces the wallet in effective-fee computation.
+          continue;
+        }
         const byPeriod = new Map<string, StudentFee[]>();
         for (const f of mine) {
           const key = `${f.periodYear}:${f.periodMonth}`;
           byPeriod.set(key, [...(byPeriod.get(key) || []), f]);
         }
+        const effPct = this.getEffectiveConcessionPct(s, students);
         const periods = [...byPeriod.values()].map((recs) => {
           const latest = recs.reduce((a, b) => (b.id > a.id ? b : a));
           const gross = Math.max(0, Number(latest.monthlyFee) || 0) || Math.max(0, Number(s.monthlyFee) || 0);
-          const pct = Math.max(0, Math.min(100, Number(latest.concessionPct) || 0));
-          const net = Math.round(gross * (1 - pct / 100)) + (transportByStudent.get(s.id) || 0);
+          const recordPct = Math.max(0, Math.min(100, Number(latest.concessionPct) || 0));
+          // Legacy records may carry concessionPct 0 while the student is
+          // sibling-discounted; the effective concession is the truth.
+          const pct = recordPct > 0 ? recordPct : effPct;
+          const computedNet = Math.round(gross * (1 - pct / 100)) + (transportByStudent.get(s.id) || 0);
+          const creditRecorded = recs.reduce((sum, f) => sum + (Number(f.creditApplied) || 0), 0);
+          // Stored netDue (pre-credit payable at payment time) + recorded
+          // credit reconstructs the period net when monthlyFee semantics
+          // differ on legacy records; take the larger reconstruction.
+          const storedNet = (Number(latest.netDue) || 0) > 0 ? Number(latest.netDue) + creditRecorded : 0;
+          const net = storedNet > 0 ? Math.max(computedNet, storedNet) : computedNet;
           return {
             periodMonth: latest.periodMonth,
             periodYear: latest.periodYear,
             net,
             paid: recs.reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0),
-            creditRecorded: recs.reduce((sum, f) => sum + (Number(f.creditApplied) || 0), 0),
+            creditRecorded,
             depositedRecorded: recs.reduce((sum, f) => sum + (Number(f.advanceDeposited) || 0), 0),
           };
         });
-        const { adjustments, walletBalance } = reconcileStudentCredit(periods);
+        const { adjustments, walletBalance } = reconcileStudentCredit(periods, {
+          externalDeposit: walletInfo.externalDeposit,
+          externalPeriod: ledger.earliestPeriod,
+        });
         for (const adj of adjustments) {
           if (adj.applyDelta <= 0 && adj.depositDelta <= 0) continue;
           const recs = byPeriod.get(`${adj.periodYear}:${adj.periodMonth}`) || [];
@@ -1667,13 +1742,9 @@ class DataService {
           feesChanged = true;
         }
         const stored = Math.max(0, Number(s.advanceCredit) || 0);
-        const derived = deriveWalletBalance(list.filter((f) => f.studentId === s.id));
-        // Records are the source of truth once they carry credit data;
-        // otherwise keep the stored wallet (pre-notes era balances).
-        const hasCreditData = mine.some(
-          (f) => (Number(f.advanceDeposited) || 0) > 0 || (Number(f.creditApplied) || 0) > 0
-        );
-        const nextWallet = hasCreditData ? Math.max(derived, walletBalance) : stored;
+        // The reconciled wallet already includes every external source
+        // (it equals total proven deposits minus all applied credit).
+        const nextWallet = walletBalance;
         if (nextWallet !== stored) {
           s.advanceCredit = nextWallet;
           studentsChanged = true;
@@ -1685,6 +1756,60 @@ class DataService {
     if (month) list = list.filter((f) => f.periodMonth === month);
     if (year) list = list.filter((f) => f.periodYear === year);
     return list;
+  }
+
+  /**
+   * Accounts-ledger advance-credit proof for a student: Σ 'Advance Fee
+   * Credit' transactions (written alongside Round-5 wallet deposits).
+   * Matched by admission number or full name in the description.
+   */
+  getLedgerAdvanceCredit(student: Student): { total: number; earliestPeriod?: { periodMonth: number; periodYear: number } } {
+    let total = 0;
+    let earliest: { periodMonth: number; periodYear: number } | undefined;
+    try {
+      const adm = (student.admissionNo || '').trim().toLowerCase();
+      const name = (student.fullName || '').trim().toLowerCase();
+      for (const t of this.getTransactions()) {
+        if (t.category !== 'Advance Fee Credit') continue;
+        const desc = String(t.description || '').toLowerCase();
+        const hit = (adm && desc.includes(adm)) || (name && desc.includes(name)) || Number((t as any).studentId) === student.id;
+        if (!hit) continue;
+        total += Math.max(0, Number(t.amount) || 0);
+        const d = new Date(t.date);
+        if (!Number.isNaN(d.getTime())) {
+          const p = { periodMonth: d.getMonth() + 1, periodYear: d.getFullYear() };
+          if (!earliest || p.periodYear < earliest.periodYear || (p.periodYear === earliest.periodYear && p.periodMonth < earliest.periodMonth)) {
+            earliest = p;
+          }
+        }
+      }
+    } catch {}
+    return { total, earliestPeriod: earliest };
+  }
+
+  /** Effective concession %: explicit scholarship wins, else 25% sibling. */
+  getEffectiveConcessionPct(student: Student, studentsList?: Student[]): number {
+    const explicitPct = Number(student.feeConcessionPct) || 0;
+    if (explicitPct > 0) return Math.min(100, explicitPct);
+    const allStudents = studentsList || this.getStudents();
+    const famKey = (student.guardianPhone || student.phone || student.whatsapp || student.fatherName || '').trim().toLowerCase();
+    if (!famKey) return 0;
+    const siblings = allStudents.filter(
+      (s) => s.status !== 'Graduated' && (s.guardianPhone || s.phone || s.whatsapp || s.fatherName || '').trim().toLowerCase() === famKey
+    );
+    const sibIndex = siblings.findIndex((s) => s.id === student.id);
+    return siblings.length > 1 && sibIndex > 0 ? 25 : 0;
+  }
+
+  /** Advance wallet across every credit source (fee records + stored field + ledger). */
+  getStudentWallet(student: Student, feesList?: StudentFee[]) {
+    const allFees = feesList || this.getFees();
+    const mine = allFees.filter((f) => f.studentId === student.id);
+    const ledger = this.getLedgerAdvanceCredit(student);
+    return computeStudentWallet(mine, {
+      storedAdvanceCredit: student.advanceCredit,
+      ledgerAdvanceTotal: ledger.total,
+    });
   }
 
   /** Shared concession + partial payment calculator (used identically across Fees, Family, Teacher & Dashboard) */
@@ -1748,13 +1873,11 @@ class DataService {
     const periodFees = allFees.filter(
       (f) => f.studentId === student.id && f.periodMonth === targetMonth && f.periodYear === targetYear
     );
-    // Wallet: prefer the value derived from fee records (single source of
-    // truth); fall back to the stored balance for pre-migration data.
-    const derivedWallet = deriveWalletBalance(allFees.filter((f) => f.studentId === student.id));
-    const hasCreditData = allFees.some(
-      (f) => f.studentId === student.id && ((Number(f.advanceDeposited) || 0) > 0 || (Number(f.creditApplied) || 0) > 0)
-    );
-    const walletBalance = hasCreditData ? derivedWallet : Math.max(0, Number(student.advanceCredit) || 0);
+    // Wallet across EVERY credit source (fee-record deposits incl.
+    // notes-parsed, student advanceCredit field, ledger Advance Fee
+    // Credit entries) — Round-9: a records-only derivation lost the
+    // Round-5 wallet credit when the original payment record was gone.
+    const walletBalance = this.getStudentWallet(student, allFees).walletBalance;
     const comp = computeFeeDetails({ grossFee, concessionPct, transportFee, walletBalance, periodFees });
 
     return {

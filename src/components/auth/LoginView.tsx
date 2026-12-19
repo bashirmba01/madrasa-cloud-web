@@ -52,8 +52,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
       return null;
     }
   })();
-  const [selectedRole, setSelectedRole] = useState<Role>(remembered?.role ?? 'admin');
-  const [username, setUsername] = useState(remembered?.username ?? '');
+  // Tenant-switch / expiry lock: a stored session for this tenant was
+  // locked (different school was active last, or session expired), so
+  // the password must be re-entered. Prefill that username + role.
+  const lockedSession = dataService.getLockedSession();
+  const [selectedRole, setSelectedRole] = useState<Role>((lockedSession?.role as Role) ?? remembered?.role ?? 'admin');
+  const [username, setUsername] = useState(lockedSession?.username ?? remembered?.username ?? '');
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [showPinPad, setShowPinPad] = useState((remembered?.role ?? 'admin') === 'student');
 
@@ -94,6 +98,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
   const [recoveryNewPwd, setRecoveryNewPwd] = useState('');
   const [recoveryMsg, setRecoveryMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [showRecoveryInput, setShowRecoveryInput] = useState(false);
 
   const handleOpenRecovery = () => {
     setShowRecovery(true);
@@ -579,8 +584,24 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               </div>
             </div>
 
+            {/* Locked session (tenant switch / expiry): password re-entry */}
+            {step === 'credentials' && lockedSession && (
+              <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs font-bold text-amber-900 dark:text-amber-200">
+                <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>
+                  {tr(
+                    `Session locked for ${lockedSession.username} — please re-enter your password to continue.`,
+                    `سیشن مقفل ہے (${lockedSession.username}) — جاری رکھنے کے لیے پاس ورڈ دوبارہ درج کریں۔`,
+                    undefined,
+                    undefined,
+                    `Session locked hai (${lockedSession.username}) — password dobara likh kar continue karen.`
+                  )}
+                </span>
+              </div>
+            )}
+
             {/* Remembered school/user chip (smart login) */}
-            {step === 'credentials' && remembered?.username && remembered.role === selectedRole && (
+            {step === 'credentials' && !lockedSession && remembered?.username && remembered.role === selectedRole && (
               <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-xs font-bold text-emerald-900 dark:text-emerald-200">
                 <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span className="truncate">
@@ -964,15 +985,26 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
 
             {!recoveryVerified ? (
               <form onSubmit={handleVerifyRecovery} className="space-y-2.5">
-                <input
-                  type="text"
-                  required
-                  disabled={recoveryOtpSent}
-                  value={recoveryInput}
-                  onChange={(e) => setRecoveryInput(e.target.value)}
-                  placeholder={isEn ? 'Enter MBA-REC-... or MBA-SAAS-... key or Email' : 'MBA-REC-... / MBA-SAAS-... یا رجسٹرڈ ای میل'}
-                  className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono"
-                />
+                <div className="relative">
+                  <input
+                    type={showRecoveryInput ? 'text' : 'password'}
+                    required
+                    disabled={recoveryOtpSent}
+                    autoComplete="off"
+                    value={recoveryInput}
+                    onChange={(e) => setRecoveryInput(e.target.value)}
+                    placeholder={isEn ? 'Enter MBA-REC-... or MBA-SAAS-... key or Email' : 'MBA-REC-... / MBA-SAAS-... یا رجسٹرڈ ای میل'}
+                    className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl px-3 pe-10 py-2 text-stone-900 dark:text-stone-100 font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRecoveryInput(!showRecoveryInput)}
+                    aria-label={showRecoveryInput ? 'Hide recovery key' : 'Show recovery key'}
+                    className="absolute end-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 cursor-pointer"
+                  >
+                    {showRecoveryInput ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 {recoveryOtpSent && (
                   <input
                     type="text"

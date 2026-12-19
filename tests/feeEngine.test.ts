@@ -5,6 +5,7 @@ import {
   deriveWalletBalance,
   migrateLegacyFeeCredit,
   reconcileStudentCredit,
+  computeStudentWallet,
   FeeRecordLike,
 } from '../src/services/feeEngine';
 
@@ -181,6 +182,99 @@ describe('legacy reconciliation (Round-8: credit applied to existing records)', 
     expect(r.adjustments.every((a) => a.applyDelta === 0 && a.depositDelta === 0)).toBe(true);
     expect(r.adjustments[1].remaining).toBe(0);
     expect(r.walletBalance).toBe(0);
+  });
+
+  it('Round-9 live shape: Dec fee 2,250 unpaid + separate wallet record 500 (stored field) -> Jan remaining 1,750', () => {
+    // Live Round-8 state: the original Dec overpayment record is gone;
+    // Dec shows unpaid 2,250 and the Rs 500 credit survives only in the
+    // student-level advanceCredit wallet field (Round-5 credit wallet).
+    const fees: FeeRecordLike[] = [dec({ amountPaid: 0 })];
+    const wallet = computeStudentWallet(fees, { storedAdvanceCredit: 500 });
+    expect(wallet.totalDeposits).toBe(500);
+    expect(wallet.externalDeposit).toBe(500);
+    expect(wallet.walletBalance).toBe(500);
+    expect(wallet.sources).toContain('student advanceCredit field');
+
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    const r1 = reconcileStudentCredit(periods, { externalDeposit: wallet.externalDeposit });
+    // External deposit is attributed to Dec (earliest) and joins the
+    // wallet after Dec's apply step, so it covers January.
+    expect(r1.adjustments[0].depositDelta).toBe(500);
+    expect(r1.adjustments[1].applyDelta).toBe(500);
+    expect(r1.adjustments[1].remaining).toBe(1750);
+    expect(r1.walletBalance).toBe(0);
+
+    // Idempotent: write deltas onto records, recompute sources, re-run.
+    const writtenFees: FeeRecordLike[] = [
+      dec({ amountPaid: 0, advanceDeposited: 500 }),
+      jan({ amountPaid: 0, creditApplied: 500 }),
+    ];
+    const wallet2 = computeStudentWallet(writtenFees, { storedAdvanceCredit: 0 });
+    expect(wallet2.externalDeposit).toBe(0);
+    expect(wallet2.walletBalance).toBe(0);
+    const writtenPeriods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 0, creditRecorded: 0, depositedRecorded: 500 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 0, creditRecorded: 500, depositedRecorded: 0 },
+    ];
+    const r2 = reconcileStudentCredit(writtenPeriods, { externalDeposit: wallet2.externalDeposit });
+    expect(r2.adjustments.every((a) => a.applyDelta === 0 && a.depositDelta === 0)).toBe(true);
+    expect(r2.adjustments[1].remaining).toBe(1750);
+    expect(r2.walletBalance).toBe(0);
+  });
+
+  it('Round-9 Ahmed: wallet 500 proven by ledger only -> Jan remaining 1,000', () => {
+    const fees: FeeRecordLike[] = [dec({ amountPaid: 0 })];
+    const wallet = computeStudentWallet(fees, { storedAdvanceCredit: 0, ledgerAdvanceTotal: 500 });
+    expect(wallet.externalDeposit).toBe(500);
+    expect(wallet.sources).toContain('accounts ledger Advance Fee Credit');
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 1500, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 1500, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    const r = reconcileStudentCredit(periods, {
+      externalDeposit: wallet.externalDeposit,
+      externalPeriod: { periodMonth: 12, periodYear: 2026 },
+    });
+    expect(r.adjustments[1].applyDelta).toBe(500);
+    expect(r.adjustments[1].remaining).toBe(1000);
+  });
+
+  it('Round-9: same money in stored field + ledger + notes is counted once', () => {
+    const f = dec({ amountPaid: 2750, notes: 'Advance Credit Added: Rs. 500' });
+    migrateLegacyFeeCredit(f);
+    expect(f.advanceDeposited).toBe(500);
+    const wallet = computeStudentWallet([f], { storedAdvanceCredit: 500, ledgerAdvanceTotal: 500 });
+    expect(wallet.totalDeposits).toBe(500);
+    expect(wallet.externalDeposit).toBe(0);
+    expect(wallet.walletBalance).toBe(500);
+  });
+
+  it('Round-9: external deposit + cash excess on the same record count once (no double deposit)', () => {
+    // Dec record exists (paid 2,750) but its notes/deposit fields were
+    // lost; stored field + ledger still prove the Rs 500 deposit.
+    const fees: FeeRecordLike[] = [dec({ amountPaid: 2750 })];
+    const wallet = computeStudentWallet(fees, { storedAdvanceCredit: 500, ledgerAdvanceTotal: 500 });
+    expect(wallet.externalDeposit).toBe(500);
+    const periods = [
+      { periodMonth: 12, periodYear: 2026, net: 2250, paid: 2750, creditRecorded: 0, depositedRecorded: 0 },
+      { periodMonth: 1, periodYear: 2027, net: 2250, paid: 0, creditRecorded: 0, depositedRecorded: 0 },
+    ];
+    const r = reconcileStudentCredit(periods, { externalDeposit: wallet.externalDeposit });
+    expect(r.adjustments[0].depositDelta).toBe(500); // not 1,000
+    expect(r.adjustments[1].applyDelta).toBe(500);
+    expect(r.adjustments[1].remaining).toBe(1750);
+    expect(r.walletBalance).toBe(0);
+  });
+
+  it('Round-9: wallet surfaces for a period with no fee record yet (Jan Collect prefill)', () => {
+    const wallet = computeStudentWallet([dec({ amountPaid: 0 })], { storedAdvanceCredit: 500 });
+    const comp = computeFeeDetails({ grossFee: 3000, concessionPct: 25, transportFee: 0, walletBalance: wallet.walletBalance, periodFees: [] });
+    expect(comp.advanceCreditAvailable).toBe(500);
+    expect(comp.creditAvailableNow).toBe(500);
+    expect(comp.remainingBalance).toBe(1750);
   });
 
   it('credit flows oldest-first across multiple unpaid periods', () => {

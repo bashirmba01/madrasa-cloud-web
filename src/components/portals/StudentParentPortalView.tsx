@@ -199,10 +199,21 @@ export const StudentParentPortalView: React.FC = () => {
               {settings.currency} {(feeDetails ? feeDetails.netDue : activeStudent?.monthlyFee || 0).toLocaleString()}
             </span>
             {feeDetails && (
-              <span className="text-[10px] text-stone-300 font-semibold block mt-0.5">
-                {isEn ? 'Tuition' : 'ٹیوشن'} {settings.currency} {feeDetails.discountedTuition.toLocaleString()}
-                {feeDetails.transportFee > 0 && <> · {isEn ? 'Transport' : 'ٹرانسپورٹ'} {settings.currency} {feeDetails.transportFee.toLocaleString()}</>}
-                {feeDetails.creditApplied > 0 && <> · {isEn ? 'Advance credit' : 'ایڈوانس کریڈٹ'} −{settings.currency} {feeDetails.creditApplied.toLocaleString()}</>}
+              <span className="text-[10px] text-stone-300 font-semibold block mt-1 space-y-0.5">
+                <span className="flex justify-between"><span>{isEn ? 'Gross fee' : 'مجموعی فیس'}</span><span>{settings.currency} {feeDetails.grossFee.toLocaleString()}</span></span>
+                {feeDetails.concessionPct > 0 && (
+                  <span className="flex justify-between">
+                    <span>{isEn ? 'Discount' : 'رعایت'} {feeDetails.concessionPct}%{feeDetails.concessionReason ? ` (${feeDetails.concessionReason})` : ''}</span>
+                    <span>−{settings.currency} {(feeDetails.grossFee - feeDetails.discountedTuition).toLocaleString()}</span>
+                  </span>
+                )}
+                {feeDetails.transportFee > 0 && (
+                  <span className="flex justify-between"><span>{isEn ? 'Transport' : 'ٹرانسپورٹ'}</span><span>+{settings.currency} {feeDetails.transportFee.toLocaleString()}</span></span>
+                )}
+                {feeDetails.creditApplied > 0 && (
+                  <span className="flex justify-between"><span>{isEn ? 'Advance credit' : 'ایڈوانس کریڈٹ'}</span><span>−{settings.currency} {feeDetails.creditApplied.toLocaleString()}</span></span>
+                )}
+                <span className="flex justify-between font-black text-white border-t border-teal-500/20 pt-0.5"><span>{isEn ? 'Net payable' : 'قابل ادا'}</span><span>{settings.currency} {feeDetails.netDue.toLocaleString()}</span></span>
               </span>
             )}
             {feeDetails && feeDetails.remainingBalance > 0 && (

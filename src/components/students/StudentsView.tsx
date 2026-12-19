@@ -34,6 +34,8 @@ interface StudentsViewProps {
   /** CSV import path: creates or updates without opening the admission card. */
   onImportStudent?: (student: Omit<Student, 'id'>, existingId?: number) => Student;
   role?: Role;
+  /** Ctrl+K focus: filter to this student, scroll + highlight + open. */
+  focusRequest?: { id: number; query: string; nonce: number } | null;
 }
 
 export const StudentsView: React.FC<StudentsViewProps> = ({
@@ -45,10 +47,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onPrintAdmission,
   onImportStudent,
   role = 'admin',
+  focusRequest,
 }) => {
   const { t, language } = useLanguage();
   const currentSettings = dataService.getSettings();
   const [search, setSearch] = useState('');
+  const [highlightId, setHighlightId] = useState<number | null>(null);
   const [classFilter, setClassFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -331,6 +335,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     existingId?: number;
     /** Human-readable field changes for update rows (e.g. "Fee Rs 2,250 → Rs 3,000"). */
     changes: string[];
+    /** Net payable under the shared fee contract (gross − concession + transport). */
+    netFee: number;
+    concessionPct: number;
+    transportFee: number;
   }
   interface CsvPreview {
     valid: CsvValidRow[];
@@ -461,15 +469,54 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         (fatherName && rawPhone ? byIdentity.get(identityKey(fullName, fatherName, rawPhone)) : undefined);
       const admToUse = matched ? matched.admissionNo : rawAdm || allocAdmissionNo();
       fileAdms.add(admToUse.toLowerCase());
+
+      // Net fee under the shared contract (gross − concession + transport),
+      // so the preview shows the same payable the directory list shows.
+      const guardianPhoneVal = String(row.guardianphone || row.guardian_phone || rawPhone).trim();
+      let netConcessionPct = 0;
+      let netTransport = 0;
+      if (matched) {
+        const eff = dataService.getStudentEffectiveFeeDetails(matched, undefined, undefined, students);
+        netConcessionPct = eff.concessionPct;
+        netTransport = eff.transportFee;
+      } else {
+        // New student joining an existing family gets the sibling concession.
+        const famKey = (guardianPhoneVal || rawPhone || fatherName).trim().toLowerCase();
+        const joinsFamily =
+          famKey &&
+          students.some(
+            (s) => s.status !== 'Graduated' && (s.guardianPhone || s.phone || s.whatsapp || s.fatherName || '').trim().toLowerCase() === famKey
+          );
+        netConcessionPct = joinsFamily ? 25 : 0;
+      }
+      const netFee = Math.round(parsedFee * (1 - netConcessionPct / 100)) + netTransport;
+
       const changes: string[] = [];
       if (matched) {
+        const oldNet = dataService.getStudentEffectiveFeeDetails(matched, undefined, undefined, students).netBeforeCredit;
         if (Number(matched.monthlyFee) !== parsedFee) {
           changes.push(`Fee ${formatCurrency(Number(matched.monthlyFee) || 0)} → ${formatCurrency(parsedFee)}`);
+        }
+        if (oldNet !== netFee) {
+          changes.push(`Net payable ${formatCurrency(oldNet)} → ${formatCurrency(netFee)}`);
         }
         if (clsMatch && matched.classId !== clsMatch.id) {
           changes.push(`Class ${classes.find((c) => c.id === matched.classId)?.name || matched.classId} → ${clsMatch.name}`);
         }
         if (normKey(matched.fullName) !== normKey(fullName)) changes.push(`Name ${matched.fullName} → ${fullName}`);
+        if (fatherName && normKey(matched.fatherName || '') !== normKey(fatherName)) changes.push(`Father ${matched.fatherName || '—'} → ${fatherName}`);
+        if (rawPhone && (matched.phone || '') !== rawPhone) changes.push(`Phone ${matched.phone || '—'} → ${rawPhone}`);
+        if (guardianPhoneVal && (matched.guardianPhone || '') !== guardianPhoneVal) changes.push(`Guardian phone ${matched.guardianPhone || '—'} → ${guardianPhoneVal}`);
+        const waVal = String(row.whatsapp || '').trim();
+        if (waVal && (matched.whatsapp || '') !== waVal) changes.push(`WhatsApp ${matched.whatsapp || '—'} → ${waVal}`);
+        if (parsedGender && matched.gender && matched.gender !== parsedGender) changes.push(`Gender ${matched.gender} → ${parsedGender}`);
+        if (rawDob && (matched.dob || '') !== rawDob) changes.push(`DOB ${matched.dob || '—'} → ${rawDob}`);
+        const addrVal = String(row.address || '').trim();
+        if (addrVal && normKey(matched.address || '') !== normKey(addrVal)) changes.push(`Address ${matched.address || '—'} → ${addrVal}`);
+        const bloodVal = String(row.bloodgroup || row.blood_group || '').trim();
+        if (bloodVal && (matched.bloodGroup || '') !== bloodVal) changes.push(`Blood group ${matched.bloodGroup || '—'} → ${bloodVal}`);
+        const cnicVal = String(row.b_form || row.cnicformb || '').trim();
+        if (cnicVal && (matched.cnicFormB || '') !== cnicVal) changes.push(`B-Form/CNIC ${matched.cnicFormB || '—'} → ${cnicVal}`);
         if (changes.length === 0) changes.push('No field changes');
       }
       valid.push({
@@ -477,6 +524,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         action: matched ? 'update' : 'create',
         existingId: matched?.id,
         changes,
+        netFee,
+        concessionPct: netConcessionPct,
+        transportFee: netTransport,
         payload: {
           admissionNo: admToUse,
           fullName,
@@ -580,6 +630,29 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     const matchStatus = statusFilter === 'all' || dataService.getEffectiveStudentStatus(s) === statusFilter;
     return matchSearch && matchClass && matchStatus;
   });
+
+  // Ctrl+K focus: apply the search filter, highlight + scroll to the
+  // student, and open their record.
+  React.useEffect(() => {
+    if (!focusRequest) return;
+    const target = students.find((s) => s.id === focusRequest.id);
+    if (!target) return;
+    setSearch(focusRequest.query);
+    setClassFilter('all');
+    setStatusFilter('all');
+    setHighlightId(target.id);
+    const scrollTimer = setTimeout(() => {
+      document.getElementById(`student-row-${target.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    const openTimer = setTimeout(() => handleOpenEdit(target), 650);
+    const clearTimer = setTimeout(() => setHighlightId(null), 6000);
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(openTimer);
+      clearTimeout(clearTimer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.nonce]);
 
   return (
     <div className="space-y-6 pb-20 lg:pb-8">
@@ -725,7 +798,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 return (
                   <tr
                     key={student.id}
-                    className="hover:bg-stone-50/80 dark:hover:bg-stone-800/40 transition-colors"
+                    id={`student-row-${student.id}`}
+                    className={`hover:bg-stone-50/80 dark:hover:bg-stone-800/40 transition-colors ${highlightId === student.id ? 'bg-emerald-50 dark:bg-emerald-950/50 ring-2 ring-inset ring-emerald-400' : ''}`}
                   >
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3">
@@ -925,7 +999,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             <span className="block text-[10px] font-semibold text-sky-700 dark:text-sky-300">{v.changes.join(' · ')}</span>
                           )}
                         </span>
-                        <span className="text-stone-500">{v.payload.admissionNo} • {classes.find((c) => c.id === v.payload.classId)?.name || ''} • {formatCurrency(v.payload.monthlyFee)}</span>
+                        <span className="text-stone-500">
+                          {v.payload.admissionNo} • {classes.find((c) => c.id === v.payload.classId)?.name || ''} •{' '}
+                          {v.netFee !== v.payload.monthlyFee
+                            ? `${language === 'en' ? 'Fee' : 'فیس'} ${formatCurrency(v.payload.monthlyFee)} → ${language === 'en' ? 'Net' : 'خالص'} ${formatCurrency(v.netFee)}${v.concessionPct > 0 ? ` (−${v.concessionPct}%)` : ''}${v.transportFee > 0 ? ` + ${language === 'en' ? 'Transport' : 'ٹرانسپورٹ'} ${formatCurrency(v.transportFee)}` : ''}`
+                            : `${language === 'en' ? 'Net' : 'خالص'} ${formatCurrency(v.netFee)}`}
+                        </span>
                       </div>
                     ))}
                     {csvPreview.valid.length > 20 && (
@@ -1159,6 +1238,43 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   </select>
                 </div>
               </div>
+
+              {/* Effective fee breakdown: explains gross → net (discount source) */}
+              {(() => {
+                const base: Student = editingStudent
+                  ? { ...editingStudent, monthlyFee: formData.monthlyFee, feeConcessionPct: formData.feeConcessionPct, feeConcessionReason: formData.feeConcessionReason || undefined, guardianPhone: formData.guardianPhone, phone: formData.phone, whatsapp: formData.whatsapp, fatherName: formData.fatherName }
+                  : ({ id: -1, monthlyFee: formData.monthlyFee, feeConcessionPct: formData.feeConcessionPct, feeConcessionReason: formData.feeConcessionReason || undefined, guardianPhone: formData.guardianPhone, phone: formData.phone, whatsapp: formData.whatsapp, fatherName: formData.fatherName, status: 'Regular' } as Student);
+                const eff = dataService.getStudentEffectiveFeeDetails(base, undefined, undefined, students);
+                const discountAmt = eff.grossFee - eff.discountedTuition;
+                return (
+                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 space-y-1">
+                    <div className="flex justify-between"><span>{language === 'en' ? 'Gross fee' : 'مجموعی فیس'}</span><span className="font-bold">{formatCurrency(eff.grossFee)}</span></div>
+                    {eff.concessionPct > 0 && (
+                      <div className="flex justify-between">
+                        <span>
+                          {language === 'en' ? 'Discount' : 'رعایت'} {eff.concessionPct}% —{' '}
+                          {eff.isSiblingDiscount
+                            ? language === 'en' ? 'Sibling Concession (derived: another sibling in this family)' : 'بھائی بہن رعایت (خودکار: اس خاندان کا دوسرا بچہ)'
+                            : eff.concessionReason || (language === 'en' ? 'Concession' : 'رعایت')}
+                        </span>
+                        <span className="font-bold">−{formatCurrency(discountAmt)}</span>
+                      </div>
+                    )}
+                    {eff.transportFee > 0 && (
+                      <div className="flex justify-between"><span>{language === 'en' ? 'Transport' : 'ٹرانسپورٹ'}</span><span className="font-bold">+{formatCurrency(eff.transportFee)}</span></div>
+                    )}
+                    {eff.creditApplied > 0 && (
+                      <div className="flex justify-between"><span>{language === 'en' ? 'Advance credit applied' : 'ایڈوانس کریڈٹ لاگو'}</span><span className="font-bold">−{formatCurrency(eff.creditApplied)}</span></div>
+                    )}
+                    {eff.advanceCreditAvailable > 0 && (
+                      <div className="flex justify-between"><span>{language === 'en' ? 'Advance Credit available' : 'موجود پیشگی کریڈٹ'}</span><span className="font-bold">{formatCurrency(eff.advanceCreditAvailable)}</span></div>
+                    )}
+                    <div className="flex justify-between border-t border-emerald-200 dark:border-emerald-800 pt-1 font-black">
+                      <span>{language === 'en' ? 'Net payable' : 'قابل ادا'}</span><span>{formatCurrency(eff.netDue)}</span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Contacts & WhatsApp */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

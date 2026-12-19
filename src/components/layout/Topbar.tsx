@@ -6,11 +6,19 @@ import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 
+export interface DirectoryFocus {
+  kind: 'student' | 'teacher';
+  id: number;
+  /** Filter text to apply in the directory (admission no / username). */
+  query: string;
+}
+
 interface SearchHit {
   kind: 'module' | 'student' | 'teacher';
   tab: string;
   title: string;
   subtitle: string;
+  focus?: DirectoryFocus;
 }
 
 const MODULE_INDEX: { tab: string; en: string; ur: string; ru: string; roles: string[] }[] = [
@@ -43,7 +51,7 @@ interface TopbarProps {
   onOpenMobileMenu: () => void;
   onLogout?: () => void;
   currentTab?: string;
-  onNavigate?: (tab: string) => void;
+  onNavigate?: (tab: string, focus?: DirectoryFocus) => void;
   logoUrl?: string;
   schoolName?: string;
   settings?: MadrasaSettings;
@@ -119,6 +127,7 @@ export const Topbar: React.FC<TopbarProps> = ({
             tab: 'students',
             title: s.fullName,
             subtitle: `${s.admissionNo} · ${classes.find((c) => c.id === s.classId)?.name || ''}`,
+            focus: { kind: 'student', id: s.id, query: s.admissionNo },
           });
         }
         if (hits.length >= 12) break;
@@ -126,7 +135,7 @@ export const Topbar: React.FC<TopbarProps> = ({
       if (currentUser.role === 'admin') {
         for (const t of dataService.getTeachers()) {
           if (t.fullName.toLowerCase().includes(q) || (t.username || '').toLowerCase().includes(q) || (t.employeeNo || '').toLowerCase().includes(q)) {
-            hits.push({ kind: 'teacher', tab: 'teachers', title: t.fullName, subtitle: t.designation || (isEn || isRu ? 'Teacher' : 'استاد') });
+            hits.push({ kind: 'teacher', tab: 'teachers', title: t.fullName, subtitle: t.designation || (isEn || isRu ? 'Teacher' : 'استاد'), focus: { kind: 'teacher', id: t.id, query: t.username || t.fullName } });
           }
           if (hits.length >= 12) break;
         }
@@ -136,7 +145,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   }, [searchQuery, currentUser.role, isEn, isRu]);
 
   const goToHit = (hit: SearchHit) => {
-    onNavigate?.(hit.tab);
+    onNavigate?.(hit.tab, hit.focus);
     setSearchOpen(false);
     setSearchQuery('');
     searchInputRef.current?.blur();

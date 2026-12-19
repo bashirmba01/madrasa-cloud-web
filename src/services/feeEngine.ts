@@ -141,18 +141,46 @@ export interface PeriodCreditAdjustment {
  * onto the period's fee records. Idempotent: once the deltas are written,
  * re-running returns zero deltas (recorded fields then cover everything).
  */
-export function reconcileStudentCredit(periods: PeriodCreditState[]): {
+export function reconcileStudentCredit(
+  periods: PeriodCreditState[],
+  opts?: {
+    /** Deposits proven by external sources (student wallet field / ledger)
+     *  that are not yet recorded on any fee record. Attributed to
+     *  externalPeriod (or the earliest period) as a deposit: it joins the
+     *  wallet after that period's own apply step, exactly like a recorded
+     *  deposit, and is returned inside that period's depositDelta so the
+     *  caller writes it onto a fee record (making the next run see it as
+     *  recorded — idempotent). */
+    externalDeposit?: number;
+    externalPeriod?: { periodMonth: number; periodYear: number };
+  }
+): {
   adjustments: PeriodCreditAdjustment[];
   walletBalance: number;
+  externalDepositApplied: number;
 } {
   const sorted = [...periods].sort((a, b) => a.periodYear - b.periodYear || a.periodMonth - b.periodMonth);
-  let wallet = 0;
+  const externalDeposit = Math.max(0, Number(opts?.externalDeposit) || 0);
+  // Attribute the external deposit to its origin period when that period
+  // has records; otherwise to the earliest period. With no periods at
+  // all it simply becomes the wallet balance.
+  let externalKey: string | null = null;
+  if (externalDeposit > 0 && sorted.length > 0) {
+    const wanted = opts?.externalPeriod
+      ? `${opts.externalPeriod.periodYear}:${opts.externalPeriod.periodMonth}`
+      : null;
+    const found = wanted ? sorted.find((p) => `${p.periodYear}:${p.periodMonth}` === wanted) : undefined;
+    const target = found || sorted[0];
+    externalKey = `${target.periodYear}:${target.periodMonth}`;
+  }
+  let wallet = sorted.length === 0 ? externalDeposit : 0;
   const adjustments: PeriodCreditAdjustment[] = [];
   for (const p of sorted) {
     const net = Math.max(0, Number(p.net) || 0);
     const paid = Math.max(0, Number(p.paid) || 0);
     const creditRecorded = Math.max(0, Number(p.creditRecorded) || 0);
     const depositedRecorded = Math.max(0, Number(p.depositedRecorded) || 0);
+    const externalHere = externalKey === `${p.periodYear}:${p.periodMonth}` ? externalDeposit : 0;
 
     // Credit already recorded on this period was funded by the wallet.
     wallet = Math.max(0, wallet - creditRecorded);
@@ -165,14 +193,14 @@ export function reconcileStudentCredit(periods: PeriodCreditState[]): {
       uncovered -= applyDelta;
     }
 
-    // Recorded deposits join the wallet; any further cash excess deposits too.
-    wallet += depositedRecorded;
+    // Deposits for this period: recorded + external-attributed, or the
+    // cash excess beyond net — whichever proves more. The external
+    // deposit and the cash excess are usually the SAME money (the
+    // overpayment that created the wallet), so they must never add up.
     const excess = paid + creditRecorded + applyDelta - net;
-    let depositDelta = 0;
-    if (excess > depositedRecorded) {
-      depositDelta = excess - depositedRecorded;
-      wallet += depositDelta;
-    }
+    const totalDepositThisPeriod = Math.max(depositedRecorded + externalHere, excess > 0 ? excess : 0);
+    const depositDelta = totalDepositThisPeriod - depositedRecorded;
+    wallet += totalDepositThisPeriod;
 
     adjustments.push({
       periodMonth: p.periodMonth,
@@ -182,7 +210,63 @@ export function reconcileStudentCredit(periods: PeriodCreditState[]): {
       remaining: Math.max(0, uncovered),
     });
   }
-  return { adjustments, walletBalance: wallet };
+  return { adjustments, walletBalance: wallet, externalDepositApplied: externalKey ? externalDeposit : 0 };
+}
+
+export interface WalletSources {
+  /** Student-level stored wallet balance (Round-5 credit wallet field). */
+  storedAdvanceCredit?: number;
+  /** Σ accounts-ledger 'Advance Fee Credit' entries for the student. */
+  ledgerAdvanceTotal?: number;
+}
+
+export interface StudentWallet {
+  /** Advance credit available to apply right now. */
+  walletBalance: number;
+  /** Total deposits proven by any source (counted once). */
+  totalDeposits: number;
+  /** Σ creditApplied already recorded on fee records. */
+  appliedRecorded: number;
+  /** Σ advanceDeposited already recorded on fee records. */
+  feeDeposits: number;
+  /** Deposits proven externally but not yet on any fee record. */
+  externalDeposit: number;
+  /** Human-readable names of the sources that proved deposits. */
+  sources: string[];
+}
+
+/**
+ * Round-9 wallet derivation across EVERY credit source. The Round-5
+ * credit wallet lived in three places: the student-level `advanceCredit`
+ * field, fee-record notes ("Advance Credit Added: Rs. 500"), and accounts
+ * ledger entries (category 'Advance Fee Credit'). Round-8 derived the
+ * wallet from fee records alone, so when the original payment record was
+ * lost/overwritten the credit vanished. Total deposits are the max over
+ * the independent proofs (each proof counts the same money once):
+ *   - fee-record deposits (numeric + notes-parsed by migration)
+ *   - ledger advance total
+ *   - stored balance + already-applied credit (deposits implied by the
+ *     stored wallet field)
+ */
+export function computeStudentWallet(allFees: FeeRecordLike[], sources: WalletSources = {}): StudentWallet {
+  const feeDeposits = allFees.reduce((s, f) => s + (Number(f.advanceDeposited) || 0), 0);
+  const appliedRecorded = allFees.reduce((s, f) => s + (Number(f.creditApplied) || 0), 0);
+  const stored = Math.max(0, Number(sources.storedAdvanceCredit) || 0);
+  const ledgerTotal = Math.max(0, Number(sources.ledgerAdvanceTotal) || 0);
+  const storedImpliedDeposits = stored + appliedRecorded;
+  const totalDeposits = Math.max(feeDeposits, ledgerTotal, storedImpliedDeposits);
+  const names: string[] = [];
+  if (feeDeposits > 0) names.push('fee-record deposits');
+  if (ledgerTotal > 0) names.push('accounts ledger Advance Fee Credit');
+  if (stored > 0) names.push('student advanceCredit field');
+  return {
+    walletBalance: Math.max(0, totalDeposits - appliedRecorded),
+    totalDeposits,
+    appliedRecorded,
+    feeDeposits,
+    externalDeposit: Math.max(0, totalDeposits - feeDeposits),
+    sources: names,
+  };
 }
 
 /** Derive the wallet balance from fee records (deposits − applied credit). */
@@ -192,9 +276,9 @@ export function deriveWalletBalance(allFees: FeeRecordLike[]): number {
   return Math.max(0, deposits - applied);
 }
 
-const ADVANCE_ADJUSTED_RE = /Advance Adjusted:\s*-?\s*Rs\.?\s*([\d,]+)/i;
-const ADVANCE_ADDED_RE = /Advance Credit Added:\s*\+?\s*Rs\.?\s*([\d,]+)/i;
-const ADVANCE_SAVED_RE = /Advance Credit Saved:\s*Rs\.?\s*([\d,]+)/i;
+const ADVANCE_ADJUSTED_RE = /Advance Adjusted:\s*-?\s*(?:Rs\.?|PKR|₨)?\s*([\d,]+)/i;
+const ADVANCE_ADDED_RE = /Advance Credit Added:\s*\+?\s*(?:Rs\.?|PKR|₨)?\s*([\d,]+)/i;
+const ADVANCE_SAVED_RE = /Advance Credit Saved:\s*(?:Rs\.?|PKR|₨)?\s*([\d,]+)/i;
 
 function parseAmount(m: RegExpMatchArray | null): number {
   if (!m) return 0;
