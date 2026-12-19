@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 import { TransportRoute, TransportEnrollment, Student, ClassItem } from '../../types';
-import { createWhatsAppLink } from '../../utils/formatters';
+import { createWhatsAppLink, getLocalTodayIso } from '../../utils/formatters';
 import {
   Bus,
   Plus,
@@ -114,7 +114,7 @@ export const TransportManagementView: React.FC = () => {
       routeId: enrollForm.routeId,
       stopName: enrollForm.stopName || targetRoute?.stops[0] || 'Designated Stop',
       monthlyFee: Number(enrollForm.monthlyFee) || (targetRoute?.monthlyFee || 2000),
-      startDate: new Date().toISOString().split('T')[0],
+      startDate: getLocalTodayIso(),
       isActive: true,
     };
 
