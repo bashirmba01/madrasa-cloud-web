@@ -60,51 +60,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { language, setLanguage, t } = useLanguage();
   const { isDark, toggleTheme } = useTheme();
-  const isEn = language === 'en';
+  const isRu = language === 'ru';
+  const isEn = language === 'en' || isRu;
+  const pick = (en: string, ur: string, ru: string) => (isRu ? ru : language === 'en' ? en : ur);
   const [logoError, setLogoError] = React.useState(false);
 
   const settings = dataService.getSettings();
 
   const adminAcademicItems = [
-    { id: 'timetable', label: isEn ? 'Timetable & Batch' : 'ٹائم ٹیبل و شیڈول', icon: CalendarDays },
-    { id: 'exams', label: isEn ? 'Multiple Exams & DMCs' : 'امتحانات و ڈی ایم سی', icon: FileText },
-    { id: 'certificates', label: isEn ? 'Certificates & Date Sheet' : 'سرٹیفکیٹس و ڈیٹ شیٹ', icon: Award },
-    { id: 'communications', label: isEn ? 'Diary, SMS & Notices' : 'ڈائری، الرٹس و نوٹس بورڈ', icon: MessageSquare },
-    { id: 'hifz', label: isEn ? 'Sabaq Diary' : 'سبق ڈائری', icon: BookOpenCheck },
+    { id: 'timetable', label: pick('Timetable & Batch', 'ٹائم ٹیبل و شیڈول', 'Timetable o Schedule'), icon: CalendarDays },
+    { id: 'exams', label: pick('Multiple Exams & DMCs', 'امتحانات و ڈی ایم سی', 'Imtihanat o DMC'), icon: FileText },
+    { id: 'certificates', label: pick('Certificates & Date Sheet', 'سرٹیفکیٹس و ڈیٹ شیٹ', 'Certificates o Date Sheet'), icon: Award },
+    { id: 'communications', label: pick('Diary, SMS & Notices', 'ڈائری، الرٹس و نوٹس بورڈ', 'Diary, Alerts o Notices'), icon: MessageSquare },
+    { id: 'hifz', label: pick('Sabaq Diary', 'سبق ڈائری', 'Sabaq Diary'), icon: BookOpenCheck },
   ];
 
   // Admin groups
   const adminSections = [
     {
-      title: isEn ? 'Main Administration' : 'بنیادی مینیو',
+      title: pick('Main Administration', 'بنیادی مینیو', 'Bunyadi Menu'),
       items: [
-        { id: 'dashboard', label: isEn ? 'Main Dashboard' : 'مرکزی ڈیش بورڈ', icon: LayoutDashboard },
-        { id: 'teachers', label: isEn ? 'Teachers & Faculty Hub' : 'اساتذہ و تدریسی برانچز', icon: GraduationCap },
-        { id: 'students', label: isEn ? 'Student Directory' : 'طلباء و طالبات ریکارڈ', icon: Users },
-        { id: 'classes', label: isEn ? 'Classes & Sections' : 'کلاسز و سیکشنز', icon: BookOpen },
-        { id: 'family_accounts', label: isEn ? 'Family & Sibling Accounts' : 'فیملی کھاتہ جات و برادرانہ رعایت', icon: Home },
-        { id: 'transport', label: isEn ? 'School Transport & Fleet' : 'اسکول ٹرانسپورٹ و وین سروس', icon: Bus },
+        { id: 'dashboard', label: pick('Main Dashboard', 'مرکزی ڈیش بورڈ', 'Markazi Dashboard'), icon: LayoutDashboard },
+        { id: 'teachers', label: pick('Teachers & Faculty Hub', 'اساتذہ و تدریسی برانچز', 'Asatza o Faculty'), icon: GraduationCap },
+        { id: 'students', label: pick('Student Directory', 'طلباء و طالبات ریکارڈ', 'Talba ka Record'), icon: Users },
+        { id: 'classes', label: pick('Classes & Sections', 'کلاسز و سیکشنز', 'Classes o Sections'), icon: BookOpen },
+        { id: 'family_accounts', label: pick('Family & Sibling Accounts', 'فیملی کھاتہ جات و برادرانہ رعایت', 'Family Khata o Riayat'), icon: Home },
+        { id: 'transport', label: pick('School Transport & Fleet', 'اسکول ٹرانسپورٹ و وین سروس', 'School Transport o Van'), icon: Bus },
       ],
     },
     {
-      title: isEn ? 'Academics & Schedule' : 'تعلیمی امور و شیڈول',
+      title: pick('Academics & Schedule', 'تعلیمی امور و شیڈول', 'Taleemi Umoor o Schedule'),
       items: adminAcademicItems,
     },
     {
-      title: isEn ? 'Campus Store & Finance' : 'کیمپس اسٹور و مالیات',
+      title: pick('Campus Store & Finance', 'کیمپس اسٹور و مالیات', 'Campus Store o Maliyaat'),
       items: [
-        { id: 'store', label: isEn ? 'Campus Store & POS' : 'کیمپس اسٹور و کینٹین', icon: ShoppingBag },
-        { id: 'fees', label: isEn ? 'Fee Collection & Challan' : 'ماہانہ فیس و چالان', icon: BadgeDollarSign },
-        { id: 'accounts', label: isEn ? 'Accounts & Ledger' : 'اکاؤنٹس و کیش لیجر', icon: Wallet },
-        { id: 'salaries', label: isEn ? 'Employees & Salaries' : 'ملازمین و تنخواہ سلپس', icon: CreditCard },
+        { id: 'store', label: pick('Campus Store & POS', 'کیمپس اسٹور و کینٹین', 'Campus Store o Canteen'), icon: ShoppingBag },
+        { id: 'fees', label: pick('Fee Collection & Challan', 'ماہانہ فیس و چالان', 'Mahana Fees o Challan'), icon: BadgeDollarSign },
+        { id: 'accounts', label: pick('Accounts & Ledger', 'اکاؤنٹس و کیش لیجر', 'Accounts o Cash Ledger'), icon: Wallet },
+        { id: 'salaries', label: pick('Employees & Salaries', 'ملازمین و تنخواہ سلپس', 'Mulazmeen o Tankhwah'), icon: CreditCard },
       ],
     },
     {
-      title: isEn ? 'Cloud & Enterprise Services' : 'کلاؤڈ ہوسٹنگ و سروسز',
+      title: pick('Cloud & Enterprise Services', 'کلاؤڈ ہوسٹنگ و سروسز', 'Cloud Hosting o Services'),
       items: [
-        { id: 'reports', label: isEn ? 'Academic Reports & Gazette' : 'تعلیمی و مالیاتی رپورٹس', icon: BarChart3 },
-        { id: 'enterprise_services', label: isEn ? 'Cloud Server & 24/7 Support' : 'کلاؤڈ ہوسٹنگ و 24/7 سپورٹ', icon: Server },
-        { id: 'settings', label: isEn ? 'ID Card Studios & Settings' : 'شناختی کارڈز و سیٹنگز', icon: Settings },
+        { id: 'reports', label: pick('Academic Reports & Gazette', 'تعلیمی و مالیاتی رپورٹس', 'Taleemi o Mali Reports'), icon: BarChart3 },
+        { id: 'enterprise_services', label: pick('Cloud Server & 24/7 Support', 'کلاؤڈ ہوسٹنگ و 24/7 سپورٹ', 'Cloud Hosting o 24/7 Support'), icon: Server },
+        { id: 'settings', label: pick('ID Card Studios & Settings', 'شناختی کارڈز و سیٹنگز', 'ID Cards o Settings'), icon: Settings },
       ],
     },
   ];
@@ -112,15 +114,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Teacher groups
   const teacherSections = [
     {
-      title: isEn ? 'Teacher Workspace' : 'استاد کا ورک اسپیس',
+      title: pick('Teacher Workspace', 'استاد کا ورک اسپیس', 'Ustad ka Workspace'),
       items: [
-        { id: 'dashboard', label: isEn ? 'My Dashboard' : 'میرا ڈیش بورڈ', icon: LayoutDashboard },
-        { id: 'teacher_portal', label: isEn ? 'Full Teacher Portal' : 'مکمل ٹیچر پورٹل', icon: UserCheck },
-        { id: 'students', label: isEn ? 'My Class Students' : 'میری کلاس کے طلباء', icon: Users },
-        { id: 'attendance', label: isEn ? 'Mark Attendance' : 'کلاس حاضری لگائیں', icon: CheckSquare },
-        { id: 'hifz', label: isEn ? 'Sabaq Diary' : 'سبق ڈائری', icon: BookOpenCheck },
-        { id: 'timetable', label: isEn ? 'My Timetable' : 'میرا ٹائم ٹیبل', icon: CalendarDays },
-        { id: 'exams', label: isEn ? 'Enter Exam Marks' : 'امتحانی نمبرات درج کریں', icon: FileText },
+        { id: 'dashboard', label: pick('My Dashboard', 'میرا ڈیش بورڈ', 'Mera Dashboard'), icon: LayoutDashboard },
+        { id: 'teacher_portal', label: pick('Full Teacher Portal', 'مکمل ٹیچر پورٹل', 'Mukammal Teacher Portal'), icon: UserCheck },
+        { id: 'students', label: pick('My Class Students', 'میری کلاس کے طلباء', 'Meri Class ke Talba'), icon: Users },
+        { id: 'attendance', label: pick('Mark Attendance', 'کلاس حاضری لگائیں', 'Class Hazri Lagayen'), icon: CheckSquare },
+        { id: 'hifz', label: pick('Sabaq Diary', 'سبق ڈائری', 'Sabaq Diary'), icon: BookOpenCheck },
+        { id: 'timetable', label: pick('My Timetable', 'میرا ٹائم ٹیبل', 'Mera Timetable'), icon: CalendarDays },
+        { id: 'exams', label: pick('Enter Exam Marks', 'امتحانی نمبرات درج کریں', 'Imtihani Number Darj Karen'), icon: FileText },
       ],
     },
   ];
@@ -128,10 +130,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Student groups
   const studentSections = [
     {
-      title: isEn ? 'Student Workspace' : 'پورٹل طالب علم',
+      title: pick('Student Workspace', 'پورٹل طالب علم', 'Talib Ilm Portal'),
       items: [
-        { id: 'student_portal', label: isEn ? 'My Academic Desk' : 'میرا تعلیمی ڈیسک', icon: LayoutDashboard },
-        { id: 'timetable', label: isEn ? 'Class Timetable' : 'کلاس ٹائم ٹیبل', icon: CalendarDays },
+        { id: 'student_portal', label: pick('My Academic Desk', 'میرا تعلیمی ڈیسک', 'Mera Taleemi Desk'), icon: LayoutDashboard },
+        { id: 'timetable', label: pick('Class Timetable', 'کلاس ٹائم ٹیبل', 'Class Timetable'), icon: CalendarDays },
       ],
     },
   ];
@@ -142,14 +144,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     : settings.schoolNameUr || madrasaNameUr;
 
   return (
-    <aside className="no-print hidden md:flex flex-col w-72 h-screen sticky top-0 bg-white dark:bg-[#061412] border-e border-stone-200/90 dark:border-emerald-950/80 z-30 transition-colors select-none relative overflow-hidden">
+    <aside className="glass-sidebar no-print hidden md:flex flex-col w-72 h-screen sticky top-0 border-e border-stone-200/90 dark:border-emerald-950/80 z-30 transition-colors select-none relative overflow-hidden">
 
       {/* Brand Header */}
       <div className="p-4 sm:p-5 border-b border-stone-100 dark:border-emerald-950/80 relative z-10">
         <div className="flex items-center gap-3">
           {/* Logo Frame with Dual-Ring Luxury Glow */}
           <div className="relative group">
-            <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-emerald-600 via-teal-600 to-amber-500 p-[1.5px] shadow-md shadow-emerald-950/20 group-hover:shadow-[0_0_15px_rgba(57,255,200,0.4)] transition-all">
+            <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-500 to-[#d4af37] p-[2px] shadow-md shadow-emerald-950/20 ring-1 ring-[#d4af37]/40 group-hover:shadow-[0_0_15px_rgba(212,175,55,0.45)] transition-all">
               <div className="h-full w-full rounded-2xl overflow-hidden bg-stone-900 flex items-center justify-center">
                 {!logoError ? (
                   <img
@@ -204,7 +206,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4 relative z-10">
         {sections.map((section, sIndex) => (
           <div key={sIndex} className="space-y-1">
-            <div className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-widest text-stone-400 dark:text-emerald-400/60 font-sans">
+            <div className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-widest text-stone-500 dark:text-emerald-300/85 font-sans">
               {section.title}
             </div>
 
@@ -216,7 +218,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => onTabChange(item.id)}
-                  className={`group relative w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer overflow-hidden ${
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`sidebar-nav-item group relative w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer overflow-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     isActive
                       ? 'bg-gradient-to-r from-[#0A6B63] to-[#085750] text-white shadow-md shadow-[#0A6B63]/30 dark:bg-gradient-to-r dark:from-emerald-950/90 dark:via-[#08382e] dark:to-emerald-950/70 dark:text-[#39FFC8] dark:border dark:border-[#39FFC8]/40 dark:shadow-[0_0_20px_rgba(57,255,200,0.22)]'
                       : 'text-stone-700 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-[#9CFFE3] hover:bg-stone-100/90 dark:hover:bg-emerald-950/40 hover:border hover:border-emerald-500/20'
@@ -224,7 +227,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   {/* Left Active Glow Pill Indicator */}
                   {isActive && (
-                    <span className="absolute start-0 inset-y-1.5 w-1.5 rounded-e-full bg-amber-300 dark:bg-[#39FFC8] shadow-[0_0_12px_#39FFC8]" />
+                    <span className="sidebar-active-pill absolute start-0 inset-y-1.5 w-1.5 rounded-e-full bg-gradient-to-b from-[#f5c542] to-[#39FFC8] shadow-[0_0_12px_#39FFC8]" />
                   )}
 
                   <div className="flex items-center gap-2.5 min-w-0">
