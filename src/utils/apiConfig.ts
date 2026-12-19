@@ -66,3 +66,31 @@ export function apiUrl(path: string): string {
   }
   return full;
 }
+
+export type TenantExistence = 'exists' | 'not-found' | 'unknown';
+
+/**
+ * Ask the SaaS backend whether this tenant actually exists.
+ * Only an explicit server answer counts: exists:false / not_found / 404
+ * mean not-found; network failures stay 'unknown' (never guess).
+ */
+export async function checkTenantExists(): Promise<TenantExistence> {
+  if (!isCloudSaasMode()) return 'exists';
+  try {
+    const res = await fetch(apiUrl('/api/saas/status'), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    if (res.status === 404) return 'not-found';
+    const data = await res.json().catch(() => null);
+    if (!data || typeof data !== 'object') return 'unknown';
+    const d = data as Record<string, unknown>;
+    if (d.exists === false) return 'not-found';
+    const err = String(d.error || d.code || '').toLowerCase();
+    if (err.includes('not_found') || err.includes('not found') || err.includes('tenant_not_found')) return 'not-found';
+    if (res.ok && (d.exists === true || d.shopName || d.clientName || d.tenantSlug || d.status || d.domain)) return 'exists';
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
