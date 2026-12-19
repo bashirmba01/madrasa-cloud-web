@@ -85,15 +85,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
+    if (!file) return;
+    // Round-14: accept large PNG/JPG logos but downscale to max 1024px
+    // before storing — a multi-MB data URL would blow the localStorage
+    // quota and break cloud sync. PNG transparency is preserved.
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      const img = new window.Image();
+      img.onload = () => {
+        const MAX = 1024;
+        const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+        if (scale >= 1) {
           setFormData((prev) => ({ ...prev, logoUrl: reader.result as string }));
+          return;
         }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setFormData((prev) => ({ ...prev, logoUrl: reader.result as string }));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setFormData((prev) => ({ ...prev, logoUrl: canvas.toDataURL('image/png') }));
       };
-      reader.readAsDataURL(file);
-    }
+      img.onerror = () => setFormData((prev) => ({ ...prev, logoUrl: reader.result as string }));
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleBannerUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -537,6 +558,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   placeholder="./assets/logo.jpg"
                   className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono"
                 />
+                {/* Round-14: logo scale control — applies to challan print,
+                    ID cards and the student portal header. */}
+                <div className="pt-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-bold text-stone-700 dark:text-stone-200">
+                      {isEn ? 'Logo Scale (Challan / ID Card / Portal)' : 'لوگو سائز (چالان / آئی ڈی کارڈ / پورٹل)'}
+                    </label>
+                    <span className="text-[11px] font-mono font-bold text-emerald-600">{formData.logoScale || 100}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={50}
+                    max={200}
+                    step={5}
+                    value={formData.logoScale || 100}
+                    onChange={(e) => setFormData({ ...formData, logoScale: Number(e.target.value) })}
+                    className="w-full accent-emerald-600 cursor-pointer"
+                    aria-label={isEn ? 'Logo scale' : 'لوگو سائز'}
+                  />
+                  {formData.logoUrl && (
+                    <div className="mt-1 flex items-center justify-center rounded-xl border border-dashed border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-900 py-2 overflow-hidden">
+                      <img
+                        src={formData.logoUrl}
+                        alt="Logo scale preview"
+                        className="object-contain"
+                        style={{ height: `${Math.round(36 * ((formData.logoScale || 100) / 100))}px`, maxWidth: '160px' }}
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Login Banner Upload Card */}
