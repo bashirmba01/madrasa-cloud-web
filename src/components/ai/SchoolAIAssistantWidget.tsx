@@ -81,6 +81,19 @@ interface SchoolAIAssistantWidgetProps {
   onNavigateTab?: (tab: string) => void;
 }
 
+
+// D20: minimal markdown — render **bold** segments as <strong> (welcome + replies).
+function renderBoldText(text: string): React.ReactNode {
+  const parts = String(text || '').split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, i) =>
+    part.startsWith('**') && part.endsWith('**') && part.length > 4 ? (
+      <strong key={i} className="font-black">{part.slice(2, -2)}</strong>
+    ) : (
+      <React.Fragment key={i}>{part}</React.Fragment>
+    )
+  );
+}
+
 export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = ({
   currentUser,
   settings,
@@ -1755,8 +1768,8 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
     <>
       {/* Universal Floating Draggable Robot AI Launcher */}
       <div
-        style={dragPos ? { position: 'fixed', left: `${dragPos.x}px`, top: `${dragPos.y}px`, zIndex: 60 } : undefined}
-        className={`z-50 select-none touch-none ${!dragPos ? 'fixed bottom-32 md:bottom-[128px] end-4 sm:end-6' : ''}`}
+        style={dragPos ? { position: 'fixed', left: `${dragPos.x}px`, top: `${dragPos.y}px`, zIndex: 40 } : undefined}
+        className={`z-40 select-none touch-none ${!dragPos ? 'fixed bottom-[140px] end-4 sm:end-6' : ''}`}
       >
         <button
           type="button"
@@ -1770,7 +1783,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
             }
             setIsOpen((prev) => !prev);
           }}
-          className={`relative h-10 px-3 rounded-full text-white shadow-2xl border-2 transition-transform duration-200 hover:scale-105 active:scale-95 cursor-grab active:cursor-grabbing flex items-center justify-center gap-1.5 backdrop-blur-md ${
+          className={`relative h-9 px-2.5 rounded-full text-white shadow-2xl border-2 transition-transform duration-200 hover:scale-105 active:scale-95 cursor-grab active:cursor-grabbing flex items-center justify-center gap-1 backdrop-blur-md ${
             isOpen
               ? 'bg-amber-500 border-amber-300 ring-4 ring-amber-400/40 shadow-amber-500/50'
               : 'bg-gradient-to-tr from-blue-600 via-indigo-600 to-emerald-600 border-white/40 shadow-blue-500/40'
@@ -1778,8 +1791,8 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
           title={isUrduBase ? 'اسکول AI روبوٹ (ڈریگ کر کے کہیں بھی لے جائیں / کلک کریں)' : 'Smart AI Copilot (Drag to reposition / Click to open)'}
           aria-label="AI Assistant"
         >
-          <span className="text-lg leading-none select-none">🤖</span>
-          <span className="text-xs font-black tracking-wide select-none">AI</span>
+          <span className="text-base leading-none select-none">🤖</span>
+          <span className="text-[11px] font-black tracking-wide select-none">AI</span>
           <span className="flex h-2.5 w-2.5 absolute top-0 end-0">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500 border border-white" />
@@ -1790,10 +1803,10 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
       {/* Floating Popup Window / Slide Drawer */}
       {isOpen && (
         <div
-          className={`fixed z-50 transition-all duration-300 flex flex-col bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-2xl overflow-hidden backdrop-blur-2xl ${
+          className={`fixed z-40 transition-all duration-300 flex flex-col bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-2xl overflow-hidden backdrop-blur-2xl ${
             displayMode === 'drawer'
               ? 'inset-y-0 end-0 w-full sm:w-[460px] border-s'
-              : 'bottom-[180px] end-4 sm:end-6 w-[94vw] sm:w-[440px] max-h-[82vh] h-[640px] rounded-3xl'
+              : 'bottom-[188px] end-4 sm:end-6 w-[94vw] sm:w-[440px] h-[70dvh] sm:h-[640px] max-h-[calc(100dvh-220px)] rounded-3xl'
           }`}
         >
           {/* Header Bar */}
@@ -2201,7 +2214,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
                       <span>{isUrduBase ? '⚡ AI خودکار ڈیٹا بیس کارروائی' : '⚡ AI Autonomous Action Executed'}</span>
                     </div>
                   )}
-                  <p className="whitespace-pre-line leading-relaxed text-[12px]">{m.text}</p>
+                  <p className="whitespace-pre-line leading-relaxed text-[12px]">{renderBoldText(m.text)}</p>
 
                   {/* Optional Metrics Chips */}
                   {m.metrics && m.metrics.length > 0 && (
