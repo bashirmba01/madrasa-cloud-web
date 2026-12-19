@@ -32,8 +32,6 @@ export interface SchoolSubscriptionHealth {
   messageEnglish: string;
 }
 
-const SAAS_SALT = 'MBA_SEC_2026_SAAS_CLOUD_9874';
-
 function getCacheKey(): string {
   return `mba_school_saas_cache_${getTenantSlug()}`;
 }
@@ -50,55 +48,6 @@ export function computeDomainHash8(domain: string): string {
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return ((h1 ^ h2) >>> 0).toString(16).toUpperCase().padStart(8, '0');
-}
-
-export function computeSaasSignature(productCode: string, expHex: string, limitsHex: string, domainHash8: string): string {
-  const raw = `${productCode.toUpperCase()}|${expHex.toUpperCase()}|${limitsHex.toUpperCase()}|${domainHash8.toUpperCase()}|${SAAS_SALT}`;
-  let h1 = 0xdeadbeef ^ raw.length;
-  let h2 = 0x41c6ce57 ^ raw.length;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  const combined = 4294967296 * (2097151 & h2) + (h1 >>> 0);
-  return (combined % 0xffffff).toString(16).toUpperCase().padStart(6, '0');
-}
-
-function verifySaasKeyLocally(keyInput: string, domain: string): { valid: boolean; expiresAt?: string; daysRemaining?: number; message: string } {
-  const cleanKey = String(keyInput || '').trim().toUpperCase();
-  const parts = cleanKey.split('-');
-  if (parts.length !== 7 || parts[0] !== 'MBA' || parts[1] !== 'SAAS') {
-    return { valid: false, message: 'Invalid SaaS Key Format. Expected MBA-SAAS-SCH-... or MBA-SAAS-ALL-...' };
-  }
-  const [, , productCode, expHex, limitsHex, keyDomainHash, keySig] = parts;
-  if (!['SCH', 'MAD', 'SCHOOL', 'ALL'].includes(productCode)) {
-    return { valid: false, message: `Product Mismatch: Key is for ${productCode}, not School & University Portal (SCH).` };
-  }
-  const expectedHash = computeDomainHash8(domain);
-  if (keyDomainHash !== expectedHash && keyDomainHash !== 'ANYCLOUD') {
-    return { valid: false, message: `Domain Mismatch: Key is for another portal (${keyDomainHash}), not "${domain}" (${expectedHash}).` };
-  }
-  if (keySig !== computeSaasSignature(productCode, expHex, limitsHex, keyDomainHash)) {
-    return { valid: false, message: 'Invalid SaaS License Signature.' };
-  }
-  if (expHex === 'FFFF') {
-    return { valid: true, expiresAt: 'lifetime', daysRemaining: 36500, message: `Lifetime SaaS Portal activated for ${domain}!` };
-  }
-  const expEpoch = parseInt(expHex, 16);
-  const expDate = new Date(expEpoch * 86400 * 1000);
-  const daysRemaining = Math.ceil((expDate.getTime() - Date.now()) / (86400 * 1000));
-  if (daysRemaining < 0) {
-    return { valid: false, message: `License Key expired on ${expDate.toISOString().split('T')[0]}.` };
-  }
-  return {
-    valid: true,
-    expiresAt: expDate.toISOString().split('T')[0],
-    daysRemaining,
-    message: `Cloud SaaS Portal "${domain}" activated until ${expDate.toISOString().split('T')[0]}!`,
-  };
 }
 
 class SchoolSaasSubscriptionService {
@@ -241,13 +190,9 @@ class SchoolSaasSubscriptionService {
       if (!data || !data.ok) return { online: true };
 
       const prev = this.getSaasCache();
-      // Preserve local SCH key override ONLY while central backend status hasn't been explicitly revoked & still reports unactivated
-      const hasLocalVerifiedKey = prev && !prev.isRevoked && prev.licenseKey && !prev.isLocked && data.status === 'unactivated';
-      if (hasLocalVerifiedKey && prev) {
-        const localCheck = verifySaasKeyLocally(prev.licenseKey, domain);
-        if (localCheck.valid) {
-          return { online: true, updated: false };
-        }
+      // Preserve active paid license only when backend transiently returns unactivated
+      if (prev && !prev.isRevoked && prev.status === 'active' && prev.licenseKey && !prev.isLocked && data.status === 'unactivated') {
+        return { online: true, updated: false };
       }
 
       const nextCache: SchoolSaasCache = {
@@ -322,56 +267,10 @@ class SchoolSaasSubscriptionService {
         await this.syncSaasDomainStatus();
         return { success: true, message: data.message || `Activated ${domain} across all devices!` };
       }
-      // If server returned revoked, strictly reject
-      if (res.status === 403 || /revoked/i.test(data?.message || '')) {
-        return { success: false, message: data?.message || 'Domain is revoked.' };
-      }
-      // If server hasn't pulled SCH backend support yet, allow verified MBA-SAAS-SCH local fallback
-      const localCheck = verifySaasKeyLocally(cleanKey, domain);
-      if (localCheck.valid) {
-        this.saveSaasCache({
-          domain,
-          clientName: resolvedName,
-          productCode: 'SCH',
-          status: 'active',
-          effectiveStatus: 'active',
-          isLocked: false,
-          isRevoked: false,
-          isTrial: false,
-          expiresAt: localCheck.expiresAt || 'Active',
-          daysRemaining: localCheck.daysRemaining ?? 365,
-          graceDaysRemaining: 7,
-          licenseKey: cleanKey,
-          planTier: 'partner_enterprise',
-          lastSyncedAt: Date.now(),
-        });
-        this.notify();
-        return { success: true, message: localCheck.message };
-      }
-      return { success: false, message: data?.message || localCheck.message };
+      // Server-only license verification (client-side salt/key forging removed for security)
+      return { success: false, message: data?.message || 'License key could not be verified by the server. Please check your key or internet connection.' };
     } catch {
-      const localCheck = verifySaasKeyLocally(cleanKey, domain);
-      if (localCheck.valid) {
-        this.saveSaasCache({
-          domain,
-          clientName: resolvedName,
-          productCode: 'SCH',
-          status: 'active',
-          effectiveStatus: 'active',
-          isLocked: false,
-          isRevoked: false,
-          isTrial: false,
-          expiresAt: localCheck.expiresAt || 'Active',
-          daysRemaining: localCheck.daysRemaining ?? 365,
-          graceDaysRemaining: 7,
-          licenseKey: cleanKey,
-          planTier: 'partner_enterprise',
-          lastSyncedAt: Date.now(),
-        });
-        this.notify();
-        return { success: true, message: localCheck.message };
-      }
-      return { success: false, message: localCheck.message };
+      return { success: false, message: 'Could not reach the license server to verify this key. Please check your connection and try again.' };
     }
   }
 
@@ -392,14 +291,9 @@ class SchoolSaasSubscriptionService {
       if (res.ok && data?.verified) {
         return { verified: true, recoveryToken: data.recoveryToken, message: 'Portal ownership verified! Set your new Admin password below.' };
       }
-      const localCheck = verifySaasKeyLocally(cleanKey, domain);
-      if (localCheck.valid) {
-        return { verified: true, message: 'License key verified offline! Set your new Admin password below.' };
-      }
       return { verified: false, message: genericErr };
     } catch {
-      const localCheck = verifySaasKeyLocally(cleanKey, domain);
-      return { verified: localCheck.valid, message: localCheck.valid ? 'License key verified! Set a new password below.' : genericErr };
+      return { verified: false, message: 'Verification service unreachable. Please check your internet connection and retry.' };
     }
   }
 

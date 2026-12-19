@@ -228,9 +228,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       .reduce((acc, t) => acc + (Number(t.amount || 0)), 0);
   }, [transactions]);
 
-  // 5. Net Surplus / Savings
+  // 5. Net School Surplus / Deficit (no clamp to 0 — P1-7)
   const netSurplus = React.useMemo(() => {
-    return Math.max(0, monthlyFeeCollected - totalOperatingExpenses);
+    return monthlyFeeCollected - totalOperatingExpenses;
   }, [monthlyFeeCollected, totalOperatingExpenses]);
 
   // 6. Interactive 7-Day Fee & Expense Chart (Computed from real Fee & Transaction dates)
@@ -293,22 +293,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }, []);
-  const todayRecords = React.useMemo(() => {
-    return (attendanceRecords && attendanceRecords.length > 0)
-      ? attendanceRecords.filter((a) => a.date === todayDateStr)
-      : dataService.getAttendance(todayDateStr);
-  }, [attendanceRecords, todayDateStr]);
+  const todayAttSummary = React.useMemo(() => dataService.getDailyAttendanceSummary(todayDateStr), [attendanceRecords, todayDateStr]);
+  const radarPresentCount = todayAttSummary.present;
+  const radarAbsentCount = todayAttSummary.absent;
+  const radarLateCount = todayAttSummary.late;
+  const radarLeaveCount = todayAttSummary.leave;
+  const radarMarkedCount = todayAttSummary.marked;
+  const radarTotalAtt = Math.max(1, radarMarkedCount);
 
-  const radarPresentCount = todayRecords.filter((a) => a.status === 'Present').length;
-  const radarAbsentCount = todayRecords.filter((a) => a.status === 'Absent').length;
-  const radarLateCount = todayRecords.filter((a) => a.status === 'Late').length;
-  const radarLeaveCount = todayRecords.filter((a) => a.status === 'Leave').length;
-  const radarTotalAtt = Math.max(1, radarPresentCount + radarAbsentCount + radarLateCount + radarLeaveCount);
-
-  const radarPresentPct = todayRecords.length > 0 ? Math.round((radarPresentCount / radarTotalAtt) * 100) : 0;
-  const radarAbsentPct = todayRecords.length > 0 ? Math.round((radarAbsentCount / radarTotalAtt) * 100) : 0;
-  const radarLatePct = todayRecords.length > 0 ? Math.round((radarLateCount / radarTotalAtt) * 100) : 0;
-  const radarLeavePct = todayRecords.length > 0 ? Math.max(0, 100 - radarPresentPct - radarAbsentPct - radarLatePct) : 0;
+  const radarPresentPct = radarMarkedCount > 0 ? Math.round((radarPresentCount / radarTotalAtt) * 100) : 0;
+  const radarAbsentPct = radarMarkedCount > 0 ? Math.round((radarAbsentCount / radarTotalAtt) * 100) : 0;
+  const radarLatePct = radarMarkedCount > 0 ? Math.round((radarLateCount / radarTotalAtt) * 100) : 0;
+  const radarLeavePct = radarMarkedCount > 0 ? Math.max(0, 100 - radarPresentPct - radarAbsentPct - radarLatePct) : 0;
 
   // Monthly Fees stats calculation
   const activeStudents = React.useMemo(() => students.filter((s) => s.status !== 'Graduated'), [students]);
@@ -721,13 +717,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex items-center justify-between relative z-10">
                 <span className="text-xs font-bold text-stone-700 dark:text-stone-300 flex items-center gap-1.5">
                   <span className="text-base">📈</span>
-                  <span>{isUrdu ? 'خالص بچت (Surplus)' : 'Net Surplus'}</span>
+                  <span>{netSurplus < 0 ? (isUrdu ? 'خالص خسارہ (Deficit)' : 'Net Deficit') : (isUrdu ? 'خالص بچت (Surplus)' : 'Net Surplus')}</span>
                 </span>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border border-cyan-500/30">
-                  {isUrdu ? 'خالص منافع' : '+Surplus'}
+                <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${netSurplus < 0 ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30' : 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border-cyan-500/30'}`}>
+                  {netSurplus < 0 ? (isUrdu ? 'خسارہ' : 'Deficit') : (isUrdu ? 'خالص منافع' : '+Surplus')}
                 </span>
               </div>
-              <div className="text-2xl font-black font-mono text-cyan-700 dark:text-cyan-400 group-hover:scale-[1.02] transition-transform relative z-10">
+              <div className={`text-2xl font-black font-mono group-hover:scale-[1.02] transition-transform relative z-10 ${netSurplus < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-cyan-700 dark:text-cyan-400'}`}>
                 {isAmountsVisible ? formatCurrency(netSurplus) : '••••••••'}
               </div>
               <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 pt-1 border-t border-stone-200 dark:border-stone-800 relative z-10">
@@ -991,7 +987,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       {isUrdu ? 'اخراجات:' : 'Expenses:'} <span className="font-bold">{formatCurrency(chartPoints[hoveredPointIndex].expenses)}</span>
                     </div>
                     <div className="text-stone-400 text-[10px] pt-1 border-t border-stone-700 mt-1">
-                      {isUrdu ? 'بچت:' : 'Net Surplus:'} <span className="font-bold text-cyan-400">{formatCurrency(chartPoints[hoveredPointIndex].net)}</span>
+                      {chartPoints[hoveredPointIndex].net < 0 ? (isUrdu ? 'خسارہ:' : 'Net Deficit:') : (isUrdu ? 'بچت:' : 'Net Surplus:')} <span className={`font-bold ${chartPoints[hoveredPointIndex].net < 0 ? 'text-rose-400' : 'text-cyan-400'}`}>{formatCurrency(chartPoints[hoveredPointIndex].net)}</span>
                     </div>
                   </div>
                 )}
@@ -1347,7 +1343,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>{isUrdu ? 'تاخیر سے' : 'Late'}</span>
                     </div>
                     <div className="text-sm font-black text-amber-900 dark:text-amber-200 font-mono mt-0.5">
-                      {radarLateCount}
+                      {radarLateCount} <span className="text-[10px] font-normal text-amber-600">({radarLatePct}%)</span>
                     </div>
                   </div>
 
@@ -1357,7 +1353,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>{isUrdu ? 'رخصت' : 'Leave'}</span>
                     </div>
                     <div className="text-sm font-black text-cyan-900 dark:text-cyan-200 font-mono mt-0.5">
-                      {radarLeaveCount}
+                      {radarLeaveCount} <span className="text-[10px] font-normal text-cyan-600">({radarLeavePct}%)</span>
                     </div>
                   </div>
                 </div>

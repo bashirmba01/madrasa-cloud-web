@@ -204,9 +204,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
 
       let user: User | null = null;
       if (selectedRole === 'student') {
-        user = dataService.loginStudent(username.trim(), password.trim());
-        if (!user) {
-          user = dataService.authenticate(username.trim(), password.trim());
+        try {
+          user = dataService.loginStudent(username.trim(), password.trim());
+        } catch (lockErr: any) {
+          setErrorMessage(lockErr?.message || (isEn ? 'Account temporarily locked. Please contact School Admin.' : 'اکاؤنٹ عارضی طور پر بند ہے۔ براہ کرم ایڈمن سے رابطہ کریں۔'));
+          return;
         }
       } else {
         user = dataService.authenticate(username.trim(), password.trim());
@@ -288,8 +290,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
 
       setIsVerifying2Fa(true);
 
-      const secret = pendingUser.twoFactorSecret || 'JBSWY3DPEHPK3PXP';
-      const backup = pendingUser.twoFactorBackupCode || '87654321';
+      const secret = pendingUser.twoFactorSecret || '';
+      const backup = pendingUser.twoFactorBackupCode || '';
+      if (!secret && !backup) {
+        setIsVerifying2Fa(false);
+        setErrorMessage(isEn ? '2FA is not configured securely for this account. Contact School Admin.' : 'اس اکاؤنٹ کے لیے 2FA سیٹ نہیں ہے۔ ایڈمن سے رابطہ کریں۔');
+        return;
+      }
       const result = await verifyTOTPCode(totpCode, secret, backup);
       setIsVerifying2Fa(false);
 

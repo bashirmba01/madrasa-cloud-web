@@ -147,11 +147,6 @@ export const FeesView: React.FC<FeesViewProps> = ({
       receiptNo,
       notes: excessCredit > 0 ? `${formNotes ? formNotes + ' · ' : ''}Advance Credit Added: ${formatCurrency(excessCredit)}` : formNotes,
     });
-    if (excessCredit > 0) {
-      dataService.updateStudent(selectedStudent.id, {
-        advanceCredit: Number(selectedStudent.advanceCredit || 0) + excessCredit,
-      });
-    }
 
     setIsModalOpen(false);
     showToast(

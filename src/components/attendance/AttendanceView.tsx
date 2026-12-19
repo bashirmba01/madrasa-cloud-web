@@ -194,13 +194,14 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     );
   }, [teacherSummaries, teacherSearch]);
 
-  // High-level aggregate totals across all Qaris
+  // High-level aggregate totals using unique enrolled students (no shared-class double-count — P1-3)
+  const uniqueSummary = useMemo(() => dataService.getDailyAttendanceSummary(selectedDate), [attendanceRecords, selectedDate, allStudents]);
   const totalQarisCount = teacherSummaries.length;
   const markedQarisCount = teacherSummaries.filter((t) => t.isMarked).length;
   const pendingQarisCount = totalQarisCount - markedQarisCount;
-  const totalAllStudents = teacherSummaries.reduce((sum, t) => sum + t.totalStudents, 0);
-  const totalAllPresent = teacherSummaries.reduce((sum, t) => sum + t.presentCount, 0);
-  const totalAllAbsent = teacherSummaries.reduce((sum, t) => sum + t.absentCount, 0);
+  const totalAllStudents = uniqueSummary.enrolled;
+  const totalAllPresent = uniqueSummary.present;
+  const totalAllAbsent = uniqueSummary.absent;
 
   // Single-class sheet stats calculation
   const totalInClass = classStudents.length;

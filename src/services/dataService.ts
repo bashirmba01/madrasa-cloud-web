@@ -798,13 +798,11 @@ class DataService {
     if (!found) {
       const students = this.getStudents();
       const matchStudent = students.find(
-        (s) =>
-          s.admissionNo.toLowerCase() === trimmedUser ||
-          (s.portalPin && s.portalPin === trimmedUser)
+        (s) => s.admissionNo.toLowerCase() === trimmedUser
       );
       if (matchStudent) {
-        const expected = matchStudent.password || matchStudent.portalPin || '1234';
-        if (password && password.trim() === expected) {
+        const expected = matchStudent.portalPin || matchStudent.password || '';
+        if (expected && password && password.trim() === expected) {
           found = {
             id: 1000 + matchStudent.id,
             username: matchStudent.admissionNo,
@@ -816,8 +814,6 @@ class DataService {
             phone: matchStudent.phone || matchStudent.guardianPhone,
             studentId: matchStudent.id,
           };
-          users.push(found);
-          this.setStorage('users', users);
         }
       }
     }
@@ -858,14 +854,38 @@ class DataService {
         String(s.id) === trimmed
     );
     if (!found) return null;
-    const expectedPin = found.portalPin || found.password || '1234';
-    if (pin.trim() !== expectedPin) {
-      return null;
+
+    // Rate-limit lockout: max 5 wrong attempts -> 15 min lockout (P1-2)
+    const lockKey = `sch_pin_lock_${found.id}`;
+    try {
+      const raw = localStorage.getItem(lockKey);
+      const state = raw ? JSON.parse(raw) : { count: 0, lockedUntil: 0 };
+      if (state.lockedUntil && Date.now() < state.lockedUntil) {
+        const minsLeft = Math.max(1, Math.ceil((state.lockedUntil - Date.now()) / 60000));
+        throw new Error(`Too many incorrect PIN attempts. Try again in ${minsLeft} minute(s) or ask Admin to reset your PIN.`);
+      }
+      const expectedPin = String(found.portalPin || found.password || '').trim();
+      if (!expectedPin || pin.trim() !== expectedPin) {
+        const nextCount = (state.count || 0) + 1;
+        if (nextCount >= 5) {
+          localStorage.setItem(lockKey, JSON.stringify({ count: 0, lockedUntil: Date.now() + 15 * 60 * 1000 }));
+          throw new Error('Too many incorrect PIN attempts. Portal locked for 15 minutes.');
+        }
+        localStorage.setItem(lockKey, JSON.stringify({ count: nextCount, lockedUntil: 0 }));
+        return null;
+      }
+      localStorage.removeItem(lockKey);
+    } catch (err: any) {
+      if (err?.message && /too many incorrect/i.test(err.message)) throw err;
+      const expectedPin = String(found.portalPin || found.password || '').trim();
+      if (!expectedPin || pin.trim() !== expectedPin) return null;
     }
+
+    const expectedPin = String(found.portalPin || found.password || '').trim();
     const user: User = {
       id: 1000 + found.id,
       username: found.admissionNo,
-      password: expectedPin,
+      password: '',
       role: 'student',
       fullName: found.fullName,
       fullNameUrdu: found.fullNameUrdu,
@@ -873,6 +893,7 @@ class DataService {
       phone: found.phone || found.guardianPhone,
       studentId: found.id,
     };
+    void expectedPin;
     this.confirmLogin(user);
     return user;
   }
@@ -970,7 +991,14 @@ class DataService {
       }
     }
     const newId = list.length > 0 ? Math.max(...list.map((s) => s.id)) + 1 : 1;
-    const newStudent: Student = { ...student, id: newId, admissionNo: adm };
+    const randomPin = String(Math.floor(100000 + Math.random() * 900000));
+    const newStudent: Student = {
+      ...student,
+      id: newId,
+      admissionNo: adm,
+      portalPin: student.portalPin && String(student.portalPin).trim() !== '1234' ? String(student.portalPin).trim() : randomPin,
+      password: student.portalPin && String(student.portalPin).trim() !== '1234' ? String(student.portalPin).trim() : randomPin,
+    };
     const updated = [newStudent, ...list];
     this.setStorage('students', updated);
     return newStudent;
@@ -986,8 +1014,20 @@ class DataService {
         throw new Error(`Duplicate admission number (${cleanAdm}). Please choose a unique Admission No.`);
       }
     }
-    list[index] = { ...list[index], ...student };
+    const patch = { ...student };
+    if (patch.portalPin !== undefined) {
+      const cleanPin = String(patch.portalPin).trim();
+      patch.portalPin = cleanPin;
+      patch.password = cleanPin;
+      try { localStorage.removeItem(`sch_pin_lock_${id}`); } catch {}
+    }
+    list[index] = { ...list[index], ...patch };
     this.setStorage('students', list);
+    // Keep cached users table in sync / invalidate old student password on PIN change
+    if (patch.portalPin !== undefined || patch.password !== undefined) {
+      const users = this.getUsers().filter((u) => !(u.role === 'student' && u.studentId === id));
+      this.setStorage('users', users);
+    }
     return list[index];
   }
 
@@ -1355,9 +1395,14 @@ class DataService {
     feesList?: StudentFee[]
   ): {
     grossFee: number;
+    transportFee: number;
+    discountedTuition: number;
     concessionPct: number;
     concessionReason: string;
     isSiblingDiscount: boolean;
+    advanceCreditAvailable: number;
+    creditApplied: number;
+    netBeforeCredit: number;
     netDue: number;
     paidAmount: number;
     remainingBalance: number;
@@ -1388,21 +1433,61 @@ class DataService {
         : '';
 
     const grossFee = Math.max(0, Number(student.monthlyFee) || 0);
-    const netDue = Math.max(0, Math.round(grossFee * (1 - concessionPct / 100)));
+    const discountedTuition = Math.max(0, Math.round(grossFee * (1 - concessionPct / 100)));
+    // P1-5: Include active transport route fee as a distinct line item (discount does not apply to transport)
+    let transportFee = 0;
+    try {
+      const tEnrolls = this.getTransportEnrollments?.() || [];
+      const activeT = tEnrolls.find((e: any) => Number(e.studentId) === Number(student.id) && e.status !== 'Inactive' && e.status !== 'Cancelled');
+      if (activeT) {
+        transportFee = Math.max(0, Number(activeT.monthlyFee) || 0);
+      }
+    } catch {}
+    const netBeforeCredit = discountedTuition + transportFee;
     const paidAmount = allFees
       .filter((f) => f.studentId === student.id && f.periodMonth === targetMonth && f.periodYear === targetYear)
       .reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0);
+    const advanceCreditAvailable = Math.max(0, Number(student.advanceCredit) || 0);
+    const unpaidBeforeCredit = Math.max(0, netBeforeCredit - paidAmount);
+    const creditApplied = Math.min(advanceCreditAvailable, unpaidBeforeCredit);
+    const netDue = Math.max(0, netBeforeCredit - creditApplied);
     const remainingBalance = Math.max(0, netDue - paidAmount);
 
     return {
       grossFee,
+      transportFee,
+      discountedTuition,
       concessionPct,
       concessionReason,
       isSiblingDiscount: explicitPct === 0 && isSiblingDiscount,
+      advanceCreditAvailable,
+      creditApplied,
+      netBeforeCredit,
       netDue,
       paidAmount,
       remainingBalance,
     };
+  }
+
+  getDailyAttendanceSummary(dateStr?: string) {
+    const targetDate = dateStr || getLocalTodayIso();
+    const activeStudents = this.getStudents().filter((s) => s.status !== 'Graduated' && s.status !== 'LeftMadrasa');
+    const raw = this.getAttendance(targetDate);
+    // Deduplicate strictly by studentId (latest entry wins)
+    const byStudent = new Map<number, AttendanceRecord>();
+    for (const r of raw) {
+      if (r.studentId) byStudent.set(r.studentId, r);
+    }
+    const records = Array.from(byStudent.values());
+    const present = records.filter((r) => r.status === 'Present').length;
+    const absent = records.filter((r) => r.status === 'Absent').length;
+    const late = records.filter((r) => r.status === 'Late').length;
+    const leave = records.filter((r) => r.status === 'Leave').length;
+    const marked = records.length;
+    const enrolled = activeStudents.length;
+    const rateMarked = marked > 0 ? Math.round((present / marked) * 100) : 0;
+    const rateEnrolled = enrolled > 0 ? Math.round((present / enrolled) * 100) : 0;
+    return { date: targetDate, records, present, absent, late, leave, marked, enrolled, rateMarked, rateEnrolled };
   }
 
   addFee(fee: Omit<StudentFee, 'id'>): StudentFee {
@@ -1414,12 +1499,17 @@ class DataService {
       ? this.getStudentEffectiveFeeDetails(student, fee.periodMonth, fee.periodYear, students, list)
       : null;
 
-    const netDue = priorSummary ? priorSummary.netDue : Math.round((fee.monthlyFee || 0) * (1 - (fee.concessionPct || 0) / 100));
+    const grossBeforeCredit = priorSummary ? priorSummary.netBeforeCredit : Math.round((fee.monthlyFee || 0) * (1 - (fee.concessionPct || 0) / 100));
     const previouslyPaid = priorSummary ? priorSummary.paidAmount : 0;
-    const prevCredit = Number(student?.advanceCredit || 0);
-    const totalTowardFee = previouslyPaid + prevCredit + (Number(fee.amountPaid) || 0);
-    const remainingBalance = Math.max(0, netDue - totalTowardFee);
-    const excessOverpayment = Math.max(0, totalTowardFee - netDue);
+    const prevCredit = Math.max(0, Number(student?.advanceCredit || 0));
+    const creditUsed = Math.min(prevCredit, Math.max(0, grossBeforeCredit - previouslyPaid));
+    const paidNow = Math.max(0, Number(fee.amountPaid) || 0);
+    const totalTowardFee = previouslyPaid + prevCredit + paidNow;
+    const remainingBalance = Math.max(0, grossBeforeCredit - totalTowardFee);
+    const nextWalletBalance = Math.max(0, totalTowardFee - grossBeforeCredit);
+    const netDue = Math.max(0, grossBeforeCredit - creditUsed);
+    const tuitionAppliedNow = Math.min(paidNow, Math.max(0, netDue - previouslyPaid));
+    const advanceDepositedNow = Math.max(0, paidNow - tuitionAppliedNow);
 
     const newFee: StudentFee = {
       ...fee,
@@ -1431,28 +1521,59 @@ class DataService {
       remainingBalance,
       paymentDate: fee.paymentDate || getLocalTodayIso(),
       handoverStatus: fee.handoverStatus || 'deposited_to_admin',
-      notes: excessOverpayment > 0 ? `${fee.notes ? fee.notes + ' · ' : ''}Advance Credit Saved: Rs. ${excessOverpayment}` : fee.notes,
+      notes: [
+        fee.notes,
+        creditUsed > 0 ? `Advance Adjusted: -Rs. ${creditUsed}` : '',
+        advanceDepositedNow > 0 ? `Advance Credit Added: +Rs. ${advanceDepositedNow}` : '',
+      ].filter(Boolean).join(' · '),
     };
     this.setStorage('fees', [newFee, ...list]);
 
     if (student && student.status !== 'Graduated') {
       const nextStatus = remainingBalance > 0 ? 'FeeDue' : 'Regular';
-      if (student.status !== nextStatus || Number(student.advanceCredit || 0) !== excessOverpayment) {
-        this.updateStudent(student.id, { status: nextStatus, advanceCredit: excessOverpayment });
+      if (student.status !== nextStatus || Number(student.advanceCredit || 0) !== nextWalletBalance) {
+        this.updateStudent(student.id, { status: nextStatus, advanceCredit: nextWalletBalance });
       }
     }
 
-    // Automatically record an Income transaction in General Ledger!
-    this.addTransaction({
-      type: 'Income',
-      category: 'Tuition Fee',
-      amount: fee.amountPaid,
-      date: newFee.paymentDate || getLocalTodayIso(),
-      description: `Student Fee: ${fee.studentName || fee.admissionNo}`,
-      partyName: fee.studentName || fee.admissionNo,
-      receiptNo: fee.receiptNo,
-    });
-    this.addAuditLog('Fee Payment', `${fee.studentName || fee.admissionNo}: Paid ${fee.amountPaid}, Remaining ${remainingBalance}`);
+    // Separate Tuition Fee vs Transport Fee vs Advance Held in General Ledger (P1-1, P1-5)
+    const tFee = priorSummary?.transportFee || 0;
+    const transportAppliedNow = Math.min(tuitionAppliedNow, tFee);
+    const pureTuitionNow = Math.max(0, tuitionAppliedNow - transportAppliedNow);
+    if (pureTuitionNow > 0) {
+      this.addTransaction({
+        type: 'Income',
+        category: 'Tuition Fee',
+        amount: pureTuitionNow,
+        date: newFee.paymentDate || getLocalTodayIso(),
+        description: `Student Fee: ${fee.studentName || fee.admissionNo}`,
+        partyName: fee.studentName || fee.admissionNo,
+        receiptNo: fee.receiptNo,
+      });
+    }
+    if (transportAppliedNow > 0) {
+      this.addTransaction({
+        type: 'Income',
+        category: 'Transport Fee',
+        amount: transportAppliedNow,
+        date: newFee.paymentDate || getLocalTodayIso(),
+        description: `Transport Fee: ${fee.studentName || fee.admissionNo}`,
+        partyName: fee.studentName || fee.admissionNo,
+        receiptNo: fee.receiptNo,
+      });
+    }
+    if (advanceDepositedNow > 0) {
+      this.addTransaction({
+        type: 'Income',
+        category: 'Advance Fee Credit',
+        amount: advanceDepositedNow,
+        date: newFee.paymentDate || getLocalTodayIso(),
+        description: `Advance Credit Held: ${fee.studentName || fee.admissionNo}`,
+        partyName: fee.studentName || fee.admissionNo,
+        receiptNo: fee.receiptNo,
+      });
+    }
+    this.addAuditLog('Fee Payment', `${fee.studentName || fee.admissionNo}: Paid ${paidNow}, Credit Used ${creditUsed}, Wallet ${nextWalletBalance}, Remaining ${remainingBalance}`);
 
     return newFee;
   }
@@ -1489,7 +1610,10 @@ class DataService {
     };
     this.setStorage('fees', [newFee, ...list]);
     if (student && student.status !== 'Graduated') {
-      this.updateStudent(student.id, { status: remainingBalance > 0 ? 'FeeDue' : 'Regular' });
+      this.updateStudent(student.id, {
+        status: remainingBalance > 0 ? 'FeeDue' : 'Regular',
+        advanceCredit: excessOverpayment,
+      });
     }
     return newFee;
   }
@@ -2201,7 +2325,7 @@ class DataService {
       serverName: `MBA Cloud Multi-Tenant Node (${domain})`,
       status: 'Online',
       latencyMs: 28,
-      lastBackupTime: `${getLocalTodayIso()} (Live Domain Sync)`,
+      lastBackupTime: `${getLocalTodayIso()} (Manual Export / Live Cloud Sync)`,
       activeDatabaseSize: 'Tenant-Isolated IndexedDB + Cloud PostgreSQL',
       cloudSyncUrl: `https://api.mbasofthub.com/api/school/sync?tenant=${domain}`,
       pwaOfflineReady: true,
@@ -2226,9 +2350,32 @@ class DataService {
 
   restoreFullBackup(backupData: any): boolean {
     if (!backupData || typeof backupData !== 'object') return false;
+    const isRedacted = (v: any) => v === '***REDACTED***';
+    const mergeRecordSecrets = (incoming: any, existing: any) => {
+      if (!incoming || typeof incoming !== 'object' || !existing || typeof existing !== 'object') return incoming;
+      const out = { ...incoming };
+      for (const [k, v] of Object.entries(out)) {
+        if (isRedacted(v) && existing[k] !== undefined) {
+          out[k] = existing[k];
+        } else if (v && typeof v === 'object' && !Array.isArray(v) && existing[k] && typeof existing[k] === 'object') {
+          out[k] = mergeRecordSecrets(v, existing[k]);
+        }
+      }
+      return out;
+    };
     for (const key of IDB_KEYS) {
-      if (backupData[key] !== undefined) {
-        this.setStorage(key, backupData[key]);
+      if (backupData[key] === undefined) continue;
+      const incoming = backupData[key];
+      if (key === 'settings') {
+        const cur = this.getStorage<any>('settings', {});
+        this.setStorage(key, mergeRecordSecrets(incoming, cur));
+      } else if (['users', 'teachers', 'students'].includes(key) && Array.isArray(incoming)) {
+        const curArr = this.getStorage<any[]>(key, []);
+        const byId = new Map(curArr.map((r) => [r.id, r]));
+        const merged = incoming.map((r) => mergeRecordSecrets(r, byId.get(r.id)));
+        this.setStorage(key, merged);
+      } else {
+        this.setStorage(key, incoming);
       }
     }
     if (typeof window !== 'undefined') {

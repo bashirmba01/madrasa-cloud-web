@@ -72,9 +72,6 @@ export const FamilyAccountsView: React.FC = () => {
 
   const handlePrintFamilySlip = (family: FamilyGroup) => {
     setPrintingFamily(family);
-    setTimeout(() => {
-      window.print();
-    }, 300);
   };
 
   return (
@@ -373,29 +370,54 @@ export const FamilyAccountsView: React.FC = () => {
                   {isEn ? 'All Children Profiles in School' : 'اسکول میں زیرِ تعلیم بچوں کا ریکارڈ'}
                 </h4>
                 <div className="space-y-2">
-                  {selectedFamily.students.map((st, i) => (
-                    <div
-                      key={st.id}
-                      className="p-3 rounded-xl border border-stone-200 dark:border-stone-800 flex items-center justify-between"
-                    >
-                      <div>
-                        <div className="text-sm font-bold text-stone-900 dark:text-stone-100">
-                          {st.fullName} ({st.admissionNo})
+                  {selectedFamily.students.map((st) => {
+                    const eff = dataService.getStudentEffectiveFeeDetails(st);
+                    const childFees = dataService.getFees().filter((f) => f.studentId === st.id).slice(0, 5);
+                    return (
+                      <div
+                        key={st.id}
+                        className="p-3 rounded-xl border border-stone-200 dark:border-stone-800 space-y-2"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                              {st.fullName} ({st.admissionNo})
+                            </div>
+                            <div className="text-xs text-stone-500">
+                              {st.className} • Roll #{st.rollNumber || '—'}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                              Net: {formatCurrency(eff.netDue, settings)}/mo
+                            </div>
+                            <div className="text-[11px] font-semibold">
+                              <span className="text-emerald-600 dark:text-emerald-400">Paid: {formatCurrency(eff.paidAmount, settings)}</span>
+                              {' · '}
+                              <span className={eff.remainingBalance > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'}>
+                                Due: {formatCurrency(eff.remainingBalance, settings)}
+                              </span>
+                            </div>
+                            {eff.advanceCreditAvailable > 0 && (
+                              <div className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
+                                Wallet Credit: {formatCurrency(eff.advanceCreditAvailable, settings)}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-xs text-stone-500">
-                          {st.className} • Roll #{st.rollNumber || '—'}
-                        </div>
+                        {childFees.length > 0 && (
+                          <div className="pt-2 border-t border-stone-100 dark:border-stone-800 space-y-1">
+                            {childFees.map((f) => (
+                              <div key={f.id} className="flex items-center justify-between text-[11px] text-stone-600 dark:text-stone-400">
+                                <span>{f.receiptNo} · {f.paymentDate} ({f.paymentMethod})</span>
+                                <span className="font-mono font-bold text-emerald-600">+{formatCurrency(f.amountPaid, settings)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <div className="text-right">
-                        <div className="text-xs font-bold text-stone-900 dark:text-stone-100">
-                          {formatCurrency(st.monthlyFee, settings)}/mo
-                        </div>
-                        <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                          {i === 0 ? (isEn ? '1st Child (Standard)' : 'پہلا بچہ (معمول)') : (isEn ? 'Sibling Concession Applied' : 'برادرانہ رعایت لاگو')}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -422,10 +444,29 @@ export const FamilyAccountsView: React.FC = () => {
         </div>
       )}
 
-      {/* Printable Unified Family Fee Challan Slip (Visible during Print) */}
+      {/* Printable Unified Family Fee Challan Preview Modal (P1-6) */}
       {printingFamily && (
-        <div className="print-only hidden print:block fixed inset-0 bg-white text-black p-8 font-sans">
-          <div className="max-w-3xl mx-auto border-2 border-stone-900 p-6 rounded-2xl">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white text-black rounded-2xl shadow-2xl max-w-3xl w-full overflow-hidden">
+            <div className="print:hidden flex items-center justify-between px-6 py-3 bg-stone-900 text-white">
+              <span className="text-xs font-black tracking-wide">Unified Family Fee Challan Preview — {printingFamily.familyId}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => window.print()}
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print Challan
+                </button>
+                <button
+                  onClick={() => setPrintingFamily(null)}
+                  className="px-3 py-1.5 rounded-lg bg-stone-700 hover:bg-stone-600 text-white text-xs font-bold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          <div className="max-w-3xl mx-auto p-6">
             {/* Header */}
             <div className="flex items-center justify-between border-b-2 border-stone-900 pb-4">
               <div className="flex items-center gap-3">
@@ -434,10 +475,10 @@ export const FamilyAccountsView: React.FC = () => {
                 </div>
                 <div>
                   <h1 className="text-xl font-black uppercase tracking-tight">
-                    {settings.schoolNameEn || 'Oxford Grammar Public School'}
+                    {settings.schoolNameEn || 'School Portal'}
                   </h1>
                   <p className="text-xs text-stone-600">
-                    {settings.schoolAddress || 'Main Campus, Education City'} • Ph: {settings.phone || '0300-1234567'}
+                    {[settings.address, settings.phonePrimary ? `Ph: ${settings.phonePrimary}` : ''].filter(Boolean).join(' • ')}
                   </p>
                   <div className="text-[11px] font-bold text-emerald-800 mt-1">
                     OFFICIAL UNIFIED SIBLING / FAMILY FEE CHALLAN
@@ -534,6 +575,7 @@ export const FamilyAccountsView: React.FC = () => {
                 <div className="border-t border-stone-400 pt-1 font-bold">Accounts Officer / Bank Stamp</div>
               </div>
             </div>
+          </div>
           </div>
         </div>
       )}

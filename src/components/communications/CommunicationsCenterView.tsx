@@ -203,7 +203,7 @@ export const CommunicationsCenterView: React.FC = () => {
     dataService.saveHomeworkDiary({
       id: `hw_${Date.now()}`,
       classId: Number(diaryForm.classId),
-      className: selClass ? `${selClass.name} - ${selClass.section}` : diaryForm.className,
+      className: selClass ? (selClass.section ? `${selClass.name} - ${selClass.section}` : selClass.name) : diaryForm.className,
       subjectName: diaryForm.subjectName,
       teacherName: diaryForm.teacherName,
       dateAssigned: diaryForm.dateAssigned,
@@ -770,7 +770,7 @@ export const CommunicationsCenterView: React.FC = () => {
                   >
                     {classes.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name} - {c.section}
+                        {c.section ? `${c.name} - ${c.section}` : c.name}
                       </option>
                     ))}
                   </select>

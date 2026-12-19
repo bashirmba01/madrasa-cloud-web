@@ -107,7 +107,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     instituteName: settings.schoolNameEn || settings.madrasaNameEn || 'Oxford Public High School',
     instituteNameUrdu: settings.schoolNameUr || settings.madrasaNameUr || 'آکسفورڈ پبلک ہائی اسکول و یونیورسٹی',
     instituteAddress: settings.address || 'کوئٹہ، بلوچستان، پاکستان',
-    institutePhone: settings.phonePrimary || '081-2839201',
+    institutePhone: settings.phonePrimary || '',
     logoUrl: settings.logoUrl || './assets/logo.jpg',
     showLogo: true,
     showWatermark: true,

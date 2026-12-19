@@ -566,136 +566,34 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
     }
   };
 
-  // --- AGENTIC AUTONOMOUS PARSING & DATABASE MUTATION ENGINES ---
+  // --- READ-ONLY GUARD: Never treat questions or analytics queries as database writes (P0-2) ---
+  const isReadOrQuestionQuery = (raw: string): boolean => {
+    const q = String(raw || '').trim();
+    if (!q) return true;
+    if (q.includes('?')) return true;
+    return /\b(how many|what is|what are|what was|show|list|count|total|summary|report|tell me|kaise|kese|how to|tariqa|tareeqa|kitne|kitna|kitni|kya hai|btao|batao|dekho|dikhao|guide)\b/i.test(q) ||
+      /(?:کتنے|کتنا|کتنی|کیا ہے|طریقہ|کیسے|رہنمائی|دکھائیں|بتائیں|؟)/.test(q);
+  };
+
+  // --- AGENTIC AUTONOMOUS PARSING & DATABASE MUTATION ENGINES (Read-only safeguard: disabled without confirmation) ---
   const executeSchoolAddStudent = (
     query: string
   ): { text: string; speechText?: string; actions?: { label: string; tab: string }[]; isAgentAction: boolean } | null => {
-    const isHowTo = /kaise|kese|how to|tariqa|tareeqa|طریقہ|کیسے|رہنمائی|guide/i.test(query);
-    if (isHowTo) return null;
+    if (isReadOrQuestionQuery(query)) return null;
 
     const isAddStudent =
-      /(?:add student|enroll student|admit student|naya student|student add|admission add|طالب علم داخل|داخل طالب علم|طالب علم ایڈ|نیا داخلہ|داخلہ کرو|نئے طلباء|student dakhil|naya dakhla|dakhla karo|admission kardo|student add kardo|student add kro)/i.test(query) ||
-      (query.toLowerCase().includes('student') && /(?:add|admit|enroll|dakhil|dakhla|shamil|karo|kro|kardo)/i.test(query) && (query.toLowerCase().includes('fee') || query.toLowerCase().includes('class') || query.toLowerCase().includes('father') || query.toLowerCase().includes('naam') || query.toLowerCase().includes('name'))) ||
-      (query.includes('\n') && (query.includes('father') || query.includes('ولد') || query.includes('class') || query.includes('کلاس')) && (query.includes('fee') || query.includes('فیس')));
+      /\b(?:add student|enroll student|admit student|naya student|student add|admission add|student dakhil|naya dakhla|dakhla karo|admission kardo|student add kardo|student add kro)\b/i.test(query) ||
+      /(?:طالب علم داخل|داخل طالب علم|طالب علم ایڈ|نیا داخلہ|داخلہ کرو|نئے طلباء)/.test(query);
 
     if (!isAddStudent) return null;
-
-    const lang = detectQueryLang(query);
-    const lines = query.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-    const classes = dataService.getClasses();
-    const addedStudents: any[] = [];
-
-    for (const rawLine of lines) {
-      if (lines.length > 1 && /(?:add|شامل|ایڈ|درج|list|یہ طلباء|following|students:)/i.test(rawLine) && !rawLine.match(/[0-9]/)) {
-        continue;
-      }
-      const line = rawLine.replace(/^[\d\-\*\•\.\)]+\s*/, '').trim();
-      if (!line || line.length < 3) continue;
-
-      // Extract fee
-      let fee = 2000;
-      const feeMatch = line.match(/(?:fee|فیس|rupees|rs\.?|pkr|ماہانہ فیس|rate)\s*[:=\-]?\s*([0-9]+)/i);
-      if (feeMatch) {
-        fee = parseInt(feeMatch[1], 10);
-      }
-
-      // Extract class
-      let className = 'Class 1';
-      const classMatch = line.match(/(?:class|جماعت|کلاس|درجہ)\s*[:=\-]?\s*([A-Za-z0-9\u0600-\u06FF\s]+?)(?:,|fee|فیس|rate|$)/i);
-      if (classMatch) {
-        className = classMatch[1].trim();
-      }
-
-      // Extract father
-      let fatherName = 'Guardian';
-      const fatherMatch = line.match(/(?:father|ولدیت|ولد|والد|walid)\s*[:=\-]?\s*([A-Za-z\u0600-\u06FF\s]+?)(?:,|class|کلاس|fee|فیس|$)/i);
-      if (fatherMatch) {
-        fatherName = fatherMatch[1].trim();
-      }
-
-      // Extract student name
-      let studentName = line
-        .replace(/(?:add student|طالب علم داخل|داخل طالب علم|طالب علم ایڈ|نیا داخلہ|student add|admission add|داخلہ کرو|student dakhil|naya dakhla|admission kardo|student add kardo|add|ایڈ|داخل|کرو|kardo|bhai)\s*[:=-]?/gi, '')
-        .replace(/(?:fee|فیس|rupees|rs\.?|pkr|ماہانہ فیس|rate)\s*[:=\-]?\s*[0-9]+/gi, '')
-        .replace(/(?:class|جماعت|کلاس|درجہ)\s*[:=\-]?\s*[A-Za-z0-9\u0600-\u06FF\s]+/gi, '')
-        .replace(/(?:father|ولدیت|ولد|والد|walid)\s*[:=\-]?\s*[A-Za-z\u0600-\u06FF\s]+/gi, '')
-        .replace(/[,;:]+/g, ' ')
-        .trim();
-
-      // If empty name, try comma-separated
-      if (!studentName || studentName.length < 2) {
-        const parts = line.split(/[,;\t]+/).map(p => p.trim());
-        if (parts.length >= 1) studentName = parts[0];
-      }
-
-      if (!studentName || studentName.length < 2) continue;
-
-      // Find best class match
-      const matchedClass = classes.find(c =>
-        c.name.toLowerCase().includes(className.toLowerCase()) ||
-        (c.nameUrdu && c.nameUrdu.includes(className))
-      );
-      const classId = matchedClass ? matchedClass.id : (classes[0]?.id || 1);
-      const displayClassName = matchedClass ? (lang === 'ur_script' && matchedClass.nameUrdu ? matchedClass.nameUrdu : matchedClass.name) : className;
-
-      const created = dataService.addStudent({
-        admissionNo: `ADM-${Math.floor(1000 + Math.random() * 9000)}`,
-        fullName: studentName,
-        fatherName: fatherName,
-        classId: classId,
-        monthlyFee: fee,
-        feeConcessionPct: 0,
-        admissionDate: new Date().toISOString().split('T')[0],
-        status: 'New',
-        gender: 'Male',
-        phone: '0300-1234567',
-      });
-
-      addedStudents.push({
-        id: created.id,
-        admissionNo: created.admissionNo,
-        name: created.fullName,
-        father: created.fatherName,
-        className: displayClassName,
-        fee: created.monthlyFee,
-      });
-    }
-
-    if (addedStudents.length === 0) return null;
-    window.dispatchEvent(new Event('madrasa_db_ready'));
-
-    const rows = addedStudents.map((s, i) =>
-      `${i + 1}. **${s.name}** (${lang === 'roman_urdu' ? 'Father' : lang === 'ur_script' ? 'ولد' : 'Father'}: ${s.father}) — Admission No: **${s.admissionNo}** | Class: **${s.className}** | Fee: **Rs. ${s.fee}**`
-    ).join('\n');
-
-    let text = '';
-    const firstS = addedStudents[0];
-    const spokenText =
-      lang === 'en'
-        ? addedStudents.length === 1
-          ? `Done! I have enrolled ${firstS.name} in ${firstS.className} with monthly fee ${firstS.fee} rupees.`
-          : `Done! I have enrolled ${addedStudents.length} students into the school portal.`
-        : addedStudents.length === 1
-          ? `Ji huzoor! Maine ${firstS.name} ka dakhla ${firstS.className} mein mahana fee ${firstS.fee} rupay ke saath save kar diya hai.`
-          : `Ji huzoor! Maine ${addedStudents.length} talaba ka dakhla school database mein save kar diya hai.`;
-
-    if (lang === 'roman_urdu') {
-      text = `🎉 **Action Mukammal! AI ne (${addedStudents.length} students) ka dakhla mukammal kardiya hai:**\n\n${rows}\n\nTamam students ke profiles, admission numbers aur monthly fee ledgers live active ho chukay hain!`;
-    } else if (lang === 'ur_script') {
-      text = `🎉 **شاندار! AI خودکار داخلہ مکمل (${addedStudents.length} طالب علم درج کیے گئے):**\n\n${rows}\n\nتمام طلباء کے پروفائلز، ایڈمیشن نمبرز اور فیس کھاتے فوری فعال ہو چکے ہیں۔ آپ انہیں طلباء لسٹ اور فیس چالان میں لائیو دیکھ سکتے ہیں!`;
-    } else {
-      text = `🎉 **Success! AI Autonomous Student Admission Complete (${addedStudents.length} Student(s) Enrolled):**\n\n${rows}\n\nAll student profiles, roll numbers, and monthly fee accounts are active in the database!`;
-    }
-
+    // P0-2 safety: Never silently enroll students from free-form chat text; direct user to the structured Admission Form.
     return {
-      text,
-      speechText: spokenText,
-      isAgentAction: true,
-      actions: [
-        { label: lang === 'roman_urdu' ? '🚀 Students List Mein Dekhein' : lang === 'ur_script' ? '🚀 طلباء لسٹ میں دیکھیں' : '🚀 View in Students List', tab: 'students' },
-        { label: lang === 'roman_urdu' ? '💳 Fee Ledger Kholo' : lang === 'ur_script' ? '💳 فیس ماڈیول کھولیں' : '💳 View Fee Ledger', tab: 'fees' },
-      ]
+      isAgentAction: false,
+      text: '🛡️ **Safe Mode (Read-Only AI):** To avoid accidental or incorrect admissions, I do not create student records automatically from chat messages. Please use the **Students → Add Student** form so class, phone, fee, and PIN are validated properly.',
+      speechText: 'To prevent accidental records, please add students using the structured Admission form.',
+      actions: [{ label: '🎓 Open Students & Admission Form', tab: 'students' }],
     };
+
   };
 
   const executeSchoolAddStoreProduct = (
@@ -1563,170 +1461,23 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
             onNavigateTab(String(act.tab));
             executedCloudAction = true;
             actionButtons = [{ label: `🚀 Open ${String(act.tab)}`, tab: String(act.tab) }];
-          } else if (act.type === 'add_student' && act.fullName) {
-            const classes = dataService.getClasses();
-            const wantClass = String(act.className || 'Class 1').toLowerCase();
-            const matchedClass =
-              classes.find((c) => c.name.toLowerCase().includes(wantClass) || wantClass.includes(c.name.toLowerCase())) ||
-              classes[0];
-            const feeNum = Number(String(act.monthlyFee || '2000').replace(/[^0-9.]/g, '')) || 2000;
-            const created = dataService.addStudent({
-              admissionNo: act.admissionNo ? String(act.admissionNo) : `ADM-${Math.floor(1000 + Math.random() * 9000)}`,
-              fullName: String(act.fullName).trim(),
-              fatherName: !act.fatherName || /^[?.…\-]+$/.test(String(act.fatherName).trim()) ? 'Guardian' : String(act.fatherName).trim(),
-              classId: matchedClass ? matchedClass.id : 1,
-              className: matchedClass ? matchedClass.name : String(act.className || 'Class 1'),
-              rollNumber: act.rollNo ? String(act.rollNo).trim() : undefined,
-              phone: act.phone ? String(act.phone).trim() : '0300-0000000',
-              monthlyFee: feeNum,
-              feeConcessionPct: 0,
-              admissionDate: new Date().toISOString().split('T')[0],
-              status: 'New',
-              gender: 'Male',
-              notes: act.email ? `Email: ${String(act.email).trim()}` : undefined,
-            });
-            window.dispatchEvent(new Event('madrasa_db_ready'));
-            setStatsTick((t) => t + 1);
-            executedCloudAction = true;
-            replyText = `${replyText}\n\n✅ **Database Verified Saved:** **${created.fullName}** (${created.admissionNo}) — ${created.className || 'Class 1'}`;
-            actionButtons = [
-              { label: '🎓 Students List Mein Dekhein', tab: 'students' },
-              { label: '💰 Fees Ledger', tab: 'fees' },
-            ];
-          } else if (act.type === 'update_student_fee' && act.fullName && act.monthlyFee) {
-            const students = dataService.getStudents();
-            const target = students.find((s) =>
-              s.fullName.toLowerCase().includes(String(act.fullName).toLowerCase().trim())
-            );
-            const feeNum = Number(String(act.monthlyFee).replace(/[^0-9.]/g, '')) || 0;
-            if (target && feeNum > 0) {
-              dataService.updateStudent(target.id, { monthlyFee: feeNum });
-              window.dispatchEvent(new Event('madrasa_db_ready'));
-              setStatsTick((t) => t + 1);
-              executedCloudAction = true;
-              replyText = `${replyText}\n\n✅ **Database Updated:** **${target.fullName}** fee set to Rs. ${feeNum}.`;
-              actionButtons = [{ label: '🎓 Students List Mein Dekhein', tab: 'students' }];
+          } else {
+            // P0-2 safety: Block unconfirmed AI database writes (student admission, fee edits, deletions, attendance, expenses, store items).
+            const navMap: Record<string, { label: string; tab: string }> = {
+              add_student: { label: '🎓 Open Students Form', tab: 'students' },
+              update_student_fee: { label: '🎓 Open Students Form', tab: 'students' },
+              delete_student: { label: '🎓 Open Students Directory', tab: 'students' },
+              collect_fee: { label: '💰 Open Fees & Challans', tab: 'fees' },
+              mark_attendance: { label: '📋 Open Attendance Register', tab: 'attendance' },
+              add_teacher: { label: '👨‍🏫 Open Teachers Hub', tab: 'teachers' },
+              add_expense: { label: '📒 Open Accounts & Ledger', tab: 'accounts' },
+              add_store_product: { label: '🏬 Open Campus Store', tab: 'store' },
+            };
+            const targetBtn = navMap[String(act.type)];
+            replyText = `${replyText}\n\n🛡️ **Safe Mode (Read-Only AI):** Proposed action \`${String(act.type)}\` was **not** executed automatically. Please review and perform it using the form below.`;
+            if (targetBtn) {
+              actionButtons = [targetBtn];
             }
-          } else if (act.type === 'collect_fee' && act.fullName) {
-            const students = dataService.getStudents();
-            const target = students.find((s) =>
-              s.fullName.toLowerCase().includes(String(act.fullName).toLowerCase().trim())
-            );
-            const amount = Number(String(act.amount || target?.monthlyFee || 2000).replace(/[^0-9.]/g, '')) || 2000;
-            const now = new Date();
-            const savedFee = dataService.addFee({
-              studentId: target?.id || 0,
-              studentName: target ? target.fullName : String(act.fullName).trim(),
-              admissionNo: target?.admissionNo || `ADM-${Math.floor(1000 + Math.random() * 9000)}`,
-              periodYear: now.getFullYear(),
-              periodMonth: now.getMonth() + 1,
-              monthlyFee: target?.monthlyFee || amount,
-              concessionPct: target?.feeConcessionPct || 0,
-              amountPaid: amount,
-              paymentDate: now.toISOString().split('T')[0],
-              paymentMethod: 'Cash',
-              receiptNo: `FEE-${Date.now().toString().slice(-6)}`,
-              notes: String(act.month || 'Monthly Tuition Fee'),
-            });
-            window.dispatchEvent(new Event('madrasa_db_ready'));
-            setStatsTick((t) => t + 1);
-            executedCloudAction = true;
-            replyText = `${replyText}\n\n✅ **Fee Receipt Saved:** **${savedFee.studentName}** — **Rs. ${savedFee.amountPaid}** (${savedFee.receiptNo}).`;
-            actionButtons = [{ label: '💰 View Fees Ledger', tab: 'fees' }];
-          } else if (act.type === 'mark_attendance') {
-            const classes = dataService.getClasses();
-            const wantClass = String(act.className || '').toLowerCase().trim();
-            const matchedClass = wantClass
-              ? classes.find((c) => c.name.toLowerCase().includes(wantClass) || wantClass.includes(c.name.toLowerCase()))
-              : undefined;
-            const allStudents = dataService.getStudents();
-            const wantStudent = String(act.studentName || '').toLowerCase().trim();
-            const statusVal = (['Present', 'Absent', 'Late', 'Leave'].includes(String(act.status || '')) ? String(act.status) : 'Present') as 'Present' | 'Absent' | 'Late' | 'Leave';
-            const targets = wantStudent
-              ? allStudents.filter((s) => s.fullName.toLowerCase().includes(wantStudent))
-              : matchedClass
-                ? allStudents.filter((s) => s.classId === matchedClass.id)
-                : allStudents;
-            if (targets.length > 0) {
-              const today = new Date().toISOString().split('T')[0];
-              dataService.saveAttendance(
-                targets.map((s) => ({
-                  id: 0,
-                  studentId: s.id,
-                  classId: s.classId || matchedClass?.id || 1,
-                  date: today,
-                  status: statusVal,
-                  markedBy: currentUser?.id,
-                  markedByName: currentUser?.fullName || 'AI Copilot',
-                }))
-              );
-              window.dispatchEvent(new Event('madrasa_db_ready'));
-              setStatsTick((t) => t + 1);
-              executedCloudAction = true;
-              replyText = `${replyText}\n\n✅ **Attendance Saved:** Marked **${targets.length}** student(s) as **${statusVal}** for today.`;
-              actionButtons = [{ label: '📋 View Attendance Register', tab: 'attendance' }];
-            }
-          } else if (act.type === 'add_teacher' && act.fullName) {
-            const salaryNum = Number(String(act.salary || '25000').replace(/[^0-9.]/g, '')) || 25000;
-            const tCreated = dataService.addTeacher({
-              userId: 0,
-              employeeNo: `TCH-${Math.floor(1000 + Math.random() * 9000)}`,
-              fullName: String(act.fullName).trim(),
-              designation: String(act.subject || 'Teacher').trim(),
-              subjectSpecialty: String(act.subject || 'General').trim(),
-              joiningDate: new Date().toISOString().split('T')[0],
-              monthlySalary: salaryNum,
-              phone: act.phone ? String(act.phone).trim() : '0300-0000000',
-              status: 'Active',
-            });
-            window.dispatchEvent(new Event('madrasa_db_ready'));
-            setStatsTick((t) => t + 1);
-            executedCloudAction = true;
-            replyText = `${replyText}\n\n✅ **Teacher Added:** **${tCreated.fullName}** (${tCreated.employeeNo}) — Salary Rs. ${tCreated.monthlySalary}.`;
-            actionButtons = [{ label: '👨‍🏫 Open Teachers Hub', tab: 'teachers' }];
-          } else if (act.type === 'delete_student' && act.fullName) {
-            const students = dataService.getStudents();
-            const target = students.find((s) =>
-              s.fullName.toLowerCase().includes(String(act.fullName).toLowerCase().trim())
-            );
-            if (target) {
-              dataService.deleteStudent(target.id);
-              window.dispatchEvent(new Event('madrasa_db_ready'));
-              setStatsTick((t) => t + 1);
-              executedCloudAction = true;
-              replyText = `${replyText}\n\n🗑️ **Student Removed:** **${target.fullName}** (${target.admissionNo}) deleted from directory.`;
-              actionButtons = [{ label: '🎓 Open Students Directory', tab: 'students' }];
-            }
-          } else if (act.type === 'add_expense' && act.amount) {
-            const amt = Number(String(act.amount).replace(/[^0-9.]/g, '')) || 0;
-            if (amt > 0) {
-              dataService.addTransaction({
-                type: 'Expense',
-                category: 'Campus Expense',
-                amount: amt,
-                date: new Date().toISOString().split('T')[0],
-                description: String(act.title || 'School Expense').trim(),
-              });
-              window.dispatchEvent(new Event('madrasa_db_ready'));
-              setStatsTick((t) => t + 1);
-              executedCloudAction = true;
-              replyText = `${replyText}\n\n✅ **Expense Saved:** Rs. ${amt} (${String(act.title || 'Campus Expense')}).`;
-              actionButtons = [{ label: '📒 View Accounts', tab: 'accounts' }];
-            }
-          } else if (act.type === 'add_store_product' && act.name) {
-            dataService.saveStoreProduct({
-              id: `prod_${Date.now()}`,
-              name: String(act.name).trim(),
-              category: (act.category as StoreProduct['category']) || 'Books',
-              barcode: `SCH${Math.floor(100000 + Math.random() * 900000)}`,
-              salePrice: Number(act.price) || 100,
-              costPrice: Math.round((Number(act.price) || 100) * 0.8),
-              stockQty: Number(act.stock) || 20,
-            });
-            window.dispatchEvent(new Event('madrasa_db_ready'));
-            setStatsTick((t) => t + 1);
-            executedCloudAction = true;
-            actionButtons = [{ label: '🏬 Open Campus Store', tab: 'store' }];
           }
         }
 

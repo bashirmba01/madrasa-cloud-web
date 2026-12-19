@@ -349,19 +349,54 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         return out;
       };
       const hdrs = parseLine(lines[0]).map((h) => h.toLowerCase());
+      const existingAdms = new Set(students.map((s) => s.admissionNo.trim().toLowerCase()));
       let added = 0;
+      const rejected: string[] = [];
       for (let i = 1; i < lines.length; i++) {
         const vals = parseLine(lines[i]);
         const row: Record<string, string> = {};
         hdrs.forEach((h, idx) => { row[h] = vals[idx] || ''; });
-        const fullName = row.fullname || row.full_name || row.name || '';
-        const fatherName = row.fathername || row.father_name || '';
-        if (!fullName) continue;
-        const clsMatch = classes.find((c) => c.name.toLowerCase() === String(row.classname || row.class || '').toLowerCase());
+        const rowErrors: string[] = [];
+        const fullName = (row.fullname || row.full_name || row.name || '').trim();
+        const fatherName = (row.fathername || row.father_name || '').trim();
+        if (!fullName) rowErrors.push('missing full name');
+
+        const rawClassId = row.classid ? Number(row.classid) : NaN;
+        const rawClassName = String(row.classname || row.class || '').trim();
+        const clsMatch = Number.isFinite(rawClassId) && rawClassId > 0
+          ? classes.find((c) => c.id === rawClassId)
+          : classes.find((c) => c.name.toLowerCase() === rawClassName.toLowerCase() || `${c.name} - ${c.section || ''}`.toLowerCase() === rawClassName.toLowerCase());
+        if (!clsMatch) {
+          rowErrors.push(rawClassName ? `class "${rawClassName}" not found` : 'missing class');
+        }
+
+        const rawPhone = String(row.phone || row.guardianphone || row.guardian_phone || '').trim();
+        if (rawPhone && !/^[0-9+\-\s()]{7,18}$/.test(rawPhone)) {
+          rowErrors.push(`invalid phone "${rawPhone}"`);
+        }
+
+        const rawFeeStr = String(row.monthlyfee || row.monthly_fee || '').trim();
+        const parsedFee = rawFeeStr !== '' ? Number(rawFeeStr) : NaN;
+        if (rawFeeStr === '' || !Number.isFinite(parsedFee) || parsedFee < 0) {
+          rowErrors.push(`invalid fee "${rawFeeStr || 'empty'}"`);
+        }
+
+        const rawAdm = String(row.admissionno || row.admission_no || '').trim();
+        if (rawAdm && existingAdms.has(rawAdm.toLowerCase())) {
+          rowErrors.push(`duplicate admission no "${rawAdm}"`);
+        }
+
+        if (rowErrors.length > 0) {
+          rejected.push(`Row ${i + 1} (${fullName || 'unnamed'}): ${rowErrors.join(', ')}`);
+          continue;
+        }
+
+        const admToUse = rawAdm || dataService.getNextAdmissionNo();
+        existingAdms.add(admToUse.toLowerCase());
         const rawG = String(row.gender || '').trim().toLowerCase();
         const parsedGender = rawG.startsWith('m') ? 'Male' : rawG.startsWith('f') ? 'Female' : undefined;
         onAddStudent({
-          admissionNo: row.admissionno || row.admission_no || dataService.getNextAdmissionNo(),
+          admissionNo: admToUse,
           fullName,
           fullNameUrdu: row.fullnameurdu || '',
           fatherName: fatherName || '—',
@@ -369,14 +404,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           dob: row.dob || '',
           gender: parsedGender,
           cnicFormB: row.b_form || row.cnicformb || '',
-          classId: Number(row.classid) || clsMatch?.id || classes[0]?.id || 1,
+          classId: clsMatch!.id,
           admissionDate: getLocalTodayIso(),
           address: row.address || '',
-          phone: row.phone || row.guardianphone || '',
-          guardianPhone: row.guardianphone || row.guardian_phone || row.phone || '',
-          whatsapp: row.whatsapp || row.guardianphone || '',
+          phone: rawPhone,
+          guardianPhone: String(row.guardianphone || row.guardian_phone || rawPhone).trim(),
+          whatsapp: String(row.whatsapp || row.guardianphone || rawPhone).trim(),
           bloodGroup: row.bloodgroup || row.blood_group || '',
-          monthlyFee: Number(row.monthlyfee || row.monthly_fee) || 3500,
+          monthlyFee: parsedFee,
           feeConcessionPct: 0,
           status: 'Regular',
           notes: '',
@@ -384,7 +419,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         });
         added++;
       }
-      alert(language === 'en' ? `Imported ${added} students!` : `${added} طلباء کامیابی سے شامل ہو گئے!`);
+      const rejectSummary = rejected.length > 0
+        ? `\n\nRejected ${rejected.length} row(s):\n- ${rejected.slice(0, 10).join('\n- ')}${rejected.length > 10 ? `\n...and ${rejected.length - 10} more` : ''}`
+        : '';
+      alert(
+        language === 'en'
+          ? `Import complete: ${added} added, ${rejected.length} rejected.${rejectSummary}`
+          : `درآمد مکمل: ${added} شامل، ${rejected.length} مسترد۔${rejectSummary}`
+      );
     };
     reader.readAsText(file, 'UTF-8');
   };

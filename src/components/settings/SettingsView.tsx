@@ -1674,9 +1674,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </label>
                   <input
                     type="text"
-                    value={formData.studentCardValiditySession || '2025-2026'}
+                    value={formData.studentCardValiditySession || formData.academicYear || '2026-2027'}
                     onChange={e => setFormData({ ...formData, studentCardValiditySession: e.target.value })}
-                    placeholder="2025-2026"
+                    placeholder={formData.academicYear || '2026-2027'}
                     className="w-full text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-1.5 text-stone-900 dark:text-stone-100 font-bold"
                   />
                 </div>
@@ -2098,54 +2098,60 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           </div>
                         </div>
 
-                        {/* Faculty Details */}
-                        <div className="text-center space-y-1">
-                          <h5 className="font-black text-sm text-white tracking-wide">
-                            Sir Tariq Mehmood
-                          </h5>
-                          <p className="text-[11px] font-bold text-emerald-300">
-                            Senior Lecturer & Class Incharge
-                          </p>
-                          <p className="text-[9px] text-stone-400 uppercase tracking-wider">
-                            Dept: Science & Mathematics
-                          </p>
-                        </div>
+                        {/* Faculty Details (Live from selected real teacher — P1-8) */}
+                        {(() => {
+                          const allT = dataService.getTeachers();
+                          const activeT = allT[0] || null;
+                          return (
+                            <>
+                              <div className="text-center space-y-1">
+                                <h5 className="font-black text-sm text-white tracking-wide">
+                                  {activeT?.fullName || 'No Faculty Record Added'}
+                                </h5>
+                                <p className="text-[11px] font-bold text-emerald-300">
+                                  {activeT?.designation || 'Faculty Member'}
+                                </p>
+                                <p className="text-[9px] text-stone-400 uppercase tracking-wider">
+                                  Dept: {activeT?.subjectSpecialty || 'General'}
+                                </p>
+                              </div>
 
-                        {/* Meta Grid */}
-                        <div className="w-full grid grid-cols-2 gap-1.5 text-[10px] bg-white/10 p-2 rounded-xl border border-white/10 my-1">
-                          <div className="text-start">
-                            <span className="text-stone-400 block text-[8px] uppercase">Employee ID</span>
-                            <span className="font-mono font-black text-white">FAC-104</span>
-                          </div>
-                          <div className="text-end">
-                            <span className="text-stone-400 block text-[8px] uppercase">Status</span>
-                            <span className="font-bold text-emerald-300">Permanent Faculty</span>
-                          </div>
-                          {formData.teacherCardShowBloodGroup !== false && (
-                            <div className="text-start pt-1 border-t border-white/10">
-                              <span className="text-stone-400 block text-[8px] uppercase">Blood Group</span>
-                              <span className="font-bold text-rose-400">O+ Positive</span>
-                            </div>
-                          )}
-                          <div className="text-end pt-1 border-t border-white/10">
-                            <span className="text-stone-400 block text-[8px] uppercase">Joined</span>
-                            <span className="font-bold text-stone-200">Aug 2021</span>
-                          </div>
-                        </div>
+                              <div className="w-full grid grid-cols-2 gap-1.5 text-[10px] bg-white/10 p-2 rounded-xl border border-white/10 my-1">
+                                <div className="text-start">
+                                  <span className="text-stone-400 block text-[8px] uppercase">Employee ID</span>
+                                  <span className="font-mono font-black text-white">{activeT?.employeeNo || '—'}</span>
+                                </div>
+                                <div className="text-end">
+                                  <span className="text-stone-400 block text-[8px] uppercase">Status</span>
+                                  <span className="font-bold text-emerald-300">{activeT?.status || '—'}</span>
+                                </div>
+                                {formData.teacherCardShowBloodGroup !== false && (
+                                  <div className="text-start pt-1 border-t border-white/10">
+                                    <span className="text-stone-400 block text-[8px] uppercase">Blood Group</span>
+                                    <span className="font-bold text-rose-400">{(activeT as any)?.bloodGroup || '—'}</span>
+                                  </div>
+                                )}
+                                <div className="text-end pt-1 border-t border-white/10">
+                                  <span className="text-stone-400 block text-[8px] uppercase">Joined</span>
+                                  <span className="font-bold text-stone-200">{activeT?.joiningDate || '—'}</span>
+                                </div>
+                              </div>
 
-                        {/* Bottom Signature Row */}
-                        <div className="pt-2 border-t border-white/15 flex items-center justify-between">
-                          <div className="text-[7px] text-stone-400 font-mono">
-                            OFFICIAL CARD • RFID SCAN
-                          </div>
+                              <div className="pt-2 border-t border-white/15 flex items-center justify-between">
+                                <div className="text-[7px] text-stone-400 font-mono">
+                                  OFFICIAL CARD • {formData.academicYear || '2026-2027'}
+                                </div>
 
-                          {formData.teacherCardShowSignature !== false && (
-                            <div className="text-center">
-                              <span className="font-serif italic text-[10px] text-stone-300 font-bold block">H. M. Yaseen</span>
-                              <span className="text-[7px] uppercase tracking-wider text-emerald-300 block">Authorized Signatory</span>
-                            </div>
-                          )}
-                        </div>
+                                {formData.teacherCardShowSignature !== false && (
+                                  <div className="text-center">
+                                    <span className="font-serif italic text-[10px] text-stone-300 font-bold block">{formData.principalNameEn || 'Principal'}</span>
+                                    <span className="text-[7px] uppercase tracking-wider text-emerald-300 block">Authorized Signatory</span>
+                                  </div>
+                                )}
+                              </div>
+                            </>
+                          );
+                        })()}
                       </div>
                     ) : (
                       /* BACK SIDE */

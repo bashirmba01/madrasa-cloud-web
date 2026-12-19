@@ -265,7 +265,7 @@ export const EnterpriseServicesView: React.FC = () => {
               <h3 className="text-lg font-black text-stone-900 dark:text-stone-100">{serverInfo.activeDatabaseSize}</h3>
               <p className="text-xs text-stone-500 mt-1">Encrypted local IndexedDB & remote JSON replication.</p>
               <div className="mt-4 pt-4 border-t border-stone-100 dark:border-stone-800 flex justify-between text-xs">
-                <span className="text-stone-500">Last Auto-Backup:</span>
+                <span className="text-stone-500">Last Backup / Cloud Sync:</span>
                 <span className="font-bold text-stone-700 dark:text-stone-300">{serverInfo.lastBackupTime}</span>
               </div>
             </div>
