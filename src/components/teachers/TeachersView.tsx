@@ -94,17 +94,18 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [teacherFormError, setTeacherFormError] = useState('');
+  const [deleteTargetTeacher, setDeleteTargetTeacher] = useState<Teacher | null>(null);
 
   const [formData, setFormData] = useState({
     employeeNo: `TCH-${String(teachers.length + 1).padStart(3, '0')}`,
     fullName: '',
     fullNameUrdu: '',
     cnic: '',
-    designation: 'Senior Science Teacher',
-    subjectSpecialty: 'General Science & Math',
-    qualification: 'M.Sc. Physics & B.Ed',
+    designation: '',
+    subjectSpecialty: '',
+    qualification: '',
     joiningDate: getLocalTodayIso(),
-    monthlySalary: 45000,
+    monthlySalary: 0,
     phone: '',
     bankAccount: '',
     status: 'Active' as Teacher['status'],
@@ -113,8 +114,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     assignedClassId: classes[0]?.id || 1,
     assignedClassIds: [] as number[],
     twoFactorEnabled: false,
-    twoFactorSecret: 'JBSWY3DPEHPK3PXP',
-    twoFactorBackupCode: '87654321',
+    twoFactorSecret: '',
+    twoFactorBackupCode: '',
   });
 
   const handleOpenAdd = () => {
@@ -125,15 +126,15 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       fullName: '',
       fullNameUrdu: '',
       cnic: '',
-      designation: 'Senior Science Teacher',
-      subjectSpecialty: 'General Science & Math',
-      qualification: 'M.Sc. & B.Ed',
+      designation: '',
+      subjectSpecialty: '',
+      qualification: '',
       joiningDate: getLocalTodayIso(),
-      monthlySalary: 45000,
+      monthlySalary: 0,
       phone: '',
       bankAccount: '',
       status: 'Active',
-      username: `teacher${nextNum}`,
+      username: '',
       password: '',
       assignedClassId: classes[0]?.id || 1,
       assignedClassIds: classes[0]?.id ? [classes[0].id] : [],
@@ -415,14 +416,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   </button>
                   {onDeleteTeacher && (
                     <button
-                      onClick={() => {
-                        const confirmMsg = isEn
-                          ? `Are you sure you want to remove ${teacher.fullName}?`
-                          : `کیا آپ واقعی ${teacher.fullNameUrdu || teacher.fullName} کو حذف کرنا چاہتے ہیں؟`;
-                        if (confirm(confirmMsg)) {
-                          onDeleteTeacher(teacher.id);
-                        }
-                      }}
+                      onClick={() => setDeleteTargetTeacher(teacher)}
                       title={isEn ? "Delete" : "حذف کریں"}
                       aria-label={isEn ? "Delete" : "حذف کریں"}
                       className="p-2 rounded-lg bg-rose-100 hover:bg-rose-200 dark:bg-rose-900/60 dark:hover:bg-rose-800/70 text-rose-800 dark:text-rose-200 border border-rose-300/70 dark:border-rose-700/60 transition-colors cursor-pointer"
@@ -442,10 +436,10 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
       {/* ===================== TEACHER DETAIL / ACTIVITY MODAL ===================== */}
       {selectedTeacherForDetail && detailAnalytics && (
-        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-3 sm:p-6 bg-black/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-xs">
           <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-4xl max-h-[92dvh] overflow-hidden border border-stone-200 dark:border-stone-800 flex flex-col animate-in fade-in my-auto">
             {/* Modal Header */}
-            <div className="p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/60 flex items-center justify-between">
+            <div className="shrink-0 p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/60 flex items-center justify-between">
               <div className="flex items-center gap-3.5">
                 <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-[#0A6B63] to-teal-500 text-white flex items-center justify-center font-bold text-xl shadow-md shrink-0">
                   {selectedTeacherForDetail.fullName.charAt(0)}
@@ -559,7 +553,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             </div>
 
             {/* Modal Body Content */}
-            <div className="p-6 overflow-y-auto max-h-[480px] custom-scrollbar space-y-4">
+            <div className="flex-1 overflow-y-auto min-h-0 p-6 custom-scrollbar space-y-4">
               {detailTab === 'students' && (
                 <div className="space-y-3">
                   {detailStudents.length === 0 ? (
@@ -568,7 +562,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
-                      <table className="w-full text-xs text-left">
+                      <table className="w-full min-w-[680px] text-xs text-left sticky-first-col">
                         <thead>
                           <tr className="bg-stone-50 dark:bg-stone-800 text-stone-500 uppercase text-[10px] font-bold">
                             <th className="p-2.5">{isEn ? 'Roll No' : 'رول نمبر'}</th>
@@ -588,7 +582,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                               </td>
                               <td className="p-2.5 text-stone-600">{s.fatherName}</td>
                               <td className="p-2.5 font-mono text-stone-500">{s.phone || s.guardianPhone || '—'}</td>
-                              <td className="p-2.5 font-mono font-bold">{formatCurrency(s.monthlyFee)}</td>
+                              <td className="p-2.5 money font-bold">{formatCurrency(s.monthlyFee)}</td>
                               <td className="p-2.5 text-center">
                                 <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700">
                                   {s.status}
@@ -671,7 +665,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                           </span>
                         </div>
                         <div className="flex items-center gap-3">
-                          <span className="font-mono font-bold">{formatCurrency(f.amountPaid)}</span>
+                          <span className="money font-bold">{formatCurrency(f.amountPaid)}</span>
                           {f.handoverStatus === 'pending_with_teacher' ? (
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900">
                               ⏳ With Teacher
@@ -717,7 +711,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 bg-stone-50 dark:bg-stone-800/60 border-t border-stone-100 dark:border-stone-800 flex justify-end">
+            <div className="p-4 bg-stone-50 dark:bg-stone-800/60 border-t border-stone-100 dark:border-stone-800 flex flex-wrap justify-end">
               <button
                 type="button"
                 onClick={() => setSelectedTeacherForDetail(null)}
@@ -732,9 +726,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
       {/* ===================== ADD / EDIT TEACHER MODAL ===================== */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-y-auto max-h-[92dvh] border border-stone-200 dark:border-stone-800 my-auto">
-            <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 dark:border-stone-800 my-auto">
+            <div className="shrink-0 flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
                 {editingTeacher ? (isEn ? 'Edit Teacher Details' : 'استاد کے کوائف میں ترمیم') : (isEn ? 'Add New Teacher' : 'نئے استاد کا اندراج')}
               </h3>
@@ -746,7 +740,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 text-xs">
+              <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
@@ -810,9 +805,11 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   <input
                     type="number"
                     required
-                    value={formData.monthlySalary}
+                    min="0"
+                    value={formData.monthlySalary === 0 ? '' : formData.monthlySalary}
+                    placeholder={isEn ? 'e.g. 45000' : 'مثلاً 45000'}
                     onChange={(e) => setFormData({ ...formData, monthlySalary: Number(e.target.value) })}
-                    className="w-full font-bold font-mono bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                    className="w-full font-bold money bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
                 <div>
@@ -920,7 +917,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 <p className="text-xs font-bold text-rose-600 dark:text-rose-400">{teacherFormError}</p>
               )}
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-stone-100 dark:border-stone-800">
+              </div>
+              <div className="shrink-0 flex flex-wrap justify-end gap-3 px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
@@ -936,6 +934,43 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* D8: In-app delete confirmation — centered, actions always visible */}
+      {deleteTargetTeacher && onDeleteTeacher && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className="bg-white dark:bg-stone-900 rounded-2xl border border-rose-300 dark:border-rose-800 w-full max-w-sm max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-3">
+              <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                {isEn ? 'Delete Teacher Record?' : 'استاد کا ریکارڈ حذف کریں؟'}
+              </h3>
+              <p className="text-xs text-stone-600 dark:text-stone-300">
+                {isEn
+                  ? `Are you sure you want to remove ${deleteTargetTeacher.fullName} (${deleteTargetTeacher.employeeNo})? Their salary and timetable history will be unlinked.`
+                  : `کیا آپ واقعی ${deleteTargetTeacher.fullNameUrdu || deleteTargetTeacher.fullName} (${deleteTargetTeacher.employeeNo}) کو حذف کرنا چاہتے ہیں؟`}
+              </p>
+            </div>
+            <div className="shrink-0 flex flex-wrap justify-end gap-2 px-6 py-4 border-t border-rose-100 dark:border-rose-900/50 bg-stone-50 dark:bg-stone-800/50">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetTeacher(null)}
+                className="px-4 py-2 rounded-xl border border-stone-300 dark:border-stone-700 text-xs font-semibold cursor-pointer"
+              >
+                {isEn ? 'Cancel' : 'منسوخ کریں'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteTeacher(deleteTargetTeacher.id);
+                  setDeleteTargetTeacher(null);
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+              >
+                {isEn ? 'Delete' : 'حذف کریں'}
+              </button>
+            </div>
           </div>
         </div>
       )}
