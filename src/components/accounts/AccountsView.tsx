@@ -11,7 +11,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { Transaction } from '../../types';
-import { formatCurrency, generateReceiptNo } from '../../utils/formatters';
+import { formatCurrency, generateReceiptNo, getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 
@@ -77,7 +77,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       type: formType,
       category: formCategory,
       amount: formAmount,
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalTodayIso(),
       partyName: formParty,
       description: formDesc || `${formType}: ${formCategory}`,
       receiptNo,
