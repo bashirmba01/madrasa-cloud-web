@@ -155,6 +155,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [lanQrDataUrl, setLanQrDataUrl] = useState<string>('');
   const [copiedLanUrl, setCopiedLanUrl] = useState(false);
   const [copiedLanPin, setCopiedLanPin] = useState(false);
+  const [showLanPin, setShowLanPin] = useState(false);
 
   const lanUrl = typeof window !== 'undefined'
     ? (window.location.port
@@ -2767,21 +2768,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div>
                   <span className="text-[9px] text-amber-800 dark:text-amber-300 block">ہم آہنگی پن کوڈ (Sync PIN):</span>
                   <span className="font-mono font-bold text-amber-950 dark:text-amber-200 text-sm tracking-widest">
-                    {formData.lanSyncPin || '786920'}
+                    {showLanPin ? (formData.lanSyncPin || '786920') : '••••••'}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(formData.lanSyncPin || '786920');
-                    setCopiedLanPin(true);
-                    setTimeout(() => setCopiedLanPin(false), 2000);
-                  }}
-                  className="p-1.5 rounded-lg bg-white dark:bg-stone-800 text-stone-600 hover:text-amber-600 cursor-pointer"
-                  title="پن کوڈ کاپی کریں"
-                >
-                  {copiedLanPin ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowLanPin((v) => !v)}
+                    className="p-1.5 rounded-lg bg-white dark:bg-stone-800 text-stone-600 hover:text-amber-600 cursor-pointer"
+                    title={showLanPin ? 'Hide PIN' : 'Show PIN'}
+                    aria-label={showLanPin ? 'Hide PIN' : 'Show PIN'}
+                  >
+                    {showLanPin ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(formData.lanSyncPin || '786920');
+                      setCopiedLanPin(true);
+                      setTimeout(() => setCopiedLanPin(false), 2000);
+                    }}
+                    className="p-1.5 rounded-lg bg-white dark:bg-stone-800 text-stone-600 hover:text-amber-600 cursor-pointer"
+                    title="پن کوڈ کاپی کریں"
+                  >
+                    {copiedLanPin ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -2925,8 +2937,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 font-bold flex items-center justify-center gap-2">
               <span>ہم آہنگی پن کوڈ:</span>
               <span className="font-mono text-base tracking-widest text-amber-600 dark:text-amber-400">
-                {formData.lanSyncPin || '786920'}
+                {showLanPin ? (formData.lanSyncPin || '786920') : '••••••'}
               </span>
+              <button
+                type="button"
+                onClick={() => setShowLanPin((v) => !v)}
+                className="p-1.5 rounded-lg bg-white/70 dark:bg-stone-800 text-stone-600 hover:text-amber-600 cursor-pointer"
+                title={showLanPin ? 'Hide PIN' : 'Show PIN'}
+                aria-label={showLanPin ? 'Hide PIN' : 'Show PIN'}
+              >
+                {showLanPin ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
             </div>
 
             <button
