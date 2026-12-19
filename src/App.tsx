@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
-import { ThemeProvider } from './context/ThemeContext';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { dataService } from './services/dataService';
 import { getLocalTodayIso } from './utils/formatters';
 import { Sidebar } from './components/layout/Sidebar';
@@ -35,22 +35,69 @@ import { saasSubscriptionService, SchoolSubscriptionHealth } from './services/sa
 import { SaasSubscriptionLockScreen } from './components/auth/SaasSubscriptionLockScreen';
 import { isCloudSaasMode } from './utils/apiConfig';
 import { Student, Teacher, ClassItem, AttendanceRecord, StudentProgress, StudentFee, Transaction, Salary, MadrasaSettings, User, Role } from './types';
-import { X, Lock } from 'lucide-react';
+import { X, Lock, Sun, Moon, LogOut } from 'lucide-react';
 
 const AppContent: React.FC = () => {
   const { t, language } = useLanguage();
+  const { isDark, toggleTheme } = useTheme();
   const isEn = language === 'en';
 
   // Master State
   const [settings, setSettings] = useState<MadrasaSettings>(() => dataService.getSettings());
   const [currentUser, setCurrentUser] = useState<User | null>(() => dataService.getCurrentUser());
-  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+
+  // D17: Hash routing — tab state syncs to location.hash (#/fees, #/students, …)
+  // so reload restores the tab and browser back/forward works. The query string
+  // (?tenant=…) is untouched by hash changes.
+  const VALID_TABS = [
+    'dashboard', 'students', 'teachers', 'classes', 'attendance', 'hifz', 'fees',
+    'accounts', 'salaries', 'exams', 'reports', 'settings', 'store', 'timetable',
+    'certificates', 'family_accounts', 'transport', 'communications',
+    'enterprise_services', 'teacher_portal', 'student_portal',
+  ];
+  const tabFromHash = (): string | null => {
+    if (typeof window === 'undefined') return null;
+    const raw = window.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
+    return VALID_TABS.includes(raw) ? raw : null;
+  };
+  const [currentTab, setCurrentTab] = useState<string>(() => tabFromHash() ?? 'dashboard');
+  // User-driven navigation: push a history entry so back/forward revisits tabs.
+  const navigateTab = (tab: string) => {
+    setCurrentTab(tab);
+    if (typeof window !== 'undefined' && tabFromHash() !== tab) {
+      window.location.hash = `#/${tab}`;
+    }
+  };
+  // Back/forward + manual hash edits restore the tab.
+  useEffect(() => {
+    const onHashChange = () => {
+      const tab = tabFromHash();
+      if (tab) setCurrentTab(tab);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
   const [directoryFocus, setDirectoryFocus] = useState<{ kind: 'student' | 'teacher'; id: number; query: string; nonce: number } | null>(null);
   const handleNavigate = (tab: string, focus?: { kind: 'student' | 'teacher'; id: number; query: string }) => {
-    setCurrentTab(tab);
+    navigateTab(tab);
     if (focus) setDirectoryFocus({ ...focus, nonce: Date.now() });
   };
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+
+  // Mobile drawer: Escape closes it and the page behind it cannot scroll.
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [mobileMenuOpen]);
   const [saasHealth, setSaasHealth] = useState<SchoolSubscriptionHealth>(() => saasSubscriptionService.getHealth());
 
   // Switch Role Security Modal State
@@ -145,14 +192,14 @@ const AppContent: React.FC = () => {
 
   const handleRoleSwitchSuccess = (authenticatedUser: User) => {
     setCurrentUser(authenticatedUser);
-    setCurrentTab('dashboard');
+    navigateTab('dashboard');
     setSwitchModalOpen(false);
   };
 
   const handleLogout = () => {
     dataService.logout();
     setCurrentUser(null);
-    setCurrentTab('dashboard');
+    navigateTab('dashboard');
   };
 
   // Student Handlers
@@ -266,8 +313,26 @@ const AppContent: React.FC = () => {
   };
 
   const handlePrintReceipt = (fee: StudentFee) => {
+    // Round-16 print parity: enrich the voucher with the period's
+    // CURRENT fine/credit state (same numbers as Fees Details) — the
+    // raw record's stored netDue excludes the late fine, so the
+    // printed voucher disagreed with the screen (1,500 vs 1,600).
+    let enriched: StudentFee = fee;
+    try {
+      const student = dataService.getStudents().find((s) => s.id === fee.studentId);
+      if (student) {
+        const eff = dataService.getStudentEffectiveFeeDetails(student, fee.periodMonth, fee.periodYear);
+        enriched = {
+          ...fee,
+          lateFine: eff.fineSettled + eff.lateFine,
+          creditApplied: eff.creditApplied,
+          previouslyPaid: Math.max(0, eff.paidAmount - (Number(fee.amountPaid) || 0)),
+          remainingBalance: eff.remainingWithFine,
+        };
+      }
+    } catch {}
     setPrintType('fee');
-    setPrintData(fee);
+    setPrintData(enriched);
     setPrintModalOpen(true);
   };
 
@@ -342,6 +407,25 @@ const AppContent: React.FC = () => {
 
   const netBalance = totalIncome - totalExpense;
 
+  // D17: keep the URL honest — if role gating overrides the requested tab (or
+  // the page loaded without a hash), correct the hash in place (replace, so
+  // back/forward history is not polluted with forbidden tabs). Declared before
+  // the early-return gates below to keep hook order stable.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !currentUser) return;
+    const gated =
+      currentUser.role === 'student'
+        ? (['student_portal', 'timetable'].includes(currentTab) ? currentTab : 'student_portal')
+        : currentUser.role === 'teacher'
+        ? (['store', 'student_portal', 'fees', 'accounts', 'salaries', 'reports', 'settings', 'teachers', 'classes'].includes(currentTab) ? 'teacher_portal' : currentTab)
+        : currentUser.role === 'admin'
+        ? (['teacher_portal', 'student_portal'].includes(currentTab) ? 'dashboard' : currentTab)
+        : currentTab;
+    if (tabFromHash() !== gated) {
+      window.history.replaceState(null, '', `#/${gated}`);
+    }
+  }, [currentTab, currentUser]);
+
   // Fake-Tenant Gate: a slug the server does not know gets a generic
   // not-found page — never a branded login for an invented school.
   if (isCloudSaasMode() && saasHealth.tenantExists === false) {
@@ -386,11 +470,11 @@ const AppContent: React.FC = () => {
         onLoginSuccess={(user) => {
           setCurrentUser(user);
           if (user.role === 'student') {
-            setCurrentTab('student_portal');
+            navigateTab('student_portal');
           } else if (user.role === 'teacher') {
-            setCurrentTab('teacher_portal');
+            navigateTab('teacher_portal');
           } else {
-            setCurrentTab('dashboard');
+            navigateTab('dashboard');
           }
         }}
       />
@@ -555,7 +639,7 @@ const AppContent: React.FC = () => {
       <Sidebar
         currentTab={activeTab}
         onTabChange={(tab) => {
-          setCurrentTab(tab);
+          navigateTab(tab);
           setMobileMenuOpen(false);
         }}
         role={currentUser.role}
@@ -573,7 +657,7 @@ const AppContent: React.FC = () => {
           onClick={() => setMobileMenuOpen(false)}
         >
           <div
-            className="w-72 bg-white dark:bg-stone-900 h-full p-4 flex flex-col shadow-2xl border-e border-stone-200 dark:border-stone-800"
+            className="w-[85vw] max-w-72 bg-white dark:bg-stone-900 h-full p-4 flex flex-col shadow-2xl border-e border-stone-200 dark:border-stone-800 overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-4 border-b border-stone-100 dark:border-stone-800">
@@ -582,7 +666,7 @@ const AppContent: React.FC = () => {
               </span>
               <button
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1 rounded-lg text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+                className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer" aria-label={isEn ? "Close menu" : "مینیو بند کریں"}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -593,10 +677,10 @@ const AppContent: React.FC = () => {
                 <button
                   key={item.id}
                   onClick={() => {
-                    setCurrentTab(item.id);
+                    navigateTab(item.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full text-start px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  className={`w-full text-start px-3.5 py-3 min-h-[44px] rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                     activeTab === item.id
                       ? 'bg-emerald-600 text-white shadow-md'
                       : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
@@ -607,9 +691,34 @@ const AppContent: React.FC = () => {
               ))}
             </div>
 
+            {/* Mobile drawer footer: theme + logout (topbar hides logout on phones) */}
+            <div className="pt-3 border-t border-stone-100 dark:border-stone-800 mt-auto space-y-2">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="flex-1 py-2.5 px-3 min-h-[44px] rounded-xl bg-stone-100 dark:bg-stone-800 text-xs font-bold text-stone-700 dark:text-stone-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-indigo-500" />}
+                  {isEn ? (isDark ? 'Light Mode' : 'Dark Mode') : (isDark ? 'لائٹ موڈ' : 'ڈارک موڈ')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    handleLogout();
+                  }}
+                  className="flex-1 py-2.5 px-3 min-h-[44px] rounded-xl bg-rose-50 dark:bg-rose-950/40 text-xs font-bold text-rose-600 dark:text-rose-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <LogOut className="h-4 w-4" />
+                  {isEn ? 'Logout' : 'لاگ آؤٹ'}
+                </button>
+              </div>
+            </div>
+
             {/* Mobile Switch Role Button (Password Protected) */}
             {currentUser.role !== 'student' && (
-              <div className="pt-3 border-t border-stone-100 dark:border-stone-800 mt-auto">
+              <div className="pt-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -628,7 +737,7 @@ const AppContent: React.FC = () => {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 overflow-x-clip">
         <Topbar
           title={getPageTitle()}
           currentUser={currentUser}
@@ -641,7 +750,7 @@ const AppContent: React.FC = () => {
           settings={settings}
         />
 
-        <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-28 md:pb-28 w-full max-w-[1920px] mx-auto min-h-0">
+        <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-48 w-full max-w-[1920px] mx-auto min-h-0">
           <div key={activeTab} className="view-enter">
           {activeTab === 'dashboard' && (
             <DashboardView
@@ -653,12 +762,12 @@ const AppContent: React.FC = () => {
               attendanceRate={attendanceRate}
               monthlyFeeCollected={monthlyFeeCollected}
               netBalance={netBalance}
-              onNavigate={setCurrentTab}
+              onNavigate={navigateTab}
               onNewAdmission={() => {
-                setCurrentTab('students');
+                navigateTab('students');
                 setTimeout(() => window.dispatchEvent(new CustomEvent('school_open_new_admission')), 60);
               }}
-              onRecordFee={() => setCurrentTab('fees')}
+              onRecordFee={() => navigateTab('fees')}
               classes={scopedClasses}
               currentUser={currentUser}
               attendanceRecords={attendance}
@@ -766,7 +875,7 @@ const AppContent: React.FC = () => {
               classes={classes}
               fees={fees}
               transactions={transactions}
-              onNavigate={setCurrentTab}
+              onNavigate={navigateTab}
             />
           )}
 
@@ -821,7 +930,7 @@ const AppContent: React.FC = () => {
         {/* Mobile Floating Bottom Bar */}
         <MobileNav
           currentTab={activeTab}
-          onTabChange={setCurrentTab}
+          onTabChange={navigateTab}
           role={currentUser.role}
         />
       </div>
@@ -847,7 +956,7 @@ const AppContent: React.FC = () => {
       <SchoolAIAssistantWidget
         currentUser={currentUser}
         settings={settings}
-        onNavigateTab={(tab) => setCurrentTab(tab)}
+        onNavigateTab={(tab) => navigateTab(tab)}
       />
     </div>
   );
