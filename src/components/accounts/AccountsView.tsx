@@ -61,7 +61,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   // Form State
   const [formType, setFormType] = useState<'Income' | 'Expense'>('Income');
   const [formCategory, setFormCategory] = useState<string>(() => incomeCategories[0]);
-  const [formAmount, setFormAmount] = useState<number>(5000);
+  const [formAmount, setFormAmount] = useState<string>(''); // D21: start blank, never prefill money
   const [formParty, setFormParty] = useState<string>('');
   const [formDesc, setFormDesc] = useState<string>('');
 
@@ -72,11 +72,17 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       return;
     }
 
+    const amountValue = Number(formAmount);
+    if (!Number.isFinite(amountValue) || amountValue <= 0) {
+      alert(isEn ? 'Please enter a valid amount greater than 0.' : 'براہ کرم 0 سے بڑی درست رقم درج کریں۔');
+      return;
+    }
+
     const receiptNo = generateReceiptNo('RCT');
     onAddTransaction({
       type: formType,
       category: formCategory,
-      amount: formAmount,
+      amount: amountValue,
       date: getLocalTodayIso(),
       partyName: formParty,
       description: formDesc || `${formType}: ${formCategory}`,
@@ -86,6 +92,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     setIsModalOpen(false);
     setFormParty('');
     setFormDesc('');
+    setFormAmount('');
   };
 
   const totalIncome = transactions
@@ -126,7 +133,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         </div>
 
         <button
-          onClick={() => setIsModalOpen(true)}
+          onClick={() => { setFormAmount(''); setFormParty(''); setFormDesc(''); setIsModalOpen(true); }}
           className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition-all shadow-sm active:scale-95 cursor-pointer"
         >
           <Plus className="h-4 w-4" />
@@ -146,7 +153,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             </div>
           </div>
           <p className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-2">
-            {formatCurrency(totalIncome)}
+            <span className="money">{formatCurrency(totalIncome)}</span>
           </p>
         </div>
 
@@ -160,7 +167,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             </div>
           </div>
           <p className="text-2xl font-black text-rose-700 dark:text-rose-400 mt-2">
-            {formatCurrency(totalExpense)}
+            <span className="money">{formatCurrency(totalExpense)}</span>
           </p>
         </div>
 
@@ -174,7 +181,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             </div>
           </div>
           <p className="text-2xl font-black text-emerald-950 dark:text-emerald-100 mt-2">
-            {formatCurrency(netBalance)}
+            <span className="money">{formatCurrency(netBalance)}</span>
           </p>
         </div>
       </div>
@@ -214,7 +221,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {/* Ledger Table */}
       <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-start text-xs border-collapse">
+          <table className="w-full min-w-[640px] text-start text-xs border-collapse sticky-first-col">
             <thead>
               <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50 text-stone-600 dark:text-stone-400 font-bold">
                 <th className="py-3 px-4 text-start">{isEn ? 'Receipt #' : 'رسید نمبر'}</th>
@@ -266,7 +273,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     }`}
                   >
                     {tx.type === 'Income' ? '+' : '-'}
-                    {formatCurrency(tx.amount)}
+                    <span className="money">{formatCurrency(tx.amount)}</span>
                   </td>
                 </tr>
               ))}
@@ -278,8 +285,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {/* New Transaction Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-stone-200 dark:border-stone-800">
-            <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 dark:border-stone-800">
+            <div className="shrink-0 flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
                 {isEn ? 'Record Financial Transaction' : 'نیا لین دین درج کریں (New Transaction)'}
               </h3>
@@ -291,7 +298,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
@@ -350,8 +358,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 <input
                   type="number"
                   required
+                  min="1"
                   value={formAmount}
-                  onChange={(e) => setFormAmount(Number(e.target.value))}
+                  placeholder={isEn ? 'e.g. 2500' : 'مثلاً 2500'}
+                  onChange={(e) => setFormAmount(e.target.value)}
                   className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
@@ -369,7 +379,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 />
               </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
+              </div>
+              <div className="shrink-0 flex flex-wrap justify-end gap-3 px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
