@@ -400,7 +400,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-20 lg:pb-8">
+    <div className="space-y-6 pb-40">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -776,8 +776,9 @@ export const FeesView: React.FC<FeesViewProps> = ({
           </div>
         </div>
       ) : (
-        /* Pending Challans Table */
-        <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
+        /* Pending Challans Table — Round-16: pb-40 bottom spacer so the
+           last row scrolls clear of the fixed AI pill (bottom-[140px]). */
+        <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs pb-40">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col">
               <thead>
