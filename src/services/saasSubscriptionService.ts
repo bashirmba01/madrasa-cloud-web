@@ -1,4 +1,4 @@
-import { apiUrl, checkTenantExists, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
+import { apiUrl, authHeaders, captureTenantToken, checkTenantExists, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
 
 export interface SchoolSaasCache {
   domain: string;
@@ -212,12 +212,13 @@ class SchoolSaasSubscriptionService {
       const timer = setTimeout(() => controller.abort(), 12000);
       const res = await fetch(`${apiUrl('/api/saas/status')}&domain=${encodeURIComponent(domain)}&product=SCH`, {
         signal: controller.signal,
-        headers: { Accept: 'application/json' },
+        headers: authHeaders({ Accept: 'application/json' }),
       }).catch(() => null);
       clearTimeout(timer);
 
       if (!res || !res.ok) return { online: false };
       const data = await res.json();
+      captureTenantToken(data);
       if (!data || !data.ok) return { online: true };
 
       const prev = this.getSaasCache();
@@ -264,7 +265,7 @@ class SchoolSaasSubscriptionService {
     try {
       const res = await fetch(apiUrl('/api/saas/start-trial'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           domain,
           productCode: 'SCH',
@@ -272,6 +273,7 @@ class SchoolSaasSubscriptionService {
         }),
       });
       const data = await res.json();
+      captureTenantToken(data);
       if (!res.ok || !data.ok) {
         return { success: false, message: data.message || 'Trial cannot be started for this domain.' };
       }
@@ -290,10 +292,11 @@ class SchoolSaasSubscriptionService {
     try {
       const res = await fetch(apiUrl('/api/saas/activate-key'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ domain, key: cleanKey, productCode: 'SCH', clientName: resolvedName }),
       });
       const data = await res.json();
+      captureTenantToken(data);
       if (res.ok && data.ok) {
         await this.syncSaasDomainStatus();
         return { success: true, message: data.message || `Activated ${domain} across all devices!` };
@@ -315,7 +318,7 @@ class SchoolSaasSubscriptionService {
     try {
       const res = await fetch(apiUrl('/api/saas/verify-recovery'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ domain, recoveryKey: rawKey, licenseKey: cleanKey, productCode: 'SCH' }),
       });
       const data = await res.json().catch(() => ({}));
@@ -337,7 +340,7 @@ class SchoolSaasSubscriptionService {
     try {
       const res = await fetch(apiUrl('/api/saas/request-recovery-otp'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ domain, email, productCode: 'SCH' }),
       });
       const data = await res.json().catch(() => ({}));
@@ -355,7 +358,7 @@ class SchoolSaasSubscriptionService {
     try {
       const res = await fetch(apiUrl('/api/saas/verify-recovery-otp'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ domain, email: emailInput.trim().toLowerCase(), otp: otpInput.trim(), productCode: 'SCH' }),
       });
       const data = await res.json().catch(() => ({}));
