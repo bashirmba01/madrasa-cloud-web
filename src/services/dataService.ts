@@ -59,7 +59,7 @@ import {
 } from './mockData';
 import { idb } from './indexedDbService';
 import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
-import { computeFeeDetails, applyPayment, deriveWalletBalance, migrateLegacyFeeCredit } from './feeEngine';
+import { computeFeeDetails, applyPayment, deriveWalletBalance, migrateLegacyFeeCredit, reconcileStudentCredit } from './feeEngine';
 import { summarizeAttendance, classesForTeacher } from './attendanceEngine';
 
 // All data table keys stored in IndexedDB & synced to Cloud PostgreSQL per domain tenant
@@ -839,6 +839,12 @@ class DataService {
     if (!raw) return null;
     try {
       const u = JSON.parse(raw) as User;
+      // Tenant-scoped session: a session minted for another tenant slug
+      // must never authenticate this tenant's portal.
+      if (u.tenantSlug && u.tenantSlug !== getTenantSlug()) {
+        localStorage.removeItem(`${PREFIX}current_user`);
+        return null;
+      }
       // Auto-resolve teacherId if missing
       if (u.role === 'teacher' && !u.teacherId) {
         const teachers = this.getTeachers();
@@ -1099,7 +1105,7 @@ class DataService {
       found.password = hashSecret((password || '').trim());
       this.setStorage('users', users);
     }
-    const sessionUser: User = { ...found, password: '' };
+    const sessionUser: User = { ...found, password: '', tenantSlug: getTenantSlug() };
     this.setStorage('current_user', sessionUser);
     return sessionUser;
   }
@@ -1415,8 +1421,9 @@ class DataService {
   }
 
   confirmLogin(user: User): void {
-    // Session record never carries the stored secret.
-    this.setStorage('current_user', { ...user, password: '' });
+    // Session record never carries the stored secret; it is stamped with
+    // the tenant slug so it cannot leak into another tenant's portal.
+    this.setStorage('current_user', { ...user, password: '', tenantSlug: getTenantSlug() });
   }
 
   deleteTeacher(id: number): void {
@@ -1546,13 +1553,18 @@ class DataService {
       const tStudentIds = new Set(tStudents.map((s) => s.id));
 
       const records = attendance.filter((a) => tStudentIds.has(a.studentId));
-      const isMarked = records.length > 0;
+      const markedCount = new Set(records.map((r) => r.studentId)).size;
+      // Tri-state: a register is only "marked" when every student has a
+      // record; some records = partial; none = not marked yet.
+      const markState: 'marked' | 'partial' | 'unmarked' =
+        markedCount === 0 ? 'unmarked' : markedCount >= tStudents.length ? 'marked' : 'partial';
+      const isMarked = markState === 'marked';
 
       const presentCount = records.filter((r) => r.status === 'Present').length;
       const absentCount = records.filter((r) => r.status === 'Absent').length;
       const lateCount = records.filter((r) => r.status === 'Late').length;
       const leaveCount = records.filter((r) => r.status === 'Leave').length;
-      const rate = isMarked && tStudents.length > 0 ? Math.round((presentCount / tStudents.length) * 100) : null;
+      const rate = markedCount > 0 && tStudents.length > 0 ? Math.round((presentCount / tStudents.length) * 100) : null;
 
       return {
         teacher: t,
@@ -1565,6 +1577,8 @@ class DataService {
         leaveCount,
         rate,
         isMarked,
+        markedCount,
+        markState,
       };
     });
   }
@@ -1597,21 +1611,75 @@ class DataService {
     }
     if (migrated) {
       this.setStorage('fees', list);
+    }
+    // Round-8 legacy reconciliation: derive each student's advance credit
+    // from their full payment history (legacy overpayments were plain cash
+    // with no numeric credit fields) and write the missing creditApplied /
+    // advanceDeposited onto existing fee records, oldest period first.
+    // Idempotent — once written, re-running produces zero deltas.
+    {
       const students = this.getStudents();
+      let feesChanged = false;
       let studentsChanged = false;
+      const transportByStudent = new Map<number, number>();
+      try {
+        for (const e of this.getTransportEnrollments() || []) {
+          if (e.isActive !== false) {
+            transportByStudent.set(Number(e.studentId), Math.max(0, Number(e.monthlyFee) || 0));
+          }
+        }
+      } catch {}
       for (const s of students) {
-        const derived = deriveWalletBalance(list.filter((f) => f.studentId === s.id));
+        const mine = list.filter((f) => f.studentId === s.id);
+        if (mine.length === 0) continue;
+        const byPeriod = new Map<string, StudentFee[]>();
+        for (const f of mine) {
+          const key = `${f.periodYear}:${f.periodMonth}`;
+          byPeriod.set(key, [...(byPeriod.get(key) || []), f]);
+        }
+        const periods = [...byPeriod.values()].map((recs) => {
+          const latest = recs.reduce((a, b) => (b.id > a.id ? b : a));
+          const gross = Math.max(0, Number(latest.monthlyFee) || 0) || Math.max(0, Number(s.monthlyFee) || 0);
+          const pct = Math.max(0, Math.min(100, Number(latest.concessionPct) || 0));
+          const net = Math.round(gross * (1 - pct / 100)) + (transportByStudent.get(s.id) || 0);
+          return {
+            periodMonth: latest.periodMonth,
+            periodYear: latest.periodYear,
+            net,
+            paid: recs.reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0),
+            creditRecorded: recs.reduce((sum, f) => sum + (Number(f.creditApplied) || 0), 0),
+            depositedRecorded: recs.reduce((sum, f) => sum + (Number(f.advanceDeposited) || 0), 0),
+          };
+        });
+        const { adjustments, walletBalance } = reconcileStudentCredit(periods);
+        for (const adj of adjustments) {
+          if (adj.applyDelta <= 0 && adj.depositDelta <= 0) continue;
+          const recs = byPeriod.get(`${adj.periodYear}:${adj.periodMonth}`) || [];
+          if (recs.length === 0) continue;
+          const target = recs.reduce((a, b) => (b.id > a.id ? b : a));
+          if (adj.applyDelta > 0) target.creditApplied = (Number(target.creditApplied) || 0) + adj.applyDelta;
+          if (adj.depositDelta > 0) target.advanceDeposited = (Number(target.advanceDeposited) || 0) + adj.depositDelta;
+          const period = periods.find((p) => p.periodMonth === adj.periodMonth && p.periodYear === adj.periodYear);
+          if (period) {
+            target.netDue = Math.max(0, period.net - period.creditRecorded - adj.applyDelta);
+            target.remainingBalance = adj.remaining;
+          }
+          feesChanged = true;
+        }
         const stored = Math.max(0, Number(s.advanceCredit) || 0);
-        // Records are the source of truth when they carry credit data;
+        const derived = deriveWalletBalance(list.filter((f) => f.studentId === s.id));
+        // Records are the source of truth once they carry credit data;
         // otherwise keep the stored wallet (pre-notes era balances).
-        const hasCreditData = list.some(
-          (f) => f.studentId === s.id && ((Number(f.advanceDeposited) || 0) > 0 || (Number(f.creditApplied) || 0) > 0)
+        const hasCreditData = mine.some(
+          (f) => (Number(f.advanceDeposited) || 0) > 0 || (Number(f.creditApplied) || 0) > 0
         );
-        if (hasCreditData && derived !== stored) {
-          s.advanceCredit = derived;
+        const nextWallet = hasCreditData ? Math.max(derived, walletBalance) : stored;
+        if (nextWallet !== stored) {
+          s.advanceCredit = nextWallet;
           studentsChanged = true;
         }
       }
+      if (feesChanged) this.setStorage('fees', list);
       if (studentsChanged) this.setStorage('students', students);
     }
     if (month) list = list.filter((f) => f.periodMonth === month);
