@@ -72,6 +72,13 @@ export const StudentParentPortalView: React.FC = () => {
     return dataService.getFees().filter(f => f.studentId === activeStudent?.id);
   }, [activeStudent, refreshTick]);
 
+  // Same fee contract as Directory/Collect: discounted tuition + transport
+  // − advance credit (never the raw gross monthlyFee).
+  const feeDetails = useMemo(() => {
+    if (!activeStudent) return null;
+    return dataService.getStudentEffectiveFeeDetails(activeStudent);
+  }, [activeStudent, refreshTick, studentFees]);
+
   // Student Exam Results & Scheduled Exams
   const studentResults = useMemo(() => {
     return dataService.getResults().filter(r => r.studentId === activeStudent?.id);
@@ -187,10 +194,22 @@ export const StudentParentPortalView: React.FC = () => {
           </div>
 
           <div className="p-3 rounded-2xl bg-black/30 border border-teal-500/20">
-            <span className="text-teal-300 block text-[10px] uppercase font-bold">{isEn ? 'Monthly Tuition Fee' : 'ماہانہ ٹیوشن فیس'}</span>
+            <span className="text-teal-300 block text-[10px] uppercase font-bold">{isEn ? 'Monthly Fee' : 'ماہانہ فیس'}</span>
             <span className="text-base font-black text-white font-mono">
-              {settings.currency} {activeStudent?.monthlyFee.toLocaleString()}
+              {settings.currency} {(feeDetails ? feeDetails.netDue : activeStudent?.monthlyFee || 0).toLocaleString()}
             </span>
+            {feeDetails && (
+              <span className="text-[10px] text-stone-300 font-semibold block mt-0.5">
+                {isEn ? 'Tuition' : 'ٹیوشن'} {settings.currency} {feeDetails.discountedTuition.toLocaleString()}
+                {feeDetails.transportFee > 0 && <> · {isEn ? 'Transport' : 'ٹرانسپورٹ'} {settings.currency} {feeDetails.transportFee.toLocaleString()}</>}
+                {feeDetails.creditApplied > 0 && <> · {isEn ? 'Advance credit' : 'ایڈوانس کریڈٹ'} −{settings.currency} {feeDetails.creditApplied.toLocaleString()}</>}
+              </span>
+            )}
+            {feeDetails && feeDetails.remainingBalance > 0 && (
+              <span className="text-[10px] text-amber-300 font-bold block">
+                {isEn ? 'Remaining' : 'باقی'}: {settings.currency} {feeDetails.remainingBalance.toLocaleString()}
+              </span>
+            )}
             {activeStudent?.feeConcessionPct > 0 && (
               <span className="text-[10px] text-emerald-400 font-bold block">
                 {activeStudent.feeConcessionPct}% {isEn ? 'Concession' : 'رعایت'}
