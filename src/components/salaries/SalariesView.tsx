@@ -173,7 +173,7 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
       {/* Salaries Table */}
       <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-start text-xs border-collapse">
+          <table className="w-full min-w-[640px] text-start text-xs border-collapse sticky-first-col">
             <thead>
               <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50 text-stone-600 dark:text-stone-400 font-bold">
                 <th className="py-3 px-4 text-start">{t('SlipNo')}</th>
@@ -240,7 +240,7 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
       {/* Disburse Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-stone-200 dark:border-stone-800">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg max-h-[92dvh] overflow-y-auto border border-stone-200 dark:border-stone-800">
             <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
                 ماہانہ تنخواہ ادائیگی (Salary Disbursement)
@@ -271,7 +271,7 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
                 </select>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
                     بنیادی رقم (Basic)
@@ -336,7 +336,7 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
                 </select>
               </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
+              <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
