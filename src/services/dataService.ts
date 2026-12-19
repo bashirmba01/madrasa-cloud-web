@@ -32,7 +32,7 @@ import {
   AuditLogEntry,
 } from '../types';
 import { CLOUD_BACKEND_URL, apiUrl, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
-import { getLocalTodayIso } from '../utils/formatters';
+import { getLocalTodayIso, toLocalIsoDate } from '../utils/formatters';
 import {
   INITIAL_SETTINGS,
   INITIAL_USERS,
@@ -58,6 +58,9 @@ import {
   INITIAL_SMS_ALERTS,
 } from './mockData';
 import { idb } from './indexedDbService';
+import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
+import { computeFeeDetails, applyPayment, deriveWalletBalance, migrateLegacyFeeCredit } from './feeEngine';
+import { summarizeAttendance, classesForTeacher } from './attendanceEngine';
 
 // All data table keys stored in IndexedDB & synced to Cloud PostgreSQL per domain tenant
 const IDB_KEYS = new Set([
@@ -118,8 +121,11 @@ function buildTenantDefaults(): Record<string, any> {
   const isLocalHost =
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-  const instNameEn = isInstisedu ? 'Institute Of Islamic Education' : `${slugLabel} Educational Institute`;
-  const instNameUr = isInstisedu ? 'إدارة العلوم الإسلامية' : `${slugLabel} تعلیمی ادارہ`;
+  // Generic seed names only: a school name is never derived from the URL
+  // slug. The real name arrives from the server (shopName sync) or from
+  // Settings, so an unconfirmed/fake tenant shows no invented branding.
+  const instNameEn = isInstisedu ? 'Institute Of Islamic Education' : 'School Portal';
+  const instNameUr = isInstisedu ? 'إدارة العلوم الإسلامية' : 'اسکول پورٹل';
 
   const clientSettings: MadrasaSettings = {
     ...INITIAL_SETTINGS,
@@ -204,6 +210,41 @@ class DataService {
   private tenantDefaultsCache: Record<string, any> | null = null;
   private cloudSyncTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
   private isApplyingCloudPull = false;
+  // Per-table sync versions: localVersion bumps on every local write;
+  // syncedVersion records the version last confirmed pushed to cloud.
+  // A table with localVersion > syncedVersion has unsynced changes and
+  // must never be overwritten by a cloud pull (stale-tab protection).
+  private tableVersions: Record<string, number> = {};
+  private syncedVersions: Record<string, number> = {};
+
+  private loadTableVersions(): void {
+    try {
+      const raw = localStorage.getItem(`mba_table_versions_${getTenantSlug()}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        this.tableVersions = parsed?.local || {};
+        this.syncedVersions = parsed?.synced || {};
+      }
+    } catch {}
+  }
+
+  private saveTableVersions(): void {
+    try {
+      localStorage.setItem(
+        `mba_table_versions_${getTenantSlug()}`,
+        JSON.stringify({ local: this.tableVersions, synced: this.syncedVersions })
+      );
+    } catch {}
+  }
+
+  private bumpTableVersion(key: string): void {
+    this.tableVersions[key] = (this.tableVersions[key] || 0) + 1;
+    this.saveTableVersions();
+  }
+
+  private isTableDirty(key: string): boolean {
+    return (this.tableVersions[key] || 0) > (this.syncedVersions[key] || 0);
+  }
   private tabSyncChannel: BroadcastChannel | null = null;
 
   private getTenantDefaults(): Record<string, any> {
@@ -368,6 +409,7 @@ class DataService {
   }
 
   private async initCloudSync(): Promise<void> {
+    this.loadTableVersions();
     if (!isCloudSaasMode() || typeof navigator === 'undefined' || !navigator.onLine) return;
     try {
       const controller = new AbortController();
@@ -411,16 +453,35 @@ class DataService {
           return;
         }
 
+        const remoteVersions: Record<string, number> =
+          payload.versions && typeof payload.versions === 'object' ? payload.versions : {};
         this.isApplyingCloudPull = true;
         let updatedAny = false;
+        const dirtyKept: string[] = [];
         for (const k of remoteKeys) {
           if (IDB_KEYS.has(k) && remoteTables[k] !== undefined) {
+            // Version guard: never overwrite unsynced local changes with
+            // an older (or unversioned) cloud copy — a stale tab/device
+            // must not resurrect old money data.
+            const remoteV = Number(remoteVersions[k] || 0);
+            if (this.isTableDirty(k) && remoteV <= (this.tableVersions[k] || 0)) {
+              dirtyKept.push(k);
+              continue;
+            }
             this.dataCache.set(k, remoteTables[k]);
             idb.set(k, remoteTables[k]).catch(() => {});
+            const v = Math.max(this.tableVersions[k] || 0, remoteV);
+            this.tableVersions[k] = v;
+            this.syncedVersions[k] = v;
             updatedAny = true;
           }
         }
         this.isApplyingCloudPull = false;
+        this.saveTableVersions();
+        // Re-push tables we kept locally so the cloud converges to them.
+        for (const k of dirtyKept) {
+          if (this.dataCache.has(k)) this.queueCloudPush(k, this.dataCache.get(k));
+        }
 
         // Backfill any essential keys missing on cloud (e.g. settings, users, classes)
         const missingOnCloud: Record<string, any> = {};
@@ -481,11 +542,19 @@ class DataService {
     if (prevTimer) clearTimeout(prevTimer);
     const t = setTimeout(() => {
       this.cloudSyncTimers.delete(key);
+      const versionAtPush = this.tableVersions[key] || 0;
       fetch(apiUrl('/api/school/update'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ table: key, data }),
-      }).catch(() => {});
+        body: JSON.stringify({ table: key, data, version: versionAtPush }),
+      })
+        .then((res) => {
+          if (res && res.ok) {
+            this.syncedVersions[key] = Math.max(this.syncedVersions[key] || 0, versionAtPush);
+            this.saveTableVersions();
+          }
+        })
+        .catch(() => {});
     }, 250);
     this.cloudSyncTimers.set(key, t);
   }
@@ -517,6 +586,7 @@ class DataService {
   /** Write: update in-memory cache immediately + persist to IDB, Cross-Tab BroadcastChannel & Tenant Cloud async */
   private setStorage<T>(key: string, data: T): void {
     if (IDB_KEYS.has(key)) {
+      if (!this.isApplyingCloudPull) this.bumpTableVersion(key);
       this.dataCache.set(key, data);
       idb.set(key, data).catch(() => {});
       this.queueCloudPush(key, data);
@@ -603,7 +673,17 @@ class DataService {
 
   updateSettings(settings: Partial<MadrasaSettings>): MadrasaSettings {
     const curr = this.getSettings();
-    const updated = { ...curr, ...settings };
+    const incoming = { ...settings };
+    // Store the financial PIN hashed; a blank value means "keep current".
+    if (incoming.financialPin !== undefined) {
+      const v = String(incoming.financialPin || '').trim();
+      if (!v || v === '***REDACTED***') {
+        incoming.financialPin = curr.financialPin;
+      } else if (!isHashedSecret(v)) {
+        incoming.financialPin = hashSecret(v);
+      }
+    }
+    const updated = { ...curr, ...incoming };
     this.setStorage('settings', updated);
 
     // Sync admin 2FA with admin user
@@ -638,7 +718,7 @@ class DataService {
         list.push({
           id: list.length > 0 ? Math.max(...list.map((u) => u.id)) + 1 : 1,
           username: t.username,
-          password: t.password || 'teacher@123',
+          password: t.password || '',
           role: 'teacher',
           fullName: t.fullName,
           fullNameUrdu: t.fullNameUrdu,
@@ -701,7 +781,8 @@ class DataService {
       if (newPassword.trim().length < 4) {
         return { success: false, message: 'Password must be at least 4 characters long.' };
       }
-      users[adminIndex].password = newPassword.trim();
+      users[adminIndex].password = hashSecret(newPassword.trim());
+      users[adminIndex].mustChangePassword = false;
     }
 
     users[adminIndex].username = trimmedUsername;
@@ -717,7 +798,7 @@ class DataService {
       const updatedCurrent: User = {
         ...currentUser,
         username: trimmedUsername,
-        password: users[adminIndex].password,
+        password: '',
         ...(fullNameUrdu ? { fullNameUrdu } : {}),
       };
       this.setStorage('current_user', updatedCurrent);
@@ -757,6 +838,8 @@ class DataService {
 
   authenticate(username: string, password?: string): User | null {
     const trimmedUser = username.trim().toLowerCase();
+    const candidate = (password || '').trim();
+    if (!trimmedUser || !candidate) return null;
     const users = this.getUsers();
 
     // Check directly in users or match 'ishaq' to 'teacher'
@@ -774,11 +857,11 @@ class DataService {
           t.username?.toLowerCase() === trimmedUser ||
           (trimmedUser === 'ishaq' && t.fullName.toLowerCase().includes('ishaq'))
       );
-      if (matchTeacher) {
+      if (matchTeacher && matchTeacher.password) {
         found = {
           id: users.length > 0 ? Math.max(...users.map((u) => u.id)) + 1 : 10,
           username: matchTeacher.username || trimmedUser,
-          password: matchTeacher.password || 'teacher@123',
+          password: matchTeacher.password,
           role: 'teacher',
           fullName: matchTeacher.fullName,
           fullNameUrdu: matchTeacher.fullNameUrdu,
@@ -802,7 +885,11 @@ class DataService {
       );
       if (matchStudent) {
         const expected = matchStudent.portalPin || matchStudent.password || '';
-        if (expected && password && password.trim() === expected) {
+        if (expected && verifySecret(expected, candidate)) {
+          if (needsRehash(expected)) {
+            const hashed = hashSecret(candidate);
+            this.updateStudent(matchStudent.id, { portalPin: hashed, password: hashed });
+          }
           found = {
             id: 1000 + matchStudent.id,
             username: matchStudent.admissionNo,
@@ -820,9 +907,27 @@ class DataService {
 
     if (!found) return null;
 
-    // Check password
-    if (found.password && password && found.password !== password.trim()) {
+    // Check password (hashed or legacy plaintext; empty stored secret never matches)
+    if (!found.password || !verifySecret(found.password, candidate)) {
       return null;
+    }
+    // Backward-compat migration: upgrade legacy plaintext to a salted hash.
+    if (needsRehash(found.password)) {
+      const hashed = hashSecret(candidate);
+      found.password = hashed;
+      const idx = users.findIndex((u) => u.id === found!.id);
+      if (idx >= 0) {
+        users[idx].password = hashed;
+        this.setStorage('users', users);
+      }
+      if (found.role === 'teacher' && found.teacherId) {
+        const teachers = this.getTeachers();
+        const tIdx = teachers.findIndex((t) => t.id === found!.teacherId);
+        if (tIdx >= 0 && needsRehash(teachers[tIdx].password)) {
+          teachers[tIdx].password = hashed;
+          this.setStorage('teachers', teachers);
+        }
+      }
     }
 
     // Ensure teacherId is attached for teacher accounts
@@ -841,7 +946,29 @@ class DataService {
       }
     }
 
-    return found;
+    // Never hand the stored secret back to callers/session storage.
+    return { ...found, password: '' };
+  }
+
+  /** Set a user's password (hashed) and clear any forced-change flag. */
+  setUserPassword(userId: number, newPassword: string): boolean {
+    const pw = (newPassword || '').trim();
+    if (pw.length < 4) return false;
+    const users = this.getUsers();
+    const idx = users.findIndex((u) => u.id === userId);
+    if (idx < 0) return false;
+    users[idx].password = hashSecret(pw);
+    users[idx].mustChangePassword = false;
+    this.setStorage('users', users);
+    if (users[idx].role === 'teacher' && users[idx].teacherId) {
+      const teachers = this.getTeachers();
+      const tIdx = teachers.findIndex((t) => t.id === users[idx].teacherId);
+      if (tIdx >= 0) {
+        teachers[tIdx].password = users[idx].password;
+        this.setStorage('teachers', teachers);
+      }
+    }
+    return true;
   }
 
   loginStudent(admissionNoOrRoll: string, pin: string): User | null {
@@ -865,7 +992,7 @@ class DataService {
         throw new Error(`Too many incorrect PIN attempts. Try again in ${minsLeft} minute(s) or ask Admin to reset your PIN.`);
       }
       const expectedPin = String(found.portalPin || found.password || '').trim();
-      if (!expectedPin || pin.trim() !== expectedPin) {
+      if (!expectedPin || !verifySecret(expectedPin, pin)) {
         const nextCount = (state.count || 0) + 1;
         if (nextCount >= 5) {
           localStorage.setItem(lockKey, JSON.stringify({ count: 0, lockedUntil: Date.now() + 15 * 60 * 1000 }));
@@ -878,10 +1005,15 @@ class DataService {
     } catch (err: any) {
       if (err?.message && /too many incorrect/i.test(err.message)) throw err;
       const expectedPin = String(found.portalPin || found.password || '').trim();
-      if (!expectedPin || pin.trim() !== expectedPin) return null;
+      if (!expectedPin || !verifySecret(expectedPin, pin)) return null;
     }
 
-    const expectedPin = String(found.portalPin || found.password || '').trim();
+    // Backward-compat migration: upgrade a legacy plaintext PIN to a hash.
+    const storedPin = String(found.portalPin || found.password || '').trim();
+    if (needsRehash(storedPin)) {
+      const hashed = hashSecret(pin.trim());
+      this.updateStudent(found.id, { portalPin: hashed, password: hashed });
+    }
     const user: User = {
       id: 1000 + found.id,
       username: found.admissionNo,
@@ -893,7 +1025,6 @@ class DataService {
       phone: found.phone || found.guardianPhone,
       studentId: found.id,
     };
-    void expectedPin;
     this.confirmLogin(user);
     return user;
   }
@@ -927,17 +1058,41 @@ class DataService {
     if (isPrimaryTenant) localStorage.removeItem('madrasa_current_user');
   }
 
-  switchUser(newRole: Role): User {
+  /**
+   * Switch the active session to another role's account.
+   * Requires that account's password — a logged-in session alone is never
+   * enough to become another user.
+   */
+  switchUser(newRole: Role, password: string): User | null {
     const users = this.getUsers();
-    const found = users.find((u) => u.role === newRole) || users[0];
-    this.setStorage('current_user', found);
-    return found;
+    const found = users.find((u) => u.role === newRole);
+    if (!found || !found.password || !verifySecret(found.password, password)) {
+      return null;
+    }
+    if (needsRehash(found.password)) {
+      found.password = hashSecret((password || '').trim());
+      this.setStorage('users', users);
+    }
+    const sessionUser: User = { ...found, password: '' };
+    this.setStorage('current_user', sessionUser);
+    return sessionUser;
+  }
+
+  hasFinancialPin(): boolean {
+    return !!String(this.getSettings().financialPin || '').trim();
+  }
+
+  setFinancialPin(newPin: string): boolean {
+    const pin = (newPin || '').trim();
+    if (pin.length < 4) return false;
+    this.updateSettings({ financialPin: hashSecret(pin) });
+    return true;
   }
 
   verifyFinancialPin(inputPin: string): boolean {
-    const settings = this.getSettings();
-    const targetPin = settings.financialPin || '1234';
-    return inputPin.trim() === targetPin.trim();
+    const targetPin = String(this.getSettings().financialPin || '').trim();
+    if (!targetPin) return false; // no default PIN — finance stays locked until one is set
+    return verifySecret(targetPin, inputPin);
   }
 
   // Students
@@ -992,16 +1147,23 @@ class DataService {
     }
     const newId = list.length > 0 ? Math.max(...list.map((s) => s.id)) + 1 : 1;
     const randomPin = String(Math.floor(100000 + Math.random() * 900000));
+    const plainPin =
+      student.portalPin && String(student.portalPin).trim() && String(student.portalPin).trim() !== '1234' && !isHashedSecret(String(student.portalPin).trim())
+        ? String(student.portalPin).trim()
+        : randomPin;
+    const hashedPin = hashSecret(plainPin);
     const newStudent: Student = {
       ...student,
       id: newId,
       admissionNo: adm,
-      portalPin: student.portalPin && String(student.portalPin).trim() !== '1234' ? String(student.portalPin).trim() : randomPin,
-      password: student.portalPin && String(student.portalPin).trim() !== '1234' ? String(student.portalPin).trim() : randomPin,
+      portalPin: hashedPin,
+      password: hashedPin,
     };
     const updated = [newStudent, ...list];
     this.setStorage('students', updated);
-    return newStudent;
+    // Return the plain PIN once so the admission card can print it;
+    // only the hash is persisted.
+    return { ...newStudent, portalPin: plainPin, password: plainPin };
   }
 
   updateStudent(id: number, student: Partial<Student>): Student {
@@ -1017,9 +1179,20 @@ class DataService {
     const patch = { ...student };
     if (patch.portalPin !== undefined) {
       const cleanPin = String(patch.portalPin).trim();
-      patch.portalPin = cleanPin;
-      patch.password = cleanPin;
-      try { localStorage.removeItem(`sch_pin_lock_${id}`); } catch {}
+      if (cleanPin) {
+        const hashed = hashSecret(cleanPin);
+        patch.portalPin = hashed;
+        patch.password = hashed;
+        try { localStorage.removeItem(`sch_pin_lock_${id}`); } catch {}
+      } else {
+        // Blank PIN in an edit form means "keep the current PIN".
+        delete patch.portalPin;
+        delete patch.password;
+      }
+    } else if (patch.password !== undefined) {
+      const cleanPw = String(patch.password).trim();
+      if (cleanPw) patch.password = hashSecret(cleanPw);
+      else delete patch.password;
     }
     list[index] = { ...list[index], ...patch };
     this.setStorage('students', list);
@@ -1108,13 +1281,17 @@ class DataService {
   addTeacher(teacher: Omit<Teacher, 'id'>): Teacher {
     const list = this.getTeachers();
     const newId = list.length > 0 ? Math.max(...list.map((t) => t.id)) + 1 : 1;
-    const newTeacher: Teacher = { ...teacher, id: newId };
+    // No default teacher password: an account without a password cannot sign
+    // in until Admin sets one. Provided passwords are stored hashed.
+    const plainPassword = String(teacher.password || '').trim();
+    const storedPassword = plainPassword ? hashSecret(plainPassword) : '';
+    const newTeacher: Teacher = { ...teacher, id: newId, password: storedPassword };
     this.setStorage('teachers', [...list, newTeacher]);
 
     // Create a User login account for this teacher
     const users = this.getUsers();
     const username = (teacher.username || `tch${String(newId).padStart(3, '0')}`).toLowerCase().trim();
-    const password = teacher.password || 'teacher@123';
+    const password = storedPassword;
     
     if (!users.some((u) => u.username.toLowerCase() === username)) {
       const newUser: User = {
@@ -1128,8 +1305,8 @@ class DataService {
         phone: teacher.phone,
         teacherId: newId,
         twoFactorEnabled: teacher.twoFactorEnabled || false,
-        twoFactorSecret: teacher.twoFactorSecret || 'JBSWY3DPEHPK3PXP',
-        twoFactorBackupCode: teacher.twoFactorBackupCode || '87654321',
+        twoFactorSecret: teacher.twoFactorSecret || '',
+        twoFactorBackupCode: teacher.twoFactorBackupCode || '',
       };
       this.setStorage('users', [...users, newUser]);
     }
@@ -1156,7 +1333,14 @@ class DataService {
     const list = this.getTeachers();
     const index = list.findIndex((t) => t.id === id);
     if (index === -1) throw new Error('Teacher not found');
-    list[index] = { ...list[index], ...teacher };
+    const patch: Partial<Teacher> = { ...teacher };
+    if (patch.password !== undefined) {
+      const pw = String(patch.password || '').trim();
+      // Blank = keep current; unchanged stored value = keep; new plain = hash.
+      if (!pw || pw === list[index].password) delete patch.password;
+      else patch.password = hashSecret(pw);
+    }
+    list[index] = { ...list[index], ...patch };
     this.setStorage('teachers', list);
 
     // Sync corresponding user credentials
@@ -1164,7 +1348,7 @@ class DataService {
     const userIndex = users.findIndex((u) => u.teacherId === id || u.username.toLowerCase() === teacher.username?.toLowerCase());
     if (userIndex >= 0) {
       if (teacher.username) users[userIndex].username = teacher.username;
-      if (teacher.password) users[userIndex].password = teacher.password;
+      if (list[index].password) users[userIndex].password = list[index].password;
       if (teacher.fullName) users[userIndex].fullName = teacher.fullName;
       if (teacher.fullNameUrdu) users[userIndex].fullNameUrdu = teacher.fullNameUrdu;
       if (teacher.designation) users[userIndex].title = teacher.designation;
@@ -1205,7 +1389,8 @@ class DataService {
   }
 
   confirmLogin(user: User): void {
-    this.setStorage('current_user', user);
+    // Session record never carries the stored secret.
+    this.setStorage('current_user', { ...user, password: '' });
   }
 
   deleteTeacher(id: number): void {
@@ -1324,13 +1509,10 @@ class DataService {
     const attendance = this.getAttendance(targetDate);
 
     return teachers.map((t) => {
-      const tClasses = classes.filter(
-        (c) =>
-          c.teacherId === t.id ||
-          (t.assignedClassId && c.id === t.assignedClassId) ||
-          (Array.isArray(t.assignedClassIds) && t.assignedClassIds.includes(c.id)) ||
-          (c.teacherName && (c.teacherName === t.fullName || c.teacherName === t.fullNameUrdu))
-      );
+      // Single source of truth: class.teacherId. assignedClassId(s) only
+      // fill classes that have no teacherId; name matching removed so a
+      // class can never be counted under two teachers.
+      const tClasses = classesForTeacher(t, classes);
       const tClassIds = new Set(tClasses.map((c) => c.id));
       const tStudents = Array.from(
         new Map(students.filter((s) => s.classId && tClassIds.has(s.classId)).map((s) => [s.id, s])).values()
@@ -1381,6 +1563,31 @@ class DataService {
   // Fees
   getFees(month?: number, year?: number): StudentFee[] {
     let list = this.getStorage<StudentFee[]>('fees', INITIAL_FEES);
+    // One-time legacy migration: numeric credit fields from notes text,
+    // then reconcile each student's wallet from the records.
+    let migrated = false;
+    for (const f of list) {
+      if (migrateLegacyFeeCredit(f)) migrated = true;
+    }
+    if (migrated) {
+      this.setStorage('fees', list);
+      const students = this.getStudents();
+      let studentsChanged = false;
+      for (const s of students) {
+        const derived = deriveWalletBalance(list.filter((f) => f.studentId === s.id));
+        const stored = Math.max(0, Number(s.advanceCredit) || 0);
+        // Records are the source of truth when they carry credit data;
+        // otherwise keep the stored wallet (pre-notes era balances).
+        const hasCreditData = list.some(
+          (f) => f.studentId === s.id && ((Number(f.advanceDeposited) || 0) > 0 || (Number(f.creditApplied) || 0) > 0)
+        );
+        if (hasCreditData && derived !== stored) {
+          s.advanceCredit = derived;
+          studentsChanged = true;
+        }
+      }
+      if (studentsChanged) this.setStorage('students', students);
+    }
     if (month) list = list.filter((f) => f.periodMonth === month);
     if (year) list = list.filter((f) => f.periodYear === year);
     return list;
@@ -1402,6 +1609,8 @@ class DataService {
     isSiblingDiscount: boolean;
     advanceCreditAvailable: number;
     creditApplied: number;
+    creditRecorded: number;
+    creditAvailableNow: number;
     netBeforeCredit: number;
     netDue: number;
     paidAmount: number;
@@ -1433,7 +1642,6 @@ class DataService {
         : '';
 
     const grossFee = Math.max(0, Number(student.monthlyFee) || 0);
-    const discountedTuition = Math.max(0, Math.round(grossFee * (1 - concessionPct / 100)));
     // P1-5: Include active transport route fee as a distinct line item (discount does not apply to transport)
     let transportFee = 0;
     try {
@@ -1443,30 +1651,47 @@ class DataService {
         transportFee = Math.max(0, Number(activeT.monthlyFee) || 0);
       }
     } catch {}
-    const netBeforeCredit = discountedTuition + transportFee;
-    const paidAmount = allFees
-      .filter((f) => f.studentId === student.id && f.periodMonth === targetMonth && f.periodYear === targetYear)
-      .reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0);
-    const advanceCreditAvailable = Math.max(0, Number(student.advanceCredit) || 0);
-    const unpaidBeforeCredit = Math.max(0, netBeforeCredit - paidAmount);
-    const creditApplied = Math.min(advanceCreditAvailable, unpaidBeforeCredit);
-    const netDue = Math.max(0, netBeforeCredit - creditApplied);
-    const remainingBalance = Math.max(0, netDue - paidAmount);
+    const periodFees = allFees.filter(
+      (f) => f.studentId === student.id && f.periodMonth === targetMonth && f.periodYear === targetYear
+    );
+    // Wallet: prefer the value derived from fee records (single source of
+    // truth); fall back to the stored balance for pre-migration data.
+    const derivedWallet = deriveWalletBalance(allFees.filter((f) => f.studentId === student.id));
+    const hasCreditData = allFees.some(
+      (f) => f.studentId === student.id && ((Number(f.advanceDeposited) || 0) > 0 || (Number(f.creditApplied) || 0) > 0)
+    );
+    const walletBalance = hasCreditData ? derivedWallet : Math.max(0, Number(student.advanceCredit) || 0);
+    const comp = computeFeeDetails({ grossFee, concessionPct, transportFee, walletBalance, periodFees });
 
     return {
-      grossFee,
-      transportFee,
-      discountedTuition,
+      grossFee: comp.grossFee,
+      transportFee: comp.transportFee,
+      discountedTuition: comp.discountedTuition,
       concessionPct,
       concessionReason,
       isSiblingDiscount: explicitPct === 0 && isSiblingDiscount,
-      advanceCreditAvailable,
-      creditApplied,
-      netBeforeCredit,
-      netDue,
-      paidAmount,
-      remainingBalance,
+      advanceCreditAvailable: comp.advanceCreditAvailable,
+      creditApplied: comp.creditApplied,
+      creditRecorded: comp.creditRecorded,
+      creditAvailableNow: comp.creditAvailableNow,
+      netBeforeCredit: comp.netBeforeCredit,
+      netDue: comp.netDue,
+      paidAmount: comp.paidAmount,
+      remainingBalance: comp.remainingBalance,
     };
+  }
+
+  /**
+   * Read-time student status: FeeDue is derived from the current month's
+   * remaining balance, never trusted from the stored field (which goes
+   * stale on month rollover / fee edits / cloud pulls). Lifecycle states
+   * (Graduated, LeftMadrasa) always win.
+   */
+  getEffectiveStudentStatus(student: Student, month?: number, year?: number): Student['status'] {
+    if (student.status === 'Graduated' || student.status === 'LeftMadrasa') return student.status;
+    const eff = this.getStudentEffectiveFeeDetails(student, month, year);
+    if (eff.remainingBalance > 0) return 'FeeDue';
+    return student.status === 'FeeDue' ? 'Regular' : student.status;
   }
 
   getDailyAttendanceSummary(dateStr?: string) {
@@ -1479,13 +1704,8 @@ class DataService {
       if (r.studentId) byStudent.set(r.studentId, r);
     }
     const records = Array.from(byStudent.values());
-    const present = records.filter((r) => r.status === 'Present').length;
-    const absent = records.filter((r) => r.status === 'Absent').length;
-    const late = records.filter((r) => r.status === 'Late').length;
-    const leave = records.filter((r) => r.status === 'Leave').length;
-    const marked = records.length;
+    const { marked, present, absent, late, leave, rateMarked } = summarizeAttendance(records);
     const enrolled = activeStudents.length;
-    const rateMarked = marked > 0 ? Math.round((present / marked) * 100) : 0;
     const rateEnrolled = enrolled > 0 ? Math.round((present / enrolled) * 100) : 0;
     return { date: targetDate, records, present, absent, late, leave, marked, enrolled, rateMarked, rateEnrolled };
   }
@@ -1501,15 +1721,28 @@ class DataService {
 
     const grossBeforeCredit = priorSummary ? priorSummary.netBeforeCredit : Math.round((fee.monthlyFee || 0) * (1 - (fee.concessionPct || 0) / 100));
     const previouslyPaid = priorSummary ? priorSummary.paidAmount : 0;
-    const prevCredit = Math.max(0, Number(student?.advanceCredit || 0));
-    const creditUsed = Math.min(prevCredit, Math.max(0, grossBeforeCredit - previouslyPaid));
     const paidNow = Math.max(0, Number(fee.amountPaid) || 0);
-    const totalTowardFee = previouslyPaid + prevCredit + paidNow;
-    const remainingBalance = Math.max(0, grossBeforeCredit - totalTowardFee);
-    const nextWalletBalance = Math.max(0, totalTowardFee - grossBeforeCredit);
-    const netDue = Math.max(0, grossBeforeCredit - creditUsed);
-    const tuitionAppliedNow = Math.min(paidNow, Math.max(0, netDue - previouslyPaid));
-    const advanceDepositedNow = Math.max(0, paidNow - tuitionAppliedNow);
+    // Numeric credit engine: wallet credit is consumed exactly once and
+    // recorded on this fee record (creditApplied), so recomputation can
+    // never resurrect a paid balance (the Round-5/6 Bilal bug).
+    const comp = priorSummary
+      ? computeFeeDetails({
+          grossFee: priorSummary.grossFee,
+          concessionPct: priorSummary.concessionPct,
+          transportFee: priorSummary.transportFee,
+          walletBalance: priorSummary.advanceCreditAvailable,
+          periodFees: list.filter(
+            (f) => f.studentId === fee.studentId && f.periodMonth === fee.periodMonth && f.periodYear === fee.periodYear
+          ),
+        })
+      : computeFeeDetails({ grossFee: grossBeforeCredit, concessionPct: 0, transportFee: 0, walletBalance: 0, periodFees: [] });
+    const applied = applyPayment(comp, paidNow);
+    const creditUsed = applied.creditUsed;
+    const remainingBalance = applied.remainingBalance;
+    const nextWalletBalance = applied.nextWalletBalance;
+    const netDue = applied.netDue;
+    const tuitionAppliedNow = applied.tuitionAppliedNow;
+    const advanceDepositedNow = applied.advanceDepositedNow;
 
     const newFee: StudentFee = {
       ...fee,
@@ -1519,6 +1752,8 @@ class DataService {
       netDue,
       previouslyPaid,
       remainingBalance,
+      creditApplied: creditUsed,
+      advanceDeposited: advanceDepositedNow,
       paymentDate: fee.paymentDate || getLocalTodayIso(),
       handoverStatus: fee.handoverStatus || 'deposited_to_admin',
       notes: [
@@ -1587,12 +1822,31 @@ class DataService {
       ? this.getStudentEffectiveFeeDetails(student, fee.periodMonth, fee.periodYear, students, list)
       : null;
 
-    const netDue = priorSummary ? priorSummary.netDue : Math.round((fee.monthlyFee || 0) * (1 - (fee.concessionPct || 0) / 100));
     const previouslyPaid = priorSummary ? priorSummary.paidAmount : 0;
-    const prevCredit = Number(student?.advanceCredit || 0);
-    const totalTowardFee = previouslyPaid + prevCredit + (Number(fee.amountPaid) || 0);
-    const remainingBalance = Math.max(0, netDue - totalTowardFee);
-    const excessOverpayment = Math.max(0, totalTowardFee - netDue);
+    const paidNow = Math.max(0, Number(fee.amountPaid) || 0);
+    // Same numeric engine as addFee (netBeforeCredit basis). The old code
+    // mixed credit-discounted netDue with full prevCredit, double-counting.
+    const comp = priorSummary
+      ? computeFeeDetails({
+          grossFee: priorSummary.grossFee,
+          concessionPct: priorSummary.concessionPct,
+          transportFee: priorSummary.transportFee,
+          walletBalance: priorSummary.advanceCreditAvailable,
+          periodFees: list.filter(
+            (f) => f.studentId === fee.studentId && f.periodMonth === fee.periodMonth && f.periodYear === fee.periodYear
+          ),
+        })
+      : computeFeeDetails({
+          grossFee: Math.round((fee.monthlyFee || 0) * (1 - (fee.concessionPct || 0) / 100)),
+          concessionPct: 0,
+          transportFee: 0,
+          walletBalance: 0,
+          periodFees: [],
+        });
+    const applied = applyPayment(comp, paidNow);
+    const netDue = applied.netDue;
+    const remainingBalance = applied.remainingBalance;
+    const excessOverpayment = applied.advanceDepositedNow;
 
     const newFee: StudentFee = {
       ...fee,
@@ -1602,9 +1856,15 @@ class DataService {
       netDue,
       previouslyPaid,
       remainingBalance,
+      creditApplied: applied.creditUsed,
+      advanceDeposited: applied.advanceDepositedNow,
       collectedByTeacherId: teacherId,
       collectedByTeacherName: teacherName,
-      notes: excessOverpayment > 0 ? `${fee.notes ? fee.notes + ' · ' : ''}Advance Credit Saved: Rs. ${excessOverpayment}` : fee.notes,
+      notes: [
+        fee.notes,
+        applied.creditUsed > 0 ? `Advance Adjusted: -Rs. ${applied.creditUsed}` : '',
+        excessOverpayment > 0 ? `Advance Credit Saved: Rs. ${excessOverpayment}` : '',
+      ].filter(Boolean).join(' · '),
       handoverStatus: 'pending_with_teacher',
       paymentDate: fee.paymentDate || getLocalTodayIso(),
     };
@@ -1612,7 +1872,7 @@ class DataService {
     if (student && student.status !== 'Graduated') {
       this.updateStudent(student.id, {
         status: remainingBalance > 0 ? 'FeeDue' : 'Regular',
-        advanceCredit: excessOverpayment,
+        advanceCredit: applied.nextWalletBalance,
       });
     }
     return newFee;
@@ -1629,7 +1889,7 @@ class DataService {
     let totalAmount = 0;
     let count = 0;
     const teacherNames = new Set<string>();
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalTodayIso();
 
     const updated = list.map((f) => {
       if (ids.includes(f.id) && f.handoverStatus === 'pending_with_teacher') {
@@ -2105,7 +2365,7 @@ class DataService {
   sendSmsAlert(record: Omit<SmsAlertRecord, 'id' | 'sentAt' | 'status'>): SmsAlertRecord {
     const list = this.getSmsAlerts();
     const now = new Date();
-    const sentAt = `${now.toISOString().split('T')[0]} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const sentAt = `${toLocalIsoDate(now)} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     const newRecord: SmsAlertRecord = {
       ...record,
       id: `sms_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -2136,11 +2396,17 @@ class DataService {
       const guardianPhone = familyStudents[0].guardianPhone || familyStudents[0].whatsapp || familyStudents[0].phone || '—';
       const guardianCnic = familyStudents[0].cnicFormB || undefined;
       const totalMonthlyFee = familyStudents.reduce((sum, s) => sum + (Number(s.monthlyFee) || 0), 0);
-      const netPayableFee = familyStudents.reduce((sum, s, i) => {
-        const disc = (Number(s.feeConcessionPct) || 0) > 0 ? Number(s.feeConcessionPct) : (i > 0 ? 25 : 0);
-        return sum + Math.round((Number(s.monthlyFee) || 0) * (1 - disc / 100));
-      }, 0);
-      const totalConcessionPct = totalMonthlyFee > 0 ? Math.round(((totalMonthlyFee - netPayableFee) / totalMonthlyFee) * 100) : 0;
+      // Single fee contract: family net comes from the same engine as
+      // Collect/Directory (tuition after concession + transport).
+      const netPayableFee = familyStudents.reduce(
+        (sum, s) => sum + this.getStudentEffectiveFeeDetails(s, undefined, undefined, students).netBeforeCredit,
+        0
+      );
+      const tuitionNet = familyStudents.reduce(
+        (sum, s) => sum + this.getStudentEffectiveFeeDetails(s, undefined, undefined, students).discountedTuition,
+        0
+      );
+      const totalConcessionPct = totalMonthlyFee > 0 ? Math.round(((totalMonthlyFee - tuitionNet) / totalMonthlyFee) * 100) : 0;
 
       groups.push({
         familyId: `FAM-${String(idx++).padStart(3, '0')}`,
@@ -2372,7 +2638,22 @@ class DataService {
       } else if (['users', 'teachers', 'students'].includes(key) && Array.isArray(incoming)) {
         const curArr = this.getStorage<any[]>(key, []);
         const byId = new Map(curArr.map((r) => [r.id, r]));
-        const merged = incoming.map((r) => mergeRecordSecrets(r, byId.get(r.id)));
+        const merged = incoming.map((r) => {
+          const rec = mergeRecordSecrets(r, byId.get(r.id));
+          // Fresh-device restore: a redacted secret with nothing to merge
+          // must never become a usable literal password. Replace it with
+          // a random hash and force a password reset / PIN re-issue.
+          if (rec && typeof rec === 'object') {
+            if (isRedacted(rec.password)) {
+              rec.password = hashSecret(`reset-${Math.random().toString(36).slice(2)}-${Date.now()}`);
+              rec.mustChangePassword = true;
+            }
+            if (isRedacted(rec.portalPin)) {
+              rec.portalPin = hashSecret(String(Math.floor(100000 + Math.random() * 900000)));
+            }
+          }
+          return rec;
+        });
         this.setStorage(key, merged);
       } else {
         this.setStorage(key, incoming);
