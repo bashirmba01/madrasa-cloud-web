@@ -16,6 +16,8 @@ export interface User {
   studentId?: number;
   /** Tenant slug stamped on the session record at login (session scoping). */
   tenantSlug?: string;
+  /** Session issue time (ms epoch); sessions expire 12h after issue. */
+  sessionIssuedAt?: number;
   twoFactorEnabled?: boolean;
   twoFactorSecret?: string;
   twoFactorBackupCode?: string;
