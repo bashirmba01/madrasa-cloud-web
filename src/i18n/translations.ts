@@ -1,4 +1,4 @@
-export type Language = 'ur' | 'ps' | 'ar' | 'en';
+export type Language = 'ur' | 'ps' | 'ar' | 'en' | 'ru';
 
 export interface LanguageMeta {
   code: Language;
@@ -12,9 +12,10 @@ export const LANGUAGES: LanguageMeta[] = [
   { code: 'ps', label: 'Pashto', native: 'پښتو', dir: 'rtl' },
   { code: 'ar', label: 'Arabic', native: 'العربية', dir: 'rtl' },
   { code: 'en', label: 'English', native: 'English', dir: 'ltr' },
+  { code: 'ru', label: 'Roman Urdu', native: 'Roman Urdu', dir: 'ltr' },
 ];
 
-export const TRANSLATIONS: Record<string, Record<Language, string>> = {
+export const TRANSLATIONS: Record<string, Partial<Record<Language, string>>> = {
   // Navigation & Core Menu
   Dashboard: { ur: 'ڈیش بورڈ', ps: 'ډشبورډ', ar: 'لوحة التحكم', en: 'Dashboard' },
   Students: { ur: 'طلباء و طالبات', ps: 'زده‌کوونکي', ar: 'الطلاب والطالبات', en: 'Students' },
@@ -37,6 +38,12 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   SwitchAdmin: { ur: 'ایڈمن پر جائیں', ps: 'اډمن ته اوښتل', ar: 'التبديل إلى المدير', en: 'Switch to Admin' },
   CloudSyncActive: { ur: 'کلاؤڈ ہم آہنگ ہے', ps: 'کلاوډ همغږی دی', ar: 'المزامنة السحابية نشطة', en: 'Cloud Sync Active' },
   ProVersion: { ur: 'ورژن 3.0 کلاؤڈ ساس', ps: 'نسخه ۳.۰ کلاوډ', ar: 'الإصدار 3.0 السحابي', en: 'v3.0 Cloud SaaS' },
+
+  // Daily summary (Roz ka Hisab)
+  RozKaHisab: { ur: 'روز کا حساب', ps: 'ورځنی حساب', ar: 'حساب اليوم', en: "Today's Summary" },
+  AajWasooli: { ur: 'آج کی وصولی', ps: 'د نن ورځې راټولول', ar: 'تحصيل اليوم', en: "Collected Today" },
+  BaqiRaqam: { ur: 'باقی رقم', ps: 'پاتې اندازه', ar: 'المبلغ المتبقي', en: 'Amount Due' },
+  HazriSharh: { ur: 'حاضری کی شرح', ps: 'د حاضري کچه', ar: 'نسبة الحضور', en: 'Attendance Rate' },
 
   // Teacher Workspace
   MyDashboard: { ur: 'میرا ڈیش بورڈ', ps: 'زما ډشبورډ', ar: 'لوحتي', en: 'My Dashboard' },
@@ -431,9 +438,83 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   UploadLoginBanner: { ur: 'لاگ ان اسکرین کا کیمپس بینر لگائیں', ps: 'د ننوتلو انځور بدل کړئ', ar: 'تحميل صورة واجهة الدخول', en: 'Upload Login Campus Banner' },
 };
 
+// Roman Urdu (Latin script) — first-class option for munshi-style users.
+// Keys not listed here fall back to English, never to a raw key.
+export const ROMAN_URDU: Record<string, string> = {
+  Dashboard: 'Dashboard',
+  Students: 'Talba o Talibat',
+  Teachers: 'Asatza o Muallimat',
+  Classes: 'Classes o Darajat',
+  Attendance: 'Rozana Hazri',
+  Exams: 'Imtihanat o Nataij',
+  Fees: 'Fees ka Nizam',
+  Accounts: 'Aamdani o Akhrajaat',
+  Salaries: 'Asatza ki Tankhwah',
+  Reports: 'Reports Center',
+  Settings: 'Settings',
+  SectionMain: 'Bunyadi Menu',
+  SectionAcademics: 'Taleem o Tadrees',
+  SectionFinance: 'Maliyaat o Nizam',
+  SectionTeacher: 'Ustad Portal',
+  SwitchTeacher: 'Ustad par Jayen',
+  SwitchAdmin: 'Admin par Jayen',
+  CloudSyncActive: 'Cloud Sync Active Hai',
+  ProVersion: 'Version 3.0 Cloud SaaS',
+  MyDashboard: 'Mera Dashboard',
+  MyStudents: 'Mere Talba',
+  MarkAttendance: 'Hazri Lagayen',
+  SabaqEntry: 'Sabaq o Manzil Entry',
+  MarksEntry: 'Number Entry',
+  ClassResults: 'Class Nataij',
+  Save: 'Save Karen',
+  Cancel: 'Cancel Karen',
+  Add: 'Naya Shamil Karen',
+  Edit: 'Tabdeeli',
+  Delete: 'Delete Karen',
+  Search: 'Talash Karen...',
+  Filter: 'Filter',
+  Print: 'Print Karen',
+  DownloadPDF: 'PDF Download',
+  SendWhatsApp: 'WhatsApp Bhejen',
+  Refresh: 'Refresh Karen',
+  Logout: 'Logout',
+  ThemeToggle: 'Theme Badlen',
+  Close: 'Band Karen',
+  Actions: 'Actions',
+  Status: 'Status',
+  All: 'Sab',
+  TotalStudents: 'Kul Talba',
+  TotalTeachers: 'Kul Asatza',
+  TodayAttendance: 'Aaj ki Hazri',
+  MonthlyFeeCollected: 'Is Mahine ki Wasooli',
+  PendingFees: 'Baqi Fees',
+  NetBalance: 'Net Balance',
+  Present: 'Hazir',
+  Absent: 'Ghair Hazir',
+  Late: 'Late',
+  Leave: 'Chutti',
+  AdminPanel: 'Admin Panel',
+  TeacherPanel: 'Teacher Panel',
+  RozKaHisab: 'Roz ka Hisab',
+  AajWasooli: 'Aaj ki Wasooli',
+  BaqiRaqam: 'Baqi Raqam',
+  HazriSharh: 'Hazri ki Sharh',
+  WelcomeBack: 'Khush Aamdeed',
+  SystemLogin: 'System Login',
+  SignIn: 'Portal me Login Karen',
+  ForgotPassword: 'ID ya Password Bhool Gaye?',
+  RecoveryLink: 'School band hai? Recovery yahan se karen',
+  CapsLockOn: 'Caps Lock ON hai — password ghalat ho sakta hai',
+  UsePinPad: 'PIN Pad Use Karen',
+  UseKeyboard: 'Keyboard Use Karen',
+};
+
 export function t(key: string, lang: Language = 'ur'): string {
-  if (TRANSLATIONS[key] && TRANSLATIONS[key][lang]) {
-    return TRANSLATIONS[key][lang];
+  if (lang === 'ru') {
+    return ROMAN_URDU[key] ?? TRANSLATIONS[key]?.en ?? key;
   }
-  return key;
+  if (TRANSLATIONS[key] && TRANSLATIONS[key][lang]) {
+    return TRANSLATIONS[key][lang] as string;
+  }
+  return TRANSLATIONS[key]?.en ?? key;
 }
