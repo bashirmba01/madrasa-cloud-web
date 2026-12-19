@@ -34,13 +34,33 @@ interface LoginViewProps {
 export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }) => {
   const { isDark, toggleTheme } = useTheme();
   const { language, setLanguage } = useLanguage();
-  const isEn = language === 'en';
-  const tr = (enText: string, urText: string, psText?: string, arText?: string) =>
-    language === 'ur' ? urText : language === 'ps' ? (psText || urText) : language === 'ar' ? (arText || urText) : enText;
+  const isRu = language === 'ru';
+  const isEn = language === 'en' || isRu;
+  const tr = (enText: string, urText: string, psText?: string, arText?: string, ruText?: string) =>
+    language === 'ru' ? (ruText || enText) : language === 'ur' ? urText : language === 'ps' ? (psText || urText) : language === 'ar' ? (arText || urText) : enText;
   const fontCls = isEn ? '' : 'font-urdu';
 
-  const [selectedRole, setSelectedRole] = useState<Role>('admin');
-  const [username, setUsername] = useState('');
+  // Smart login: remember last role + username on this device (never the password).
+  const remembered = (() => {
+    try {
+      const raw = localStorage.getItem('school_last_login');
+      return raw ? (JSON.parse(raw) as { role: Role; username: string }) : null;
+    } catch {
+      return null;
+    }
+  })();
+  const [selectedRole, setSelectedRole] = useState<Role>(remembered?.role ?? 'admin');
+  const [username, setUsername] = useState(remembered?.username ?? '');
+  const [capsLockOn, setCapsLockOn] = useState(false);
+  const [showPinPad, setShowPinPad] = useState((remembered?.role ?? 'admin') === 'student');
+
+  const rememberLogin = (role: Role, user: string) => {
+    try {
+      localStorage.setItem('school_last_login', JSON.stringify({ role, username: user }));
+    } catch {
+      /* storage unavailable — login still proceeds */
+    }
+  };
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -54,7 +74,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
   }, [settings.logoUrl, settings.loginBannerUrl]);
 
   // 2FA Flow State
-  const [step, setStep] = useState<'credentials' | '2fa'>('credentials');
+  const [step, setStep] = useState<'credentials' | '2fa' | 'changePassword'>('credentials');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [pendingUser, setPendingUser] = useState<User | null>(null);
   const [totpCode, setTotpCode] = useState('');
   const [isVerifying2Fa, setIsVerifying2Fa] = useState(false);
@@ -172,24 +194,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     setStep('credentials');
     setPendingUser(null);
     setErrorMessage('');
-    setUsername('');
+    setUsername(remembered?.role === role ? remembered.username : '');
     setPassword('');
-  };
-
-  const handleQuickFill = (role: Role) => {
-    setSelectedRole(role);
-    setStep('credentials');
-    setErrorMessage('');
-    if (role === 'admin') {
-      setUsername('admin');
-      setPassword('madrasa@123');
-    } else if (role === 'teacher') {
-      setUsername('teacher');
-      setPassword('teacher@123');
-    } else if (role === 'student') {
-      setUsername('STD-0001');
-      setPassword('1234');
-    }
+    setShowPinPad(role === 'student');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -266,6 +273,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
         return;
       }
 
+      // Seeded/default accounts must set a new password before entering.
+      if (user.mustChangePassword) {
+        setPendingUser(user);
+        setStep('changePassword');
+        setNewPassword('');
+        setConfirmNewPassword('');
+        setErrorMessage('');
+        return;
+      }
+
       // 2FA Security Gate
       if (user.twoFactorEnabled) {
         setPendingUser(user);
@@ -275,6 +292,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
       } else {
         // Direct Login without 2FA
         dataService.confirmLogin(user);
+        rememberLogin(selectedRole, username.trim());
         onLoginSuccess(user);
       }
     } else if (step === '2fa') {
@@ -301,7 +319,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
       setIsVerifying2Fa(false);
 
       if (result.valid) {
+        if (pendingUser.mustChangePassword) {
+          setStep('changePassword');
+          setNewPassword('');
+          setConfirmNewPassword('');
+          setErrorMessage('');
+          return;
+        }
         dataService.confirmLogin(pendingUser);
+        rememberLogin(selectedRole, pendingUser.username);
         onLoginSuccess(pendingUser);
       } else {
         setErrorMessage(
@@ -310,6 +336,36 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
             : 'غلط سیکیورٹی کوڈ! براہ کرم گوگل اتھینٹیکیٹر میں موجود تازہ ترین 6 ہندسوں کا کوڈ یا درست ہنگامی بیک اپ کوڈ درج کریں۔'
         );
       }
+    } else if (step === 'changePassword') {
+      if (!pendingUser) return;
+      if (newPassword.trim().length < 6) {
+        setErrorMessage(isEn ? 'New password must be at least 6 characters.' : 'نیا پاس ورڈ کم از کم 6 حروف کا ہو۔');
+        return;
+      }
+      if (newPassword.trim() !== confirmNewPassword.trim()) {
+        setErrorMessage(isEn ? 'Passwords do not match. Please re-enter.' : 'پاس ورڈ مماثل نہیں۔ دوبارہ درج کریں۔');
+        return;
+      }
+      if (newPassword.trim() === password.trim()) {
+        setErrorMessage(isEn ? 'New password must be different from the default password.' : 'نیا پاس ورڈ ڈیفالٹ پاس ورڈ سے مختلف ہو۔');
+        return;
+      }
+      const ok = dataService.setUserPassword(pendingUser.id, newPassword.trim());
+      if (!ok) {
+        setErrorMessage(isEn ? 'Could not save the new password. Please try again.' : 'نیا پاس ورڈ محفوظ نہیں ہو سکا۔ دوبارہ کوشش کریں۔');
+        return;
+      }
+      const finalUser: User = { ...pendingUser, password: '', mustChangePassword: false };
+      if (finalUser.twoFactorEnabled) {
+        setPendingUser(finalUser);
+        setStep('2fa');
+        setTotpCode('');
+        setErrorMessage('');
+        return;
+      }
+      dataService.confirmLogin(finalUser);
+      rememberLogin(selectedRole, finalUser.username);
+      onLoginSuccess(finalUser);
     }
   };
 
@@ -462,7 +518,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
             <div className="flex items-start justify-between gap-2 pb-2">
               <div className="space-y-1">
                 <h2 className={`text-2xl font-black text-stone-900 dark:text-stone-100 ${fontCls}`}>
-                  {tr('System Login', 'سسٹم لاگ ان', 'سیسټم ته ننوتل', 'تسجيل الدخول')}
+                  {tr('System Login', 'سسٹم لاگ ان', 'سیسټم ته ننوتل', 'تسجيل الدخول', 'System Login')}
                 </h2>
                 <p className={`text-xs text-stone-500 dark:text-stone-400 ${fontCls}`}>
                   {step === 'credentials'
@@ -482,6 +538,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                     className="bg-transparent text-xs font-bold outline-none cursor-pointer"
                   >
                     <option value="en" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-white">English</option>
+                    <option value="ru" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-white">Roman Urdu</option>
                     <option value="ur" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-white">اردو</option>
                     <option value="ps" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-white">پښتو</option>
                     <option value="ar" className="bg-white dark:bg-stone-900 text-stone-900 dark:text-white">العربية</option>
@@ -500,70 +557,42 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               </div>
             </div>
 
-            {/* 3 Role Tabs Switcher: Admin, Teacher, Student */}
-            {step === 'credentials' && (
-              <div className="mt-4 p-1 bg-stone-100 dark:bg-stone-800 rounded-2xl flex gap-1 border border-stone-200 dark:border-stone-700">
-                <button
-                  type="button"
-                  onClick={() => handleRoleTabChange('admin')}
-                  style={selectedRole === 'admin' ? theme.buttonStyle : undefined}
-                  className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    selectedRole === 'admin'
-                      ? 'text-white shadow-md'
-                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
-                  }`}
-                >
-                  <Crown className="h-3.5 w-3.5" />
-                  <span className={fontCls}>{tr('Admin', 'ایڈمن', 'اډمن', 'المدير')}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleRoleTabChange('teacher')}
-                  style={selectedRole === 'teacher' ? theme.buttonStyle : undefined}
-                  className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    selectedRole === 'teacher'
-                      ? 'text-white shadow-md'
-                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
-                  }`}
-                >
-                  <GraduationCap className="h-3.5 w-3.5" />
-                  <span className={fontCls}>{tr('Faculty', 'اساتذہ', 'استاذان', 'المعلم')}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleRoleTabChange('student')}
-                  style={selectedRole === 'student' ? theme.buttonStyle : undefined}
-                  className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    selectedRole === 'student'
-                      ? 'text-white shadow-md'
-                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
-                  }`}
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  <span className={fontCls}>{tr('Student', 'طالب علم', 'زده‌کوونکی', 'الطالب')}</span>
-                </button>
+            {/* Remembered school/user chip (smart login) */}
+            {step === 'credentials' && remembered?.username && (
+              <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="truncate">
+                  {tr('Welcome back', 'خوش آمدید', 'ښه راغلاست', 'مرحباً بعودتك', 'Khush Aamdeed')} — {remembered.username} · {isEn ? instituteNameEn : instituteNameUr}
+                </span>
               </div>
             )}
 
-            {/* Demo Fill Helper Pill (On localhost dev ONLY — never publish live credentials in cloud portals) */}
-            {step === 'credentials' && isLocalDev && (
-              <div className="mt-2 text-center">
-                <button
-                  type="button"
-                  onClick={() => handleQuickFill(selectedRole)}
-                  className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer inline-flex items-center gap-1"
-                >
-                  ⚡ {isEn ? 'Quick Fill Demo Credentials' : 'ڈیمو پاس ورڈ خودکار پر کریں'}:{' '}
-                  <strong className="underline">
-                    {selectedRole === 'admin'
-                      ? 'admin / madrasa@123'
-                      : selectedRole === 'teacher'
-                      ? 'teacher / teacher@123'
-                      : 'STD-0001 / 1234'}
-                  </strong>
-                </button>
+            {/* 3 Role Cards: Admin, Teacher, Student-Parent */}
+            {step === 'credentials' && (
+              <div className="mt-4 grid grid-cols-3 gap-2" role="radiogroup" aria-label={tr('Select your role', 'اپنا رول منتخب کریں', 'خپل رول وټاکئ', 'اختر دورك', 'Apna role muntakhib karen')}>
+                {([
+                  { role: 'admin' as Role, icon: Crown, title: tr('Admin', 'ایڈمن', 'اډمن', 'المدير', 'Admin'), sub: tr('Full control', 'مکمل کنٹرول', 'بشپړ کنټرول', 'تحكم كامل', 'Mukammal control') },
+                  { role: 'teacher' as Role, icon: GraduationCap, title: tr('Faculty', 'اساتذہ', 'استاذان', 'المعلم', 'Asatza'), sub: tr('Class & marks', 'کلاس و نمبرات', 'ټولګی او نمرې', 'الصف والدرجات', 'Class o number') },
+                  { role: 'student' as Role, icon: BookOpen, title: tr('Student', 'طالب علم', 'زده‌کوونکی', 'الطالب', 'Talib Ilm'), sub: tr('Parent portal', 'سرپرست پورٹل', 'د والدینو پورټل', 'بوابة ولي الأمر', 'Sarparast portal') },
+                ]).map(({ role, icon: RoleIcon, title, sub }) => (
+                  <button
+                    key={role}
+                    type="button"
+                    role="radio"
+                    aria-checked={selectedRole === role}
+                    onClick={() => handleRoleTabChange(role)}
+                    style={selectedRole === role ? theme.buttonStyle : undefined}
+                    className={`py-3 px-2 rounded-2xl text-xs font-bold transition-all flex flex-col items-center justify-center gap-1 cursor-pointer border focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                      selectedRole === role
+                        ? 'text-white shadow-lg border-transparent scale-[1.02]'
+                        : 'bg-stone-50 dark:bg-stone-800/80 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:border-emerald-400/60 hover:text-emerald-700 dark:hover:text-emerald-300'
+                    }`}
+                  >
+                    <RoleIcon className="h-5 w-5" />
+                    <span className={fontCls}>{title}</span>
+                    <span className={`text-[10px] font-semibold ${selectedRole === role ? 'text-white/85' : 'text-stone-400 dark:text-stone-500'} ${fontCls}`}>{sub}</span>
+                  </button>
+                ))}
               </div>
             )}
 
@@ -574,8 +603,50 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               </div>
             )}
 
-            {/* STEP 1: CREDENTIALS FORM */}
-            {step === 'credentials' ? (
+            {/* STEP: FORCED PASSWORD CHANGE (seeded/default accounts) */}
+            {step === 'changePassword' ? (
+              <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+                <p className={`text-xs font-semibold text-stone-600 dark:text-stone-300 ${fontCls}`}>
+                  {isEn
+                    ? 'This account still uses a default password. Set a new password to continue.'
+                    : 'یہ اکاؤنٹ اب بھی ڈیفالٹ پاس ورڈ پر ہے۔ آگے بڑھنے کے لیے نیا پاس ورڈ مقرر کریں۔'}
+                </p>
+                <div>
+                  <label className={`block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1 ${fontCls}`}>
+                    {tr('New Password *', 'نیا پاس ورڈ *', 'نوی پټنوم *', 'كلمة المرور الجديدة *')}
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#0A6B63]"
+                  />
+                </div>
+                <div>
+                  <label className={`block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1 ${fontCls}`}>
+                    {tr('Confirm New Password *', 'نیا پاس ورڈ دوبارہ *', 'نوی پټنوم بیا *', 'تأكيد كلمة المرور *')}
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#0A6B63]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-[#0A6B63] hover:bg-[#085750] text-white font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer"
+                >
+                  {isEn ? 'Save New Password & Continue' : 'نیا پاس ورڈ محفوظ کریں'}
+                </button>
+              </form>
+            ) : step === 'credentials' ? (
               <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
                 <div>
                   <label className={`block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1 ${fontCls}`}>
@@ -624,6 +695,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                       autoComplete="off"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
+                      onKeyUp={(e) => setCapsLockOn(e.getModifierState?.('CapsLock') ?? false)}
+                      onKeyDown={(e) => setCapsLockOn(e.getModifierState?.('CapsLock') ?? false)}
+                      onBlur={() => setCapsLockOn(false)}
                       placeholder="••••••••••••"
                       className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-10 py-2.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#0A6B63]"
                     />
@@ -636,6 +710,47 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                     </button>
                   </div>
                 </div>
+
+                {capsLockOn && (
+                  <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                    <Lock className="h-3.5 w-3.5" />
+                    {tr('Caps Lock is ON — your password may be wrong', 'Caps Lock آن ہے — پاس ورڈ غلط ہو سکتا ہے', 'Caps Lock فعال دی', 'Caps Lock مفعّل', 'Caps Lock ON hai — password ghalat ho sakta hai')}
+                  </p>
+                )}
+
+                {/* Numeric PIN pad for student/teacher quick entry */}
+                {selectedRole !== 'admin' && (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowPinPad((v) => !v)}
+                      className="text-[11px] font-bold text-[#0A6B63] dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      {showPinPad
+                        ? tr('Use keyboard instead', 'کی بورڈ استعمال کریں', 'کیبورډ وکاروئ', 'استخدم لوحة المفاتيح', 'Keyboard use karen')
+                        : tr('Use PIN pad', 'PIN پیڈ استعمال کریں', 'PIN پیډ وکاروئ', 'استخدم لوحة PIN', 'PIN pad use karen')}
+                    </button>
+                    {showPinPad && (
+                      <div className="grid grid-cols-3 gap-1.5 max-w-[220px] mx-auto" aria-label="PIN pad">
+                        {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) => (
+                          <button
+                            key={k}
+                            type="button"
+                            aria-label={k === '⌫' ? 'Backspace' : k === 'C' ? 'Clear' : `Digit ${k}`}
+                            onClick={() => {
+                              if (k === 'C') setPassword('');
+                              else if (k === '⌫') setPassword((p) => p.slice(0, -1));
+                              else setPassword((p) => (p.length < 16 ? p + k : p));
+                            }}
+                            className="pin-key py-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm font-black text-stone-800 dark:text-stone-100 hover:border-emerald-400/70 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-400"
+                          >
+                            {k}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Role Specific Security Info Box */}
                 {selectedRole === 'admin' ? (
@@ -675,9 +790,19 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                   style={theme.buttonStyle}
                   className={`w-full py-3 rounded-xl hover:brightness-110 text-white font-bold text-xs shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer mt-2 ${fontCls}`}
                 >
-                  <span>{tr('Sign In to Portal', 'پورٹل میں لاگ ان کریں', 'سیسټم ته ننوځئ', 'تسجيل الدخول')}</span>
+                  <span>{tr('Sign In to Portal', 'پورٹل میں لاگ ان کریں', 'سیسټم ته ننوځئ', 'تسجيل الدخول', 'Portal me login karen')}</span>
                   <ArrowRight className="h-4 w-4 rtl:rotate-180" />
                 </button>
+
+                <p className="text-center text-[11px] text-stone-500 dark:text-stone-400">
+                  <button
+                    type="button"
+                    onClick={handleOpenRecovery}
+                    className="font-bold text-[#0A6B63] dark:text-emerald-400 hover:underline cursor-pointer"
+                  >
+                    {tr('Locked out? Recover your account here', 'اکاؤنٹ بند ہے؟ یہاں سے بحال کریں', 'حساب بند دی؟ دلته یې بیرته ترلاسه کړئ', 'هل تم إغلاق الحساب؟ استعده هنا', 'School band hai? Recovery yahan se karen')}
+                  </button>
+                </p>
               </form>
             ) : (
               /* STEP 2: 2FA AUTHENTICATOR VERIFICATION */
