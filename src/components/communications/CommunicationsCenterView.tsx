@@ -426,7 +426,7 @@ export const CommunicationsCenterView: React.FC = () => {
 
           <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
+              <table className="w-full min-w-[640px] text-xs text-left sticky-first-col">
                 <thead className="bg-stone-50 dark:bg-stone-800/60 border-b border-stone-200 dark:border-stone-800 font-bold text-stone-500 uppercase">
                   <tr>
                     <th className="py-3 px-4">{isEn ? 'Recipient' : 'وصول کنندہ'}</th>
@@ -439,6 +439,16 @@ export const CommunicationsCenterView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                  {filteredSms.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-12 px-4 text-center text-stone-400 text-xs">
+                        <span className="block text-2xl mb-2">📭</span>
+                        {smsAlerts.length === 0
+                          ? (isEn ? 'No SMS or WhatsApp alerts sent yet. Click "Dispatch SMS / WhatsApp" to send your first alert to parents.' : 'ابھی کوئی ایس ایم ایس یا واٹس ایپ الرٹ نہیں بھیجا گیا۔ پہلا الرٹ بھیجنے کے لیے "نیا الرٹ بھیجیں" پر کلک کریں۔')
+                          : (isEn ? 'No messages match your search or filter. Try clearing the search.' : 'آپ کی تلاش یا فلٹر سے کوئی پیغام نہیں ملا۔ تلاش صاف کر کے دوبارہ دیکھیں۔')}
+                      </td>
+                    </tr>
+                  )}
                   {filteredSms.map((item) => {
                     const phoneStr = item.phone || item.recipientPhone || '';
                     const cleanPhone = phoneStr.replace(/[^0-9]/g, '');
@@ -575,11 +585,12 @@ export const CommunicationsCenterView: React.FC = () => {
       {/* MODAL 1: NEW CIRCULAR NOTICE */}
       {isNewNoticeModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 dark:border-stone-800">
-            <h2 className="text-base font-black text-stone-900 dark:text-stone-100 mb-4">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-stone-200 dark:border-stone-800">
+            <h2 className="shrink-0 text-base font-black text-stone-900 dark:text-stone-100 px-6 pt-6 pb-3">
               {isEn ? 'Publish School Notice / Circular' : 'نیا کیمپس نوٹس شائع کریں'}
             </h2>
-            <form onSubmit={handleCreateNotice} className="space-y-3 text-xs">
+            <form onSubmit={handleCreateNotice} className="flex flex-col flex-1 min-h-0 text-xs">
+              <div className="flex-1 overflow-y-auto min-h-0 px-6 pb-4 space-y-3">
               <div>
                 <label className="font-bold text-stone-500 block mb-1">Title (English)</label>
                 <input
@@ -640,7 +651,8 @@ export const CommunicationsCenterView: React.FC = () => {
                   className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-3 border-t">
+              </div>
+              <div className="shrink-0 flex flex-wrap justify-end gap-2 px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
                 <button
                   type="button"
                   onClick={() => setIsNewNoticeModal(false)}
@@ -663,11 +675,12 @@ export const CommunicationsCenterView: React.FC = () => {
       {/* MODAL 2: SEND SMS / WHATSAPP */}
       {isSendSmsModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 dark:border-stone-800">
-            <h2 className="text-base font-black text-stone-900 dark:text-stone-100 mb-4">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-stone-200 dark:border-stone-800">
+            <h2 className="shrink-0 text-base font-black text-stone-900 dark:text-stone-100 px-6 pt-6 pb-3">
               {isEn ? 'Dispatch SMS & WhatsApp Alert' : 'ایس ایم ایس و واٹس ایپ الرٹ بھیجیں'}
             </h2>
-            <form onSubmit={handleSendSms} className="space-y-3 text-xs">
+            <form onSubmit={handleSendSms} className="flex flex-col flex-1 min-h-0 text-xs">
+              <div className="flex-1 overflow-y-auto min-h-0 px-6 pb-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-stone-500 block mb-1">Alert Type</label>
@@ -732,7 +745,8 @@ export const CommunicationsCenterView: React.FC = () => {
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t">
+              </div>
+              <div className="shrink-0 flex flex-wrap justify-end gap-2 px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
                 <button
                   type="button"
                   onClick={() => setIsSendSmsModal(false)}
@@ -755,11 +769,12 @@ export const CommunicationsCenterView: React.FC = () => {
       {/* MODAL 3: ASSIGN HOMEWORK DIARY */}
       {isAddDiaryModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 dark:border-stone-800">
-            <h2 className="text-base font-black text-stone-900 dark:text-stone-100 mb-4">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-stone-200 dark:border-stone-800">
+            <h2 className="shrink-0 text-base font-black text-stone-900 dark:text-stone-100 px-6 pt-6 pb-3">
               {isEn ? 'Assign Class Homework / Diary Entry' : 'روزانہ ہوم ورک ڈائری کا اندراج'}
             </h2>
-            <form onSubmit={handleSaveDiary} className="space-y-3 text-xs">
+            <form onSubmit={handleSaveDiary} className="flex flex-col flex-1 min-h-0 text-xs">
+              <div className="flex-1 overflow-y-auto min-h-0 px-6 pb-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-stone-500 block mb-1">Select Class</label>
@@ -847,7 +862,8 @@ export const CommunicationsCenterView: React.FC = () => {
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t">
+              </div>
+              <div className="shrink-0 flex flex-wrap justify-end gap-2 px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
                 <button
                   type="button"
                   onClick={() => setIsAddDiaryModal(false)}
