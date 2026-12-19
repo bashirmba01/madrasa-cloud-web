@@ -57,18 +57,22 @@ export const Sparkline: React.FC<{ values: number[]; stroke?: string; fill?: str
  * polyline read as flat dots when most days were zero). Hidden when
  * the series has fewer than 2 points or no positive value.
  */
-export const BarSparkline: React.FC<{ values: number[]; barClass?: string; height?: number; signed?: boolean }> = ({
+export const BarSparkline: React.FC<{ values: number[]; barClass?: string; height?: number; signed?: boolean; locked?: boolean }> = ({
   values,
   barClass = 'bg-emerald-500',
   height = 28,
   signed = false,
+  locked = false,
 }) => {
   const clean = values.map((v) => (Number.isFinite(v) ? (signed ? v : Math.max(0, v)) : 0));
   const max = Math.max(...clean.map((v) => Math.abs(v)), 0);
   // Round-14: an all-zero / too-short series (locked figures, fresh
   // tenant) renders shaped skeleton bars instead of nothing — a blank
   // card body reads as broken; skeleton bars read as "data hidden".
-  if (clean.length < 2 || max <= 0) {
+  // Round-16: `locked` forces the skeleton shape even when real data
+  // exists (figures are PIN-hidden, so the bars must not leak the
+  // shape either) — and callers must always render the row.
+  if (locked || clean.length < 2 || max <= 0) {
     const skeleton = [0.45, 0.7, 0.35, 0.85, 0.55, 0.95, 0.6];
     return (
       <div className="flex items-end gap-[3px] max-w-full overflow-hidden" style={{ height }} aria-hidden="true" data-sparkline-skeleton="true">
@@ -94,6 +98,26 @@ export const BarSparkline: React.FC<{ values: number[]; barClass?: string; heigh
 export interface TrendPoint {
   label: string;
   value: number | null; // null = no data that day (gap, never fabricated)
+}
+
+/**
+ * Accessible summary for a trend chart (Round-16). The SVG aria-label
+ * must describe the DATA when marks exist — previously it always
+ * carried the empty-state label, so screen readers (and retest alt
+ * text) read "Weekend — no attendance marked" over a chart with a
+ * 100% dot. Returns null when there is no data (caller falls back to
+ * the empty label).
+ */
+export function trendAriaLabel(
+  points: TrendPoint[],
+  formatValue: (v: number) => string,
+  noun = 'days marked'
+): string | null {
+  const present = points.filter((p) => p.value !== null);
+  if (present.length === 0) return null;
+  const latest = present[present.length - 1];
+  const summary = present.map((p) => `${p.label} ${formatValue(p.value as number)}`).join(', ');
+  return `${present.length} of ${points.length} ${noun}; latest ${latest.label} ${formatValue(latest.value as number)}; ${summary}`;
 }
 
 /** 7-day trend line with dots + day labels; null values break the line. */
@@ -133,7 +157,7 @@ export const TrendLine: React.FC<{
   }
   if (current.length > 1) segments.push(current.join(' '));
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="block w-full max-w-full overflow-hidden" role="img" aria-label={emptyLabel}>
+    <svg viewBox={`0 0 ${width} ${height}`} className="block w-full max-w-full overflow-hidden" role="img" aria-label={trendAriaLabel(points, formatValue) ?? emptyLabel}>
       {[0.25, 0.5, 0.75, 1].map((f) => (
         <line key={f} x1={padL} x2={width - padR} y1={padT + plotH * (1 - f)} y2={padT + plotH * (1 - f)} stroke="currentColor" strokeOpacity="0.08" strokeWidth="1" />
       ))}
