@@ -71,7 +71,7 @@ export const BarSparkline: React.FC<{ values: number[]; barClass?: string; heigh
   if (clean.length < 2 || max <= 0) {
     const skeleton = [0.45, 0.7, 0.35, 0.85, 0.55, 0.95, 0.6];
     return (
-      <div className="flex items-end gap-[3px]" style={{ height }} aria-hidden="true" data-sparkline-skeleton="true">
+      <div className="flex items-end gap-[3px] max-w-full overflow-hidden" style={{ height }} aria-hidden="true" data-sparkline-skeleton="true">
         {skeleton.map((r, i) => (
           <div key={i} className="w-[5px] rounded-sm bg-stone-300/70 dark:bg-white/15" style={{ height: Math.max(4, Math.round(r * height)) }} />
         ))}
@@ -79,7 +79,7 @@ export const BarSparkline: React.FC<{ values: number[]; barClass?: string; heigh
     );
   }
   return (
-    <div className="flex items-end gap-[3px]" style={{ height }} aria-hidden="true">
+    <div className="flex items-end gap-[3px] max-w-full overflow-hidden" style={{ height }} aria-hidden="true">
       {clean.map((v, i) => (
         <div
           key={i}
@@ -107,8 +107,10 @@ export const TrendLine: React.FC<{
   const present = points.filter((p) => p.value !== null);
   if (present.length === 0) return <ChartEmptyState label={emptyLabel} />;
   const width = 560;
-  const padL = 8;
-  const padR = 8;
+  // Side padding keeps the first/last value+day labels inside the
+  // viewBox on narrow screens (labels are middle-anchored).
+  const padL = 30;
+  const padR = 30;
   const padT = 14;
   const padB = 22;
   const plotW = width - padL - padR;
@@ -131,7 +133,7 @@ export const TrendLine: React.FC<{
   }
   if (current.length > 1) segments.push(current.join(' '));
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="w-full" role="img" aria-label={emptyLabel}>
+    <svg viewBox={`0 0 ${width} ${height}`} className="block w-full max-w-full overflow-hidden" role="img" aria-label={emptyLabel}>
       {[0.25, 0.5, 0.75, 1].map((f) => (
         <line key={f} x1={padL} x2={width - padR} y1={padT + plotH * (1 - f)} y2={padT + plotH * (1 - f)} stroke="currentColor" strokeOpacity="0.08" strokeWidth="1" />
       ))}
@@ -142,14 +144,14 @@ export const TrendLine: React.FC<{
         c.y === null ? null : (
           <g key={i}>
             <circle cx={c.x} cy={c.y} r="3.5" fill={stroke} stroke="var(--chart-dot-ring)" strokeWidth="1.5" />
-            <text x={c.x} y={Math.max(9, c.y - 7)} textAnchor="middle" fontSize="9" fontWeight="700" fill="currentColor" opacity="0.75">
+            <text x={c.x} y={Math.max(11, c.y - 7)} textAnchor="middle" fontSize="11" fontWeight="700" fill="currentColor" opacity="0.75">
               {formatValue(c.value as number)}
             </text>
           </g>
         )
       )}
       {coords.map((c, i) => (
-        <text key={`l${i}`} x={c.x} y={height - 6} textAnchor="middle" fontSize="9" fontWeight="600" fill="currentColor" opacity="0.55">
+        <text key={`l${i}`} x={c.x} y={height - 6} textAnchor="middle" fontSize="11" fontWeight="600" fill="currentColor" opacity="0.55">
           {c.label}
         </text>
       ))}
@@ -175,16 +177,16 @@ export const MiniBars: React.FC<{ rows: MiniBarRow[]; emptyLabel: string; barCla
     <div className="space-y-2">
       {rows.map((r) => (
         <div key={r.label} className="flex items-center gap-2 text-[11px]">
-          <span className="w-28 shrink-0 truncate font-semibold text-stone-600 dark:text-stone-300" title={r.label}>
+          <span className="w-20 sm:w-28 shrink-0 truncate font-semibold text-stone-600 dark:text-stone-300" title={r.label}>
             {r.label}
           </span>
-          <div className="h-3.5 flex-1 overflow-hidden rounded-full bg-stone-100 dark:bg-white/[0.06]">
+          <div className="h-3.5 flex-1 min-w-0 overflow-hidden rounded-full bg-stone-100 dark:bg-white/[0.06]">
             <div
               className={`h-full rounded-full ${barClass} transition-all duration-500`}
               style={{ width: `${Math.max(3, Math.round((r.value / max) * 100))}%` }}
             />
           </div>
-          <span className="w-20 shrink-0 text-end font-bold tabular-nums text-stone-700 dark:text-stone-200">{r.display}</span>
+          <span className="w-16 sm:w-20 shrink-0 text-end font-bold tabular-nums text-stone-700 dark:text-stone-200">{r.display}</span>
         </div>
       ))}
     </div>
