@@ -264,8 +264,8 @@ export const FamilyAccountsView: React.FC = () => {
                                 </span>
                               )}
                             </div>
-                            <div className="text-[10px] text-stone-500">
-                              {child.admissionNo} • {child.className || 'Class'}
+                            <div className="text-[10px] text-stone-500 dark:text-stone-400">
+                              {child.admissionNo} • {dataService.getClasses().find((c) => c.id === child.classId)?.name || child.className || 'Class'}
                             </div>
                           </div>
                         </div>
@@ -332,8 +332,8 @@ export const FamilyAccountsView: React.FC = () => {
 
       {/* Family Detail Drawer / Modal */}
       {selectedFamily && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-stone-200 dark:border-stone-800 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start sm:items-center justify-center overflow-y-auto p-4">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-stone-200 dark:border-stone-800 max-h-[92dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between pb-4 border-b border-stone-100 dark:border-stone-800">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white font-black flex items-center justify-center">
@@ -453,8 +453,8 @@ export const FamilyAccountsView: React.FC = () => {
 
       {/* Printable Unified Family Fee Challan Preview Modal (P1-6) */}
       {printingFamily && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white text-black rounded-2xl shadow-2xl max-w-3xl w-full overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-start justify-center p-4 overflow-y-auto">
+          <div className="bg-white text-black rounded-2xl shadow-2xl max-w-3xl w-full overflow-hidden my-auto">
             <div className="preserve-dark print:hidden flex items-center justify-between px-6 py-3 bg-stone-900 text-white">
               <span className="text-xs font-black tracking-wide">Unified Family Fee Challan Preview — {printingFamily.familyId}</span>
               <div className="flex items-center gap-2">
