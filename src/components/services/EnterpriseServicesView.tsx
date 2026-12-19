@@ -81,17 +81,100 @@ export const EnterpriseServicesView: React.FC = () => {
   };
 
   const handleRunDiagnostics = () => {
+    // Round-15 D14: real integrity checks over live data (the old audit
+    // returned hardcoded passes without inspecting anything).
     setDiagnosticRunning(true);
     setTimeout(() => {
-      setDiagnosticResults([
-        { label: 'Database Schema & Tables', passed: true, desc: 'Students, Teachers, Classes, Fees, Timetable intact' },
-        { label: 'Cloud API Connectivity', passed: true, desc: 'Ping 28ms to Oxford Cloud Gateway node' },
-        { label: 'PWA Offline Storage Cache', passed: true, desc: 'Full offline readiness verified' },
-        { label: 'Role Security & Isolation', passed: true, desc: 'Strict scoping enforced between Admin, Faculty, and Students' },
-        { label: 'Currency & Billing Matrix', passed: true, desc: 'Multi-currency format verified with active locale' },
-      ]);
+      try {
+        const students = dataService.getStudents();
+        const classes = dataService.getClasses();
+        const fees = dataService.getFees();
+        const teachers = dataService.getTeachers();
+        const classIds = new Set(classes.map((c) => c.id));
+        const studentIds = new Set(students.map((s) => s.id));
+        const orphanClass = students.filter((s) => s.classId && !classIds.has(s.classId)).length;
+        const orphanFees = fees.filter((f) => !studentIds.has(f.studentId)).length;
+        const admSeen = new Map<string, number>();
+        for (const s of students) {
+          const k = String(s.admissionNo || '').trim().toLowerCase();
+          if (k) admSeen.set(k, (admSeen.get(k) || 0) + 1);
+        }
+        const dupAdm = [...admSeen.values()].filter((n) => n > 1).length;
+        const noPhone = students.filter((s) => !(s.guardianPhone || s.phone || s.whatsapp)).length;
+        const results = [
+          {
+            label: isEn ? 'Record Counts' : 'ریکارڈز کی تعداد',
+            passed: true,
+            desc: isEn
+              ? `${students.length} students · ${teachers.length} teachers · ${classes.length} classes · ${fees.length} fee records`
+              : `${students.length} طلبہ · ${teachers.length} اساتذہ · ${classes.length} کلاسیں · ${fees.length} فیس ریکارڈز`,
+          },
+          {
+            label: isEn ? 'Class References' : 'کلاس حوالے',
+            passed: orphanClass === 0,
+            desc:
+              orphanClass === 0
+                ? isEn
+                  ? 'Every student points at an existing class'
+                  : 'ہر طالب علم موجودہ کلاس سے منسلک ہے'
+                : isEn
+                ? `${orphanClass} student(s) reference a missing class`
+                : `${orphanClass} طلبہ غائب کلاس کی طرف اشارہ کرتے ہیں`,
+          },
+          {
+            label: isEn ? 'Fee Record Links' : 'فیس ریکارڈ روابط',
+            passed: orphanFees === 0,
+            desc:
+              orphanFees === 0
+                ? isEn
+                  ? 'Every fee record belongs to an existing student'
+                  : 'ہر فیس ریکارڈ موجودہ طالب علم کا ہے'
+                : isEn
+                ? `${orphanFees} fee record(s) reference a missing student`
+                : `${orphanFees} فیس ریکارڈز غائب طالب علم کی طرف اشارہ کرتے ہیں`,
+          },
+          {
+            label: isEn ? 'Admission Numbers' : 'داخلہ نمبر',
+            passed: dupAdm === 0,
+            desc:
+              dupAdm === 0
+                ? isEn
+                  ? 'No duplicate admission numbers'
+                  : 'کوئی دہرایا داخلہ نمبر نہیں'
+                : isEn
+                ? `${dupAdm} admission number(s) are duplicated`
+                : `${dupAdm} داخلہ نمبر دہرائے گئے ہیں`,
+          },
+          {
+            label: isEn ? 'Guardian Phones' : 'سرپرست فون',
+            passed: noPhone === 0,
+            desc:
+              noPhone === 0
+                ? isEn
+                  ? 'Every student has a guardian phone'
+                  : 'ہر طالب علم کا سرپرست فون موجود ہے'
+                : isEn
+                ? `${noPhone} student(s) have no guardian phone`
+                : `${noPhone} طلبہ کا سرپرست فون موجود نہیں`,
+          },
+        ];
+        setDiagnosticResults(results);
+        const issues = results.filter((r) => !r.passed).length;
+        dataService.addAuditLog(
+          'System Audit',
+          issues === 0 ? 'Integrity audit passed all checks' : `Integrity audit found ${issues} issue group(s)`
+        );
+      } catch (err) {
+        setDiagnosticResults([
+          {
+            label: isEn ? 'Audit Failed' : 'آڈٹ ناکام',
+            passed: false,
+            desc: err instanceof Error ? err.message : String(err),
+          },
+        ]);
+      }
       setDiagnosticRunning(false);
-    }, 900);
+    }, 300);
   };
 
   const handleBulkImport = () => {
@@ -665,7 +748,11 @@ export const EnterpriseServicesView: React.FC = () => {
                   <div className="space-y-2 pt-1">
                     {diagnosticResults.map((r, idx) => (
                       <div key={idx} className="flex items-start gap-2 text-xs">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                        {r.passed ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                        ) : (
+                          <span className="w-3.5 h-3.5 shrink-0 mt-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black flex items-center justify-center">!</span>
+                        )}
                         <div>
                           <span className="font-bold text-stone-800 dark:text-stone-200">{r.label}</span>
                           <p className="text-[10px] text-stone-400">{r.desc}</p>
@@ -763,7 +850,7 @@ export const EnterpriseServicesView: React.FC = () => {
                     />
                   </div>
 
-                  <div className="flex justify-end pt-2">
+                  <div className="flex flex-wrap justify-end pt-2">
                     <button
                       type="submit"
                       className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg cursor-pointer"
