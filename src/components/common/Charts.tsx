@@ -64,9 +64,20 @@ export const BarSparkline: React.FC<{ values: number[]; barClass?: string; heigh
   signed = false,
 }) => {
   const clean = values.map((v) => (Number.isFinite(v) ? (signed ? v : Math.max(0, v)) : 0));
-  if (clean.length < 2) return null;
-  const max = Math.max(...clean.map((v) => Math.abs(v)));
-  if (max <= 0) return null;
+  const max = Math.max(...clean.map((v) => Math.abs(v)), 0);
+  // Round-14: an all-zero / too-short series (locked figures, fresh
+  // tenant) renders shaped skeleton bars instead of nothing — a blank
+  // card body reads as broken; skeleton bars read as "data hidden".
+  if (clean.length < 2 || max <= 0) {
+    const skeleton = [0.45, 0.7, 0.35, 0.85, 0.55, 0.95, 0.6];
+    return (
+      <div className="flex items-end gap-[3px]" style={{ height }} aria-hidden="true" data-sparkline-skeleton="true">
+        {skeleton.map((r, i) => (
+          <div key={i} className="w-[5px] rounded-sm bg-stone-300/70 dark:bg-white/15" style={{ height: Math.max(4, Math.round(r * height)) }} />
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="flex items-end gap-[3px]" style={{ height }} aria-hidden="true">
       {clean.map((v, i) => (
