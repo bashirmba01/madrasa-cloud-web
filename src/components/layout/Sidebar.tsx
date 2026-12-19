@@ -179,7 +179,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onError={() => setLogoError(true)}
                   />
                 ) : (
-                  <GraduationCap className="h-6 w-6 text-emerald-400" />
+                  <GraduationCap className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
                 )}
               </div>
             </div>
@@ -215,7 +215,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ) : role === 'student' ? (
               <BookOpen className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
             ) : (
-              <GraduationCap className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+              <GraduationCap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-500 shrink-0" />
             )}
             {role === 'admin' ? t('AdminPanel') : role === 'student' ? (isEn ? 'Student Portal' : 'پورٹل طالب علم') : t('TeacherPanel')}
           </span>
@@ -297,7 +297,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {collapsed ? null : isActive ? (
                     <span className="h-1.5 w-1.5 rounded-full bg-amber-300 dark:bg-[#39FFC8] shadow-[0_0_8px_#39FFC8] shrink-0" />
                   ) : (
-                    <ChevronLeft className="h-3.5 w-3.5 text-stone-300 dark:text-stone-600 opacity-0 group-hover:opacity-100 transition-opacity rtl:rotate-0 rotate-180 shrink-0" />
+                    <ChevronLeft className="h-3.5 w-3.5 text-stone-400 dark:text-stone-500 opacity-0 group-hover:opacity-100 transition-opacity rtl:rotate-0 rotate-180 shrink-0" />
                   )}
                 </button>
               );
@@ -310,7 +310,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {!collapsed && (
       <div
         onClick={() => onTabChange(role === 'student' ? 'fees' : 'reports')}
-        className="mx-3 mb-2 p-3 rounded-2xl bg-gradient-to-br from-[#0e1b16] to-[#08100d] border border-lime-400/25 text-white cursor-pointer hover:border-lime-400/55 transition-all shadow-lg relative z-10"
+        className="preserve-dark mx-3 mb-2 p-3 rounded-2xl bg-gradient-to-br from-[#0e1b16] to-[#08100d] border border-lime-400/25 text-white cursor-pointer hover:border-lime-400/55 transition-all shadow-lg relative z-10"
       >
         <div className="flex items-center justify-between text-[10px] font-mono text-stone-400">
           <span>{isEn ? 'Campus Cloud' : 'کیمپس کلاؤڈ'}</span>
