@@ -74,10 +74,35 @@ export const Topbar: React.FC<TopbarProps> = ({
   const { language } = useLanguage();
   const isEn = language === 'en';
   const isRu = language === 'ru';
+  // D20: Urdu mode shows Urdu-formatted dates (Urdu month names + numerals).
+  const isUrduScript = language === 'ur' || language === 'ps' || language === 'ar';
+  const displayDates = React.useMemo(() => {
+    if (!isUrduScript) return { hijri, gregorian };
+    try {
+      const now = new Date();
+      const urGregorian = new Intl.DateTimeFormat('ur-PK', {
+        timeZone: 'Asia/Karachi',
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(now);
+      const urHijri = new Intl.DateTimeFormat('ur-PK-u-ca-islamic-umalqura', {
+        timeZone: 'Asia/Karachi',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(now);
+      return { hijri: urHijri, gregorian: urGregorian };
+    } catch {
+      return { hijri, gregorian };
+    }
+  }, [isUrduScript, hijri, gregorian]);
 
   // Global search (Ctrl+K): modules + students/teachers by name or ID.
   const [searchQuery, setSearchQuery] = React.useState('');
   const [searchOpen, setSearchOpen] = React.useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = React.useState(false);
   const [activeHit, setActiveHit] = React.useState(0);
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const searchWrapRef = React.useRef<HTMLDivElement>(null);
@@ -86,8 +111,11 @@ export const Topbar: React.FC<TopbarProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
+        setMobileSearchOpen(true);
+        setTimeout(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }, 50);
         setSearchOpen(true);
       }
     };
@@ -152,11 +180,11 @@ export const Topbar: React.FC<TopbarProps> = ({
   };
 
   return (
-    <header className="no-print sticky top-0 z-20 w-full bg-white/95 dark:bg-[#061412]/95 border-b border-stone-200/80 dark:border-emerald-950/80 backdrop-blur-sm px-3 sm:px-4 lg:px-8 py-3 flex items-center justify-between gap-2 sm:gap-4 transition-colors shadow-2xs">
+    <header className="no-print sticky top-0 z-20 w-full bg-white/95 dark:bg-[#061412]/95 border-b border-stone-200/80 dark:border-emerald-950/80 backdrop-blur-sm px-3 sm:px-4 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-4 transition-colors shadow-2xs">
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
           onClick={onOpenMobileMenu}
-          className="md:hidden p-2 rounded-xl text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/60 focus:outline-none cursor-pointer"
+          className="md:hidden p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-emerald-950/60 focus:outline-none cursor-pointer" aria-label={isEn || isRu ? "Open menu" : "مینیو کھولیں"}
         >
           <Menu className="h-5 w-5" />
         </button>
@@ -179,7 +207,8 @@ export const Topbar: React.FC<TopbarProps> = ({
         )}
 
         <div className="min-w-0">
-          <h1 className="text-base sm:text-lg xl:text-xl font-black tracking-tight text-stone-900 dark:text-[#9CFFE3] font-serif drop-shadow-xs truncate max-w-[145px] sm:max-w-[260px] lg:max-w-[320px] xl:max-w-none">
+          {/* D20: header titles wrap instead of truncating; mobile width caps kept */}
+          <h1 className="text-sm sm:text-lg xl:text-xl font-black tracking-tight text-stone-900 dark:text-[#9CFFE3] font-serif drop-shadow-xs leading-snug break-words max-w-[118px] sm:max-w-[260px] lg:max-w-[320px] xl:max-w-none">
             {title}
           </h1>
           {subtitle && (
@@ -219,7 +248,7 @@ export const Topbar: React.FC<TopbarProps> = ({
       </div>
 
       {/* Global search */}
-      <div ref={searchWrapRef} className="relative hidden sm:block w-44 lg:w-64 xl:w-80 shrink-0">
+      <div ref={searchWrapRef} className={`relative order-3 w-full sm:order-none sm:w-44 lg:w-64 xl:w-80 sm:shrink-0 ${mobileSearchOpen ? "block" : "hidden"} sm:block`}>
         <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400 dark:text-stone-500 pointer-events-none" />
         <input
           ref={searchInputRef}
@@ -290,14 +319,28 @@ export const Topbar: React.FC<TopbarProps> = ({
         )}
       </div>
 
-      <div className="flex items-center gap-3 sm:gap-4">
+      <div className="flex items-center gap-2 sm:gap-4 shrink-0">
         {/* Islamic & Gregorian Date Display Capsule */}
         <div className="hidden md:flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-gradient-to-r from-emerald-50 via-teal-50 to-amber-50/50 dark:from-emerald-950/60 dark:via-teal-950/50 dark:to-stone-900/60 border border-emerald-300/70 dark:border-emerald-500/30 text-xs text-emerald-900 dark:text-[#39FFC8] shadow-xs">
           <Calendar className="h-3.5 w-3.5 text-emerald-600 dark:text-[#39FFC8] shrink-0" />
-          <span className="font-bold">{hijri}</span>
+          <span className="font-bold">{displayDates.hijri}</span>
           <span className="text-emerald-400 dark:text-emerald-600">•</span>
-          <span className="text-stone-600 dark:text-stone-300 text-[11px] font-sans">{gregorian}</span>
+          <span className="text-stone-600 dark:text-stone-300 text-[11px] font-sans">{displayDates.gregorian}</span>
         </div>
+
+        {/* Mobile search toggle (search field expands to a full-width row) */}
+        <button
+          type="button"
+          onClick={() => {
+            setMobileSearchOpen((v) => !v);
+            setTimeout(() => searchInputRef.current?.focus(), 50);
+          }}
+          aria-label={isEn || isRu ? 'Search' : 'تلاش'}
+          aria-expanded={mobileSearchOpen}
+          className="sm:hidden p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-stone-100/80 dark:bg-emerald-950/40 border border-stone-200/80 dark:border-emerald-900/60 text-stone-700 dark:text-stone-200 transition-all cursor-pointer"
+        >
+          <Search className="h-4.5 w-4.5" />
+        </button>
 
         {/* Topbar Quick AI Assistant Button */}
         {settings?.enableAiTopbarButton !== false && (
@@ -306,7 +349,7 @@ export const Topbar: React.FC<TopbarProps> = ({
             onClick={() => {
               window.dispatchEvent(new CustomEvent('open_school_ai'));
             }}
-            className="group relative flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-900/20 hover:shadow-emerald-500/40 hover:scale-105 active:scale-95 transition-all cursor-pointer border border-emerald-400/40 shrink-0"
+            className="group relative flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[40px] rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-900/20 hover:shadow-emerald-500/40 hover:scale-105 active:scale-95 transition-all cursor-pointer border border-emerald-400/40 shrink-0"
             title={isEn ? "Open AI Assistant (کوئیک AI اسسٹنٹ)" : "اسکول AI اسسٹنٹ کھولیں"}
           >
             <span className="absolute -inset-0.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 opacity-40 blur-xs group-hover:opacity-80 transition duration-300 pointer-events-none" />
@@ -346,7 +389,7 @@ export const Topbar: React.FC<TopbarProps> = ({
             <button
               onClick={onLogout}
               title="لاگ آؤٹ (Logout)"
-              className="p-2 rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:shadow-[0_0_12px_rgba(244,63,94,0.3)] transition-all ms-1 cursor-pointer"
+              className="hidden sm:flex p-2 min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:shadow-[0_0_12px_rgba(244,63,94,0.3)] transition-all ms-1 cursor-pointer"
             >
               <LogOut className="h-4 w-4" />
             </button>

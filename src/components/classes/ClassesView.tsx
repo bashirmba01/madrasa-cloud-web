@@ -327,7 +327,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
       {/* ── Add Class Modal ────────────────────────────────────────────────── */}
       {isAddOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-stone-200 dark:border-stone-800">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg max-h-[92dvh] overflow-y-auto border border-stone-200 dark:border-stone-800">
             <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
                 نئی کلاس کا اندراج (Add Class)
@@ -342,7 +342,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
 
             <form onSubmit={handleAddSubmit} className="p-6 space-y-4">
               {renderFormFields(addForm, setAddForm as React.Dispatch<React.SetStateAction<typeof emptyForm>>)}
-              <div className="flex justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
+              <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
                 <button
                   type="button"
                   onClick={() => setIsAddOpen(false)}
@@ -365,7 +365,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
       {/* ── Edit Class Modal ───────────────────────────────────────────────── */}
       {editingClass && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-stone-200 dark:border-stone-800">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg max-h-[92dvh] overflow-y-auto border border-stone-200 dark:border-stone-800">
             <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-blue-50 dark:bg-blue-950/30">
               <h3 className="text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
                 <Pencil className="h-4 w-4 text-blue-600" />
@@ -381,7 +381,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
 
             <form onSubmit={handleEditSubmit} className="p-6 space-y-4">
               {renderFormFields(editForm, setEditForm as React.Dispatch<React.SetStateAction<typeof emptyForm>>)}
-              <div className="flex justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
+              <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
                 <button
                   type="button"
                   onClick={() => setEditingClass(null)}
@@ -404,7 +404,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
       {/* ── Delete Confirmation Modal ──────────────────────────────────────── */}
       {deletingClass && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden border border-rose-200 dark:border-rose-900/60">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-sm max-h-[92dvh] overflow-y-auto border border-rose-200 dark:border-rose-900/60">
             <div className="p-6 text-center space-y-4">
               <div className="w-14 h-14 rounded-2xl bg-rose-100 dark:bg-rose-950/60 flex items-center justify-center mx-auto">
                 <Trash2 className="h-7 w-7 text-rose-600 dark:text-rose-400" />

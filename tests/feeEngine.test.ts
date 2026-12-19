@@ -10,8 +10,15 @@ import {
   portalAdvanceCreditLabel,
   textMatchesStudent,
   feeRecordMatchesStudent,
+  getCurrentFeePeriod,
+  resolveFeePeriod,
+  computeLateFine,
+  computePeriodLateFine,
+  feeDueDateIso,
+  buildReceiptLines,
   FeeRecordLike,
 } from '../src/services/feeEngine';
+import { formatCurrency, normalizeCurrencySymbol } from '../src/utils/currency';
 import { readFileSync } from 'node:fs';
 
 const dec = (f: Partial<FeeRecordLike>): FeeRecordLike => ({ periodMonth: 12, periodYear: 2026, ...f });
@@ -569,6 +576,270 @@ describe('Round-14 challan modal portal', () => {
     expect(src).toContain('createPortal(');
     expect(src).toContain('document.body');
     expect(src).toContain('fixed inset-0 z-[100] flex items-center justify-center');
-    expect(src).toContain('max-h-[92vh] overflow-y-auto');
+    expect(src).toContain('max-h-[92dvh] overflow-y-auto');
+  });
+});
+
+describe('Round-15 D3 current-period default', () => {
+  it('defaults to the current month from the local date (Dec 2026, not January)', () => {
+    expect(getCurrentFeePeriod(new Date(2026, 11, 19))).toEqual({ month: 12, year: 2026 });
+    expect(resolveFeePeriod(null, new Date(2026, 11, 19))).toEqual({ month: 12, year: 2026 });
+  });
+
+  it('restores a valid saved period for the session', () => {
+    expect(resolveFeePeriod({ month: 11, year: 2026 }, new Date(2026, 11, 19))).toEqual({ month: 11, year: 2026 });
+  });
+
+  it('ignores invalid saved periods and falls back to current month', () => {
+    const now = new Date(2026, 11, 19);
+    expect(resolveFeePeriod({ month: 13, year: 2026 }, now)).toEqual({ month: 12, year: 2026 });
+    expect(resolveFeePeriod({ month: 1, year: 1999 }, now)).toEqual({ month: 12, year: 2026 });
+    expect(resolveFeePeriod('garbage', now)).toEqual({ month: 12, year: 2026 });
+    expect(resolveFeePeriod(undefined, now)).toEqual({ month: 12, year: 2026 });
+  });
+
+  it('FeesView persists the period in sessionStorage, not localStorage', () => {
+    const src = readFileSync(new URL('../src/components/fees/FeesView.tsx', import.meta.url), 'utf8');
+    expect(src).toContain("sessionStorage.getItem('mba_fees_period')");
+    expect(src).toContain("sessionStorage.setItem('mba_fees_period'");
+    expect(src).not.toContain("localStorage.getItem('mba_fees_period')");
+    expect(src).toContain('resolveFeePeriod');
+  });
+});
+
+describe('Round-15 D6 late fine', () => {
+  it('on time (paid on or before due date) fine is 0', () => {
+    expect(computeLateFine('2026-12-10', '2026-12-10', 50)).toBe(0);
+    expect(computeLateFine('2026-12-10', '2026-12-09', 50)).toBe(0);
+  });
+
+  it('due 12-10 viewed 12-20 at Rs 50/day = 10 days = Rs 500', () => {
+    expect(computeLateFine('2026-12-10', '2026-12-20', 50)).toBe(500);
+    expect(computeLateFine('2026-12-10', '2026-12-11', 50)).toBe(50);
+  });
+
+  it('cap is respected when configured', () => {
+    expect(computeLateFine('2026-12-10', '2027-01-09', 50, 500)).toBe(500);
+    expect(computeLateFine('2026-12-10', '2026-12-20', 50, 1000)).toBe(500);
+    expect(computeLateFine('2026-12-10', '2026-12-20', 50, 0)).toBe(500); // cap 0 = no cap
+  });
+
+  it('zero rate or invalid dates produce no fine', () => {
+    expect(computeLateFine('2026-12-10', '2026-12-20', 0)).toBe(0);
+    expect(computeLateFine('not-a-date', '2026-12-20', 50)).toBe(0);
+  });
+
+  it('period fine: Dec 2026, due day 10, viewed 12-20, outstanding -> Rs 500', () => {
+    const f = computePeriodLateFine({
+      periodMonth: 12,
+      periodYear: 2026,
+      dueDayOfMonth: 10,
+      ratePerDay: 50,
+      asOf: '2026-12-20',
+      outstandingBeforeFine: 2250,
+    });
+    expect(f.dueDate).toBe('2026-12-10');
+    expect(f.daysOverdue).toBe(10);
+    expect(f.lateFine).toBe(500);
+  });
+
+  it('settled period accrues no fine; due day clamps to month end', () => {
+    const settled = computePeriodLateFine({
+      periodMonth: 12,
+      periodYear: 2026,
+      dueDayOfMonth: 10,
+      ratePerDay: 50,
+      asOf: '2026-12-20',
+      outstandingBeforeFine: 0,
+    });
+    expect(settled.lateFine).toBe(0);
+    expect(feeDueDateIso(2, 2026, 31)).toBe('2026-02-28');
+  });
+
+  it('fine joins the billed net in computeFeeDetails and settles without phantom credit', () => {
+    const comp = computeFeeDetails({
+      grossFee: 3000,
+      concessionPct: 25,
+      transportFee: 0,
+      walletBalance: 0,
+      periodFees: [],
+      lateFine: 500,
+    });
+    expect(comp.lateFine).toBe(500);
+    expect(comp.netBeforeCredit).toBe(2750); // 2,250 + 500 fine
+    expect(comp.remainingBalance).toBe(2750);
+    const pay = applyPayment(comp, 2750);
+    expect(pay.remainingBalance).toBe(0);
+    expect(pay.advanceDepositedNow).toBe(0); // fine payment is not advance credit
+  });
+
+  it('default lateFine 0 preserves Round-13/14 Bilal math', () => {
+    const comp = computeFeeDetails({ grossFee: 3000, concessionPct: 25, transportFee: 0, walletBalance: 500, periodFees: [] });
+    expect(comp.lateFine).toBe(0);
+    expect(comp.netDue).toBe(1750);
+    expect(comp.remainingBalance).toBe(1750);
+  });
+});
+
+describe('Round-15 D7 receipt lines', () => {
+  it('Bilal January: gross 3,000, concession −750, credit −500, net 1,750, paid 1,750, balance 0', () => {
+    const r = buildReceiptLines({ grossFee: 3000, concessionPct: 25, creditApplied: 500, paidNow: 1750 });
+    expect(r.concessionAmount).toBe(750);
+    expect(r.net).toBe(1750);
+    expect(r.balance).toBe(0);
+    const byKey = Object.fromEntries(r.lines.map((l) => [l.key, l.amount]));
+    expect(byKey.gross).toBe(3000);
+    expect(byKey.concession).toBe(-750);
+    expect(byKey.advanceCredit).toBe(-500);
+    expect(byKey.net).toBe(1750);
+    expect(byKey.paid).toBe(1750);
+    expect(byKey.balance).toBe(0);
+    // Lines agree: gross + concession + credit = net; net − paid = balance.
+    expect(byKey.gross + byKey.concession + byKey.advanceCredit).toBe(byKey.net);
+    expect(byKey.net - byKey.paid).toBe(byKey.balance);
+  });
+
+  it('Paid 1,500 is explained by the concession line (gross 2,000, 25% off)', () => {
+    const r = buildReceiptLines({ grossFee: 2000, concessionPct: 25, paidNow: 1500 });
+    expect(r.concessionAmount).toBe(500);
+    expect(r.net).toBe(1500);
+    expect(r.balance).toBe(0);
+  });
+
+  it('late fine and transport lines join the net; partial payment leaves the right balance', () => {
+    const r = buildReceiptLines({
+      grossFee: 3000,
+      concessionPct: 25,
+      transportFee: 2000,
+      lateFine: 500,
+      previouslyPaid: 1000,
+      paidNow: 1500,
+    });
+    // 3,000 − 750 + 2,000 + 500 = 4,750 net; paid 2,500 total; balance 2,250.
+    expect(r.net).toBe(4750);
+    expect(r.paidTotal).toBe(2500);
+    expect(r.balance).toBe(2250);
+    const byKey = Object.fromEntries(r.lines.map((l) => [l.key, l.amount]));
+    expect(byKey.lateFine).toBe(500);
+    expect(byKey.transport).toBe(2000);
+    expect(byKey.previouslyPaid).toBe(1000);
+    expect(byKey.gross + byKey.concession + byKey.transport + byKey.lateFine).toBe(byKey.net);
+    expect(byKey.net - byKey.previouslyPaid - byKey.paid).toBe(byKey.balance);
+  });
+
+  it('concession line is always present (Rs 0, never a hidden dash); optional lines only when present', () => {
+    const r = buildReceiptLines({ grossFee: 3500, paidNow: 3500 });
+    const keys = r.lines.map((l) => l.key);
+    expect(keys).toContain('concession');
+    expect(r.concessionAmount).toBe(0);
+    expect(keys).not.toContain('lateFine');
+    expect(keys).not.toContain('advanceCredit');
+    expect(keys).not.toContain('transport');
+    expect(r.balance).toBe(0);
+  });
+
+  it('receipt net matches computeFeeDetails netDue for the same inputs', () => {
+    const comp = computeFeeDetails({
+      grossFee: 3000,
+      concessionPct: 25,
+      transportFee: 2000,
+      walletBalance: 500,
+      periodFees: [dec({ amountPaid: 1000 })],
+      lateFine: 500,
+    });
+    const r = buildReceiptLines({
+      grossFee: comp.grossFee,
+      concessionPct: comp.concessionPct,
+      transportFee: comp.transportFee,
+      creditApplied: comp.creditApplied,
+      lateFine: comp.lateFine,
+      previouslyPaid: comp.paidAmount,
+      paidNow: 0,
+    });
+    // comp.netDue is the payable after credit (before cash): 4,750 − 500.
+    expect(r.net).toBe(comp.netDue);
+    expect(r.balance).toBe(comp.remainingBalance);
+  });
+
+  it('FeesView renders receipt lines, fine lines and tabular money', () => {
+    const src = readFileSync(new URL('../src/components/fees/FeesView.tsx', import.meta.url), 'utf8');
+    expect(src).toContain('buildReceiptLines');
+    expect(src).toContain('computePeriodLateFine');
+    expect(src).toContain('Late Fine');
+    expect(src).toContain('tabular-nums');
+    expect(src).not.toContain('Rs. 0');
+  });
+});
+
+describe('Round-15 D19 currency standard', () => {
+  it('money renders as "Rs 8,300" with no dot artifact', () => {
+    expect(formatCurrency(8300)).toBe('Rs 8,300');
+    expect(formatCurrency(8300, { currencySymbol: 'Rs.' } as any)).toBe('Rs 8,300');
+    expect(formatCurrency(0)).toBe('Rs 0');
+    expect(formatCurrency(1500)).toBe('Rs 1,500');
+  });
+
+  it('negatives put the sign before the symbol', () => {
+    expect(formatCurrency(-500)).toBe('-Rs 500');
+  });
+
+  it('symbol normalization collapses Rs. / PKR / ₨ to Rs', () => {
+    expect(normalizeCurrencySymbol('Rs.')).toBe('Rs');
+    expect(normalizeCurrencySymbol('PKR')).toBe('Rs');
+    expect(normalizeCurrencySymbol(undefined)).toBe('Rs');
+    expect(normalizeCurrencySymbol('$')).toBe('$');
+  });
+});
+
+describe('Round-15 D6 fine settlement through applyPayment (dataService wiring mirror)', () => {
+  it('paying tuition + fine settles both with no phantom wallet deposit', () => {
+    // Bilal-shaped: gross 3000, 25% concession -> 2250 tuition, fine 500.
+    const comp = computeFeeDetails({
+      grossFee: 3000,
+      concessionPct: 25,
+      transportFee: 0,
+      walletBalance: 0,
+      periodFees: [],
+      lateFine: 500,
+    });
+    expect(comp.netBeforeCredit).toBe(2750);
+    const applied = applyPayment(comp, 2750);
+    expect(applied.remainingBalance).toBe(0);
+    expect(applied.advanceDepositedNow).toBe(0);
+    // dataService allocation: tuition first, then fine.
+    const fineSettledNow = Math.max(0, Math.min(500, applied.tuitionAppliedNow - 2250));
+    expect(fineSettledNow).toBe(500);
+  });
+
+  it('paying tuition only leaves exactly the fine outstanding', () => {
+    const comp = computeFeeDetails({
+      grossFee: 3000,
+      concessionPct: 25,
+      transportFee: 0,
+      walletBalance: 0,
+      periodFees: [],
+      lateFine: 500,
+    });
+    const applied = applyPayment(comp, 2250);
+    expect(applied.remainingBalance).toBe(500);
+    expect(applied.advanceDepositedNow).toBe(0);
+    const fineSettledNow = Math.max(0, Math.min(500, applied.tuitionAppliedNow - 2250));
+    expect(fineSettledNow).toBe(0);
+  });
+
+  it('settled fine cash excluded from tuition-paid keeps recompute stable', () => {
+    // After paying 2750 (2250 tuition + 500 fine), the stored record
+    // carries lateFinePaid 500; recompute adjusts amountPaid to 2250 and
+    // the frozen assessed fine keeps remaining at 0 with no deposit.
+    const comp = computeFeeDetails({
+      grossFee: 3000,
+      concessionPct: 25,
+      transportFee: 0,
+      walletBalance: 0,
+      periodFees: [{ amountPaid: 2750 - 500, creditApplied: 0, periodMonth: 12, periodYear: 2026 }],
+      lateFine: 0, // fine fully settled -> due 0
+    });
+    expect(comp.remainingBalance).toBe(0);
+    expect(comp.paidAmount).toBe(2250);
   });
 });

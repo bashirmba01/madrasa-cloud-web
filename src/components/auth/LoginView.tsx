@@ -883,7 +883,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                         maxLength={useBackupCode ? 10 : 8}
                         value={totpCode}
                         onChange={(e) => setTotpCode(e.target.value)}
-                        placeholder={useBackupCode ? '87654321' : '• • •  • • •'}
+                        placeholder={useBackupCode ? '12345678' : '• • •  • • •'}
                         className="w-full text-center text-xl tracking-[0.3em] font-mono font-bold bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl py-3 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#0A6B63]"
                       />
                     </div>
@@ -962,7 +962,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
       {/* Password & User ID Recovery Modal */}
       {showRecovery && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 p-5 shadow-2xl space-y-3.5 text-xs">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 p-5 shadow-2xl space-y-3.5 text-xs">
             <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-2.5">
               <h3 className="font-black text-sm text-stone-900 dark:text-stone-100 flex items-center gap-2">
                 <KeyRound className="h-4 w-4 text-emerald-600" />
@@ -1065,13 +1065,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               </div>
             )}
 
-            <div className={`pt-2 border-t border-stone-200 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2 text-[10px] text-stone-500 ${fontCls}`}>
-              <span>{tr('MBA SoftHub Helpdesk:', 'ایم بی اے سافٹ ہب ہیلپ ڈیسک:', 'د MBA SoftHub مرسته:', 'دعم MBA SoftHub:')}</span>
-              <div className="flex items-center gap-2 font-bold" dir="ltr">
-                <a href="https://wa.me/14706857449" target="_blank" rel="noopener noreferrer" className="text-emerald-600 dark:text-emerald-400 hover:underline">WhatsApp +1 470 685 7449</a>
-                <a href="mailto:support@mbasofthub.com" className="text-sky-600 dark:text-sky-400 hover:underline">support@mbasofthub.com</a>
-              </div>
-            </div>
           </div>
         </div>
       )}

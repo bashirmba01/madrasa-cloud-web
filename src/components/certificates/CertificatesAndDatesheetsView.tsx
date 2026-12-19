@@ -930,7 +930,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
 
           {/* Datesheet Table */}
           <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 overflow-hidden shadow-sm">
-            <table className="w-full text-start text-xs border-collapse">
+            <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-start text-xs border-collapse">
               <thead>
                 <tr className="bg-stone-50 dark:bg-stone-800/80 border-b border-stone-200 dark:border-stone-700 text-stone-500 font-bold">
                   <th className="py-3 px-4 text-start">{isEn ? 'Date & Day' : 'تاریخ و دن'}</th>
@@ -979,7 +979,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                   ))
                 )}
               </tbody>
-            </table>
+            </table></div>
           </div>
         </div>
       )}
@@ -1298,7 +1298,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                     <div>
                       <label className="block font-bold text-stone-600 dark:text-stone-400 mb-0.5">
                         {isEn ? 'Roll / Adm No:' : 'داخلہ / رول نمبر:'}
@@ -1637,7 +1637,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <label className="flex items-center gap-2 p-2 rounded-xl bg-stone-100 dark:bg-stone-800 cursor-pointer font-bold">
                         <input
                           type="checkbox"
@@ -1848,7 +1848,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
       {/* ========================================================================= */}
       {isAddDatesheetOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-2xl space-y-4">
+          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
               <h3 className="font-black text-base text-stone-900 dark:text-stone-100">
                 {isEn ? 'Schedule Paper in Date Sheet' : 'ڈیٹ شیٹ میں پرچہ شامل کریں'}

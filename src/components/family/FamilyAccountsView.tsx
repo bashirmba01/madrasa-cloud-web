@@ -27,6 +27,7 @@ export const FamilyAccountsView: React.FC = () => {
 
   const settings = dataService.getSettings();
   const [families, setFamilies] = useState<FamilyGroup[]>(() => dataService.getFamilyGroups());
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'multichild' | 'single'>('all');
   const [selectedFamily, setSelectedFamily] = useState<FamilyGroup | null>(null);
@@ -100,12 +101,23 @@ export const FamilyAccountsView: React.FC = () => {
               onClick={() => {
                 const refreshed = dataService.getFamilyGroups();
                 setFamilies(refreshed);
+                const sibCount = refreshed.filter((f) => f.students.length > 1).length;
+                const stuCount = refreshed.reduce((s, f) => s + f.students.length, 0);
+                setSyncMsg(
+                  isEn
+                    ? `Synced: ${refreshed.length} families · ${sibCount} sibling groups · ${stuCount} students`
+                    : `ہم آہنگ ہو گیا: ${refreshed.length} خاندان · ${sibCount} بہن بھائی گروپس · ${stuCount} طلبہ`
+                );
+                setTimeout(() => setSyncMsg(null), 5000);
               }}
               className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
               {isEn ? 'Sync Family Groups' : 'فیملی ڈیٹا ریفریش'}
             </button>
+            {syncMsg && (
+              <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2">{syncMsg}</span>
+            )}
           </div>
         </div>
 
@@ -429,7 +441,7 @@ export const FamilyAccountsView: React.FC = () => {
               </div>
             </div>
 
-            <div className="pt-4 border-t border-stone-100 dark:border-stone-800 flex justify-end gap-2">
+            <div className="pt-4 border-t border-stone-100 dark:border-stone-800 flex flex-wrap justify-end gap-2">
               <button
                 onClick={() => setSelectedFamily(null)}
                 className="px-4 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-xs font-bold text-stone-600 cursor-pointer"
@@ -454,7 +466,7 @@ export const FamilyAccountsView: React.FC = () => {
       {/* Printable Unified Family Fee Challan Preview Modal (P1-6) */}
       {printingFamily && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-start justify-center p-4 overflow-y-auto">
-          <div className="bg-white text-black rounded-2xl shadow-2xl max-w-3xl w-full overflow-hidden my-auto">
+          <div className="bg-white text-black rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92dvh] overflow-y-auto print:max-h-none print:overflow-visible my-auto">
             <div className="preserve-dark print:hidden flex items-center justify-between px-6 py-3 bg-stone-900 text-white">
               <span className="text-xs font-black tracking-wide">Unified Family Fee Challan Preview — {printingFamily.familyId}</span>
               <div className="flex items-center gap-2">
@@ -515,8 +527,8 @@ export const FamilyAccountsView: React.FC = () => {
             </div>
 
             {/* Table of Enrolled Siblings */}
-            <div className="py-4">
-              <table className="w-full text-xs text-left border-collapse">
+            <div className="py-4 overflow-x-auto print:overflow-visible">
+              <table className="w-full min-w-[480px] print:min-w-0 text-xs text-left border-collapse">
                 <thead>
                   <tr className="border-b-2 border-stone-900 bg-stone-50">
                     <th className="py-2 px-2">#</th>
@@ -559,7 +571,7 @@ export const FamilyAccountsView: React.FC = () => {
             </div>
 
             {/* Summary Box */}
-            <div className="flex justify-end pt-2">
+            <div className="flex flex-wrap justify-end pt-2">
               <div className="w-64 space-y-1.5 text-xs">
                 <div className="flex justify-between">
                   <span className="text-stone-600">Total Gross Tuition:</span>

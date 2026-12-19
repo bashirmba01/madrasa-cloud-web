@@ -4,6 +4,7 @@ import { Student, ClassItem, Exam, Result, Role, SubjectDefinition } from '../..
 import { dataService } from '../../services/dataService';
 import { useLanguage } from '../../context/LanguageContext';
 import { getLocalTodayIso } from '../../utils/formatters';
+import { Badge, gradeTone } from '../common/Badge';
 
 const DEFAULT_SUBJECTS: SubjectDefinition[] = [
   { name: 'English', maxMarks: 100 },
@@ -351,7 +352,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
       {/* Results / Merit Table */}
       <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-start text-xs border-collapse">
+          <table className="w-full min-w-[720px] text-start text-xs border-collapse">
             <thead>
               <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50 text-stone-600 dark:text-stone-400 font-bold">
                 <th className="py-3 px-3 text-center">{language === 'en' ? 'Pos' : 'پوزیشن'}</th>
@@ -402,9 +403,8 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                       {res.computedPct}%
                     </td>
                     <td className="py-3 px-3">
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 font-bold">
-                        {res.grade}
-                      </span>
+                      {/* D16: grade F renders red, not green */}
+                      <Badge tone={gradeTone(res.grade)}>{res.grade}</Badge>
                     </td>
                     <td className="py-3 px-4 text-stone-700 dark:text-stone-200 font-semibold text-[11px]">
                       {res.remarks || '—'}
@@ -447,10 +447,10 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
       {/* Create Exam Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-stone-200 dark:border-stone-800">
-            <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 dark:border-stone-800">
+            <div className="shrink-0 flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
-                نیا امتحان بنائیں (Create New Exam)
+                {language === 'en' ? 'Create New Exam' : 'نیا امتحان بنائیں'}
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -460,10 +460,11 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
               </button>
             </div>
 
-            <form onSubmit={handleCreateExam} className="p-6 space-y-4">
+            <form onSubmit={handleCreateExam} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                  امتحان کا نام (اردو) *
+                  {language === 'en' ? 'Exam Name (Urdu) *' : 'امتحان کا نام (اردو) *'}
                 </label>
                 <input
                   type="text"
@@ -593,19 +594,20 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                 </div>
               )}
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
+              </div>
+              <div className="shrink-0 flex flex-wrap justify-end gap-3 px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
                   className="px-4 py-2.5 rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 font-semibold text-xs hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
                 >
-                  منسوخ کریں
+                  {language === 'en' ? 'Cancel' : 'منسوخ کریں'}
                 </button>
                 <button
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm cursor-pointer"
                 >
-                  امتحان تشکیل دیں
+                  {language === 'en' ? 'Create Exam' : 'امتحان تشکیل دیں'}
                 </button>
               </div>
             </form>
@@ -616,11 +618,11 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
       {/* Enter Marks Modal */}
       {isMarksModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-stone-200 dark:border-stone-800">
-            <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 dark:border-stone-800">
+            <div className="shrink-0 flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <div>
                 <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
-                  امتحانی نمبرات درج کریں (Enter Exam Marks)
+                  {language === 'en' ? 'Enter Exam Marks' : 'امتحانی نمبرات درج کریں'}
                 </h3>
                 <p className="text-xs text-stone-500">
                   {selectedExam?.nameUrdu} — {selectedExam?.className}
@@ -634,10 +636,11 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
               </button>
             </div>
 
-            <form onSubmit={handleSaveMarks} className="p-6 space-y-4">
+            <form onSubmit={handleSaveMarks} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                  طالبہ منتخب کریں *
+                  {language === 'en' ? 'Select Student *' : 'طالبہ منتخب کریں *'}
                 </label>
                 <select
                   value={targetStudentId}
@@ -710,7 +713,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
 
               <div>
                 <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                  اساتذہ کے تاثرات و ریمارکس (Remarks)
+                  {language === 'en' ? 'Teacher Remarks' : 'اساتذہ کے تاثرات و ریمارکس'}
                 </label>
                 <input
                   type="text"
@@ -721,19 +724,20 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                 />
               </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-stone-100 dark:border-stone-800">
+              </div>
+              <div className="shrink-0 flex flex-wrap justify-end gap-3 px-6 py-4 border-t border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
                 <button
                   type="button"
                   onClick={() => setIsMarksModalOpen(false)}
                   className="px-4 py-2.5 rounded-xl border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 font-semibold text-xs hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
                 >
-                  منسوخ کریں
+                  {language === 'en' ? 'Cancel' : 'منسوخ کریں'}
                 </button>
                 <button
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs shadow-sm cursor-pointer"
                 >
-                  نمبرات محفوظ کریں
+                  {language === 'en' ? 'Save Marks' : 'نمبرات محفوظ کریں'}
                 </button>
               </div>
             </form>

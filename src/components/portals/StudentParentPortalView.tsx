@@ -450,7 +450,7 @@ export const StudentParentPortalView: React.FC = () => {
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
+              <table className="w-full min-w-[560px] text-xs text-left">
                 <thead className="bg-stone-100 dark:bg-stone-800/80 font-bold text-stone-700 dark:text-stone-300 uppercase">
                   <tr>
                     <th className="py-2.5 px-3">Date & Day</th>
@@ -654,7 +654,7 @@ export const StudentParentPortalView: React.FC = () => {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-xs text-start border-collapse border border-stone-200">
+              <table className="w-full min-w-[560px] text-xs text-start border-collapse border border-stone-200">
                 <thead>
                   <tr className="bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 font-bold">
                     <th className="p-2 border">{isEn ? 'Subject' : 'مضمون'}</th>

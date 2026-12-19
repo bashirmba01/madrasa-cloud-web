@@ -712,7 +712,7 @@ export const TeacherPortalView: React.FC = () => {
 
           {/* Students Table */}
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="w-full min-w-[640px] text-xs text-left sticky-first-col">
               <thead>
                 <tr className="bg-stone-50 dark:bg-stone-800/80 text-stone-500 dark:text-stone-400 uppercase text-[10px] font-bold">
                   <th className="p-3 rounded-s-xl">Roll / Adm No</th>
@@ -1071,7 +1071,7 @@ export const TeacherPortalView: React.FC = () => {
       {/* ===================== MODAL: REGISTER STUDENT ===================== */}
       {isAddStudentOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-stone-200 dark:border-stone-800">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg max-h-[92dvh] overflow-y-auto border border-stone-200 dark:border-stone-800">
             <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
                 <UserPlus className="h-5 w-5 text-emerald-600" />
@@ -1194,7 +1194,7 @@ export const TeacherPortalView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-3 flex justify-end gap-2">
+              <div className="pt-3 flex flex-wrap justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsAddStudentOpen(false)}
@@ -1217,7 +1217,7 @@ export const TeacherPortalView: React.FC = () => {
       {/* ===================== MODAL: ADD SYLLABUS TOPIC ===================== */}
       {isAddTopicOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-stone-200 dark:border-stone-800">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-md max-h-[92dvh] overflow-y-auto border border-stone-200 dark:border-stone-800">
             <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
                 <BookCheck className="h-5 w-5 text-teal-600" />
@@ -1298,7 +1298,7 @@ export const TeacherPortalView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-3 flex justify-end gap-2">
+              <div className="pt-3 flex flex-wrap justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsAddTopicOpen(false)}

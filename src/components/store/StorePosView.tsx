@@ -487,7 +487,7 @@ export const StorePosView: React.FC = () => {
       {/* --- UNIFORM VARIANT PICKER MODAL --- */}
       {selectedProductForVariant && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h3 className="font-black text-slate-900 dark:text-white text-base">Select Uniform Size & Variant</h3>
@@ -523,7 +523,7 @@ export const StorePosView: React.FC = () => {
       {/* --- CHECKOUT PAYMENT MODAL --- */}
       {checkoutModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <h3 className="font-black text-slate-900 dark:text-white text-base flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-emerald-500" />
@@ -610,7 +610,7 @@ export const StorePosView: React.FC = () => {
       {/* --- RECEIPT PRINT MODAL --- */}
       {activeReceipt && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 print-modal-container">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4 print-sheet-root">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto print:max-h-none print:overflow-visible rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4 print-sheet-root">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 no-print">
               <h3 className="font-black text-slate-900 dark:text-white text-base flex items-center gap-2">
                 <Receipt className="w-4 h-4 text-emerald-500" />
@@ -699,7 +699,7 @@ export const StorePosView: React.FC = () => {
       {/* --- ADD STORE PRODUCT MODAL --- */}
       {productModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <h3 className="font-black text-slate-900 dark:text-white text-base">
                 {isUrdu ? 'نیا اسٹور آئٹم شامل کریں' : 'Add Store Product & Opening Stock'}
