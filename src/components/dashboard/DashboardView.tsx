@@ -90,7 +90,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const { t, language } = useLanguage();
   const isUrdu = language === 'ur';
-  const isEn = language === 'en';
+  const isEn = language === 'en' || language === 'ru';
   const settings = dataService.getSettings();
 
   // Financial Privacy State: Locked by default
@@ -144,8 +144,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
+  const [pinConfirmInput, setPinConfirmInput] = useState<string>('');
+  const needsPinSetup = !dataService.hasFinancialPin();
+
   const handleVerifyPin = (e: React.FormEvent) => {
     e.preventDefault();
+    if (needsPinSetup) {
+      if (pinInput.trim().length < 4) {
+        setPinError(isEn ? 'PIN must be at least 4 digits.' : 'پن کم از کم 4 ہندسوں کا ہو۔');
+        return;
+      }
+      if (pinInput.trim() !== pinConfirmInput.trim()) {
+        setPinError(isEn ? 'PINs do not match. Please re-enter.' : 'پن مماثل نہیں۔ دوبارہ درج کریں۔');
+        return;
+      }
+      if (!dataService.setFinancialPin(pinInput)) {
+        setPinError(isEn ? 'Could not save PIN. Please try again.' : 'پن محفوظ نہیں ہو سکا۔');
+        return;
+      }
+      setIsAmountsVisible(true);
+      setIsPinModalOpen(false);
+      setPinError('');
+      setPinConfirmInput('');
+      return;
+    }
     const isValid = dataService.verifyFinancialPin(pinInput);
     if (isValid) {
       setIsAmountsVisible(true);
@@ -1280,14 +1302,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {/* Donut Center Label */}
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
                   {radarTab === 'attendance' && (
-                    <>
-                      <span className="text-2xl font-black font-mono text-stone-900 dark:text-white">
-                        {radarPresentPct}%
-                      </span>
-                      <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                        {isUrdu ? 'حاضری کی شرح' : 'Attendance'}
-                      </span>
-                    </>
+                    radarMarkedCount === 0 ? (
+                      <>
+                        <span className="text-sm font-black text-stone-500 dark:text-stone-400 px-2">
+                          {isUrdu ? 'آج حاضری نہیں لگی' : 'Not marked yet'}
+                        </span>
+                        <span className="text-[10px] font-bold text-stone-400 mt-0.5">
+                          {isUrdu ? 'حاضری درج کریں' : 'Mark attendance to see the rate'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-2xl font-black font-mono text-stone-900 dark:text-white">
+                          {radarPresentPct}%
+                        </span>
+                        <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                          {isUrdu ? 'حاضری کی شرح' : 'Attendance'}
+                        </span>
+                      </>
+                    )
                   )}
 
                   {radarTab === 'fees' && (
@@ -1467,6 +1500,48 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Roz ka Hisab — Awais-style daily summary strip (admin) */}
+      {role === 'admin' && (() => {
+        const todayIso = getLocalTodayIso();
+        const todayCollected = allFees
+          .filter((f) => (f.paymentDate || '').slice(0, 10) === todayIso)
+          .reduce((s, f) => s + (f.amountPaid || 0), 0);
+        const dueStudents = students.filter((st) => {
+          const eff = dataService.getStudentEffectiveFeeDetails(st);
+          return eff.remainingBalance > 0;
+        }).length;
+        const money = (n: number) => (isAmountsVisible ? formatCurrency(n) : '••••••');
+        return (
+          <div className="rounded-3xl border border-emerald-500/25 dark:border-[#39FFC8]/20 bg-gradient-to-r from-emerald-50 via-white to-amber-50/70 dark:from-[#071916] dark:via-[#0a1f1a] dark:to-[#141a10] p-4 sm:p-5 shadow-xs">
+            <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+              <h3 className="text-sm font-black text-stone-900 dark:text-[#9CFFE3] flex items-center gap-2">
+                <Wallet className="h-4 w-4 text-emerald-600 dark:text-[#39FFC8]" />
+                {t('RozKaHisab')}
+              </h3>
+              <span className="text-[11px] font-bold text-stone-500 dark:text-emerald-300/80 tabular-nums">{todayIso}</span>
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <button type="button" onClick={() => onNavigate('fees')} className="text-start rounded-2xl bg-white/80 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 px-3.5 py-3 cursor-pointer hover:border-emerald-400/60 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-stone-500 dark:text-emerald-300/80">{t('AajWasooli')}</span>
+                <span className="kpi-value block text-lg font-black text-emerald-700 dark:text-[#39FFC8]">{money(todayCollected)}</span>
+              </button>
+              <button type="button" onClick={() => onNavigate('fees')} className="text-start rounded-2xl bg-white/80 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 px-3.5 py-3 cursor-pointer hover:border-emerald-400/60 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-stone-500 dark:text-emerald-300/80">{t('MonthlyFeeCollected')}</span>
+                <span className="kpi-value block text-lg font-black text-stone-900 dark:text-stone-100">{money(monthlyFeeCollected)}</span>
+              </button>
+              <button type="button" onClick={() => onNavigate('attendance')} className="text-start rounded-2xl bg-white/80 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 px-3.5 py-3 cursor-pointer hover:border-emerald-400/60 transition-colors focus-visible:ring-2 focus-visible:ring-emerald-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-stone-500 dark:text-emerald-300/80">{t('HazriSharh')}</span>
+                <span className="kpi-value block text-lg font-black text-amber-700 dark:text-amber-300">{attendanceRate}%</span>
+              </button>
+              <button type="button" onClick={() => onNavigate('fees')} className="text-start rounded-2xl bg-white/80 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 px-3.5 py-3 cursor-pointer hover:border-rose-400/60 transition-colors focus-visible:ring-2 focus-visible:ring-rose-400">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-stone-500 dark:text-emerald-300/80">{t('PendingFees')}</span>
+                <span className="kpi-value block text-lg font-black text-rose-700 dark:text-rose-300">{dueStudents} {t('Students')}</span>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Primary Academic Status KPI Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-5">
@@ -1930,7 +2005,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-5 w-5 text-emerald-600" />
                 <h3 className="font-bold text-sm text-stone-900 dark:text-stone-100">
-                  {isEn ? 'Enter Financial PIN' : 'مالیاتی کوڈ درج کریں (Financial PIN)'}
+                  {needsPinSetup
+                    ? (isEn ? 'Set Financial PIN' : 'مالیاتی پن مقرر کریں (Set Financial PIN)')
+                    : (isEn ? 'Enter Financial PIN' : 'مالیاتی کوڈ درج کریں (Financial PIN)')}
                 </h3>
               </div>
               <button
@@ -1942,9 +2019,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <p className="text-xs text-stone-500 dark:text-stone-400">
-              {isEn
-                ? 'Enter the Administrator financial PIN to view revenues, cash balances and collections.'
-                : 'مالیاتی رقوم، کیش بیلنس اور فیس کلیکشن دیکھنے کے لیے ایڈمن کا خفیہ کوڈ درج کریں۔'}
+              {needsPinSetup
+                ? (isEn
+                  ? 'No financial PIN is set yet. Create one now — it will be required to view revenues, cash balances and collections.'
+                  : 'ابھی کوئی مالیاتی پن مقرر نہیں۔ ابھی بنائیں — مالیاتی رقوم دیکھنے کے لیے یہی پن درکار ہوگا۔')
+                : (isEn
+                  ? 'Enter the Administrator financial PIN to view revenues, cash balances and collections.'
+                  : 'مالیاتی رقوم، کیش بیلنس اور فیس کلیکشن دیکھنے کے لیے ایڈمن کا خفیہ کوڈ درج کریں۔')}
             </p>
 
             {pinError && (
@@ -1959,18 +2040,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   type="password"
                   autoFocus
                   required
-                  placeholder={isEn ? "Secret PIN (Default: 1234)" : "خفیہ پن کوڈ (ڈیفالٹ: 1234)"}
+                  placeholder={needsPinSetup ? (isEn ? 'New PIN (min 4 digits)' : 'نیا پن (کم از کم 4 ہندسے)') : (isEn ? 'Secret PIN' : 'خفیہ پن کوڈ')}
                   value={pinInput}
                   onChange={(e) => setPinInput(e.target.value)}
                   className="w-full text-center tracking-widest text-lg font-mono font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-3 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+              {needsPinSetup && (
+                <div>
+                  <input
+                    type="password"
+                    required
+                    placeholder={isEn ? 'Confirm PIN' : 'پن دوبارہ درج کریں'}
+                    value={pinConfirmInput}
+                    onChange={(e) => setPinConfirmInput(e.target.value)}
+                    className="w-full text-center tracking-widest text-lg font-mono font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-3 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              )}
 
               <button
                 type="submit"
                 className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer"
               >
-                {isEn ? 'Unlock Financials' : 'کوڈ تصدیق کریں (Unlock)'}
+                {needsPinSetup ? (isEn ? 'Set PIN & Unlock' : 'پن مقرر کریں اور کھولیں') : (isEn ? 'Unlock Financials' : 'کوڈ تصدیق کریں (Unlock)')}
               </button>
             </form>
           </div>
