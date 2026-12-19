@@ -2135,7 +2135,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
                     {isUrduBase ? 'حاضری شرح' : 'Attendance'}
                   </span>
                   <span className="font-extrabold text-emerald-700 dark:text-[#39FFC8] text-[11px] mt-0.5 block">
-                    {liveStats.attendanceRate}%
+                    {liveStats.attendanceRate === null ? '—' : `${liveStats.attendanceRate}%`}
                   </span>
                 </div>
 
