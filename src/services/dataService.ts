@@ -31,7 +31,7 @@ import {
   AcademicPromotionHistory,
   AuditLogEntry,
 } from '../types';
-import { CLOUD_BACKEND_URL, apiUrl, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
+import { CLOUD_BACKEND_URL, apiUrl, authHeaders, captureTenantToken, clearTenantToken, getTenantDomain, getTenantSlug, getTenantToken, isCloudSaasMode } from '../utils/apiConfig';
 import { getLocalTodayIso, toLocalIsoDate } from '../utils/formatters';
 import {
   INITIAL_SETTINGS,
@@ -416,10 +416,13 @@ class DataService {
       const timer = setTimeout(() => controller.abort(), 12000);
       const res = await fetch(apiUrl('/api/school/sync'), {
         signal: controller.signal,
-        headers: { Accept: 'application/json' },
+        headers: authHeaders({ Accept: 'application/json' }),
       }).catch(() => null);
       clearTimeout(timer);
 
+      // 401 = no/expired tenant token. Local data stays untouched;
+      // sync retries after the next login re-issues a token.
+      if (res && res.status === 401) { clearTenantToken(); return; }
       if (!res || !res.ok) return;
       const payload = await res.json();
       if (!payload || !payload.ok) return;
@@ -444,7 +447,7 @@ class DataService {
           }
           await fetch(apiUrl('/api/school/update'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ tables: cleanDefaults }),
           }).catch(() => null);
           if (typeof window !== 'undefined') {
@@ -493,7 +496,7 @@ class DataService {
         if (Object.keys(missingOnCloud).length > 0) {
           await fetch(apiUrl('/api/school/update'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ tables: missingOnCloud }),
           }).catch(() => null);
         }
@@ -510,11 +513,25 @@ class DataService {
         }
         await fetch(apiUrl('/api/school/update'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ tables: snapshot }),
         }).catch(() => null);
       }
     } catch {}
+  }
+
+  /**
+   * Called after a login stores a fresh tenant token: pull cloud state
+   * and re-push any tables that stayed dirty while unauthenticated.
+   */
+  public async retryCloudSyncAfterLogin(): Promise<void> {
+    if (!isCloudSaasMode() || !getTenantToken()) return;
+    await this.initCloudSync();
+    for (const k of IDB_KEYS) {
+      if (this.isTableDirty(k) && this.dataCache.has(k)) {
+        this.queueCloudPush(k, this.dataCache.get(k));
+      }
+    }
   }
 
   public async forceCloudSync(): Promise<{ ok: boolean; tenant: string }> {
@@ -527,7 +544,7 @@ class DataService {
       }
       const res = await fetch(apiUrl('/api/school/update'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ tables: snapshot }),
       });
       return { ok: !!res.ok, tenant: domain };
@@ -545,10 +562,16 @@ class DataService {
       const versionAtPush = this.tableVersions[key] || 0;
       fetch(apiUrl('/api/school/update'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ table: key, data, version: versionAtPush }),
       })
         .then((res) => {
+          if (res && res.status === 401) {
+            // Token missing/expired: drop it; the table stays dirty and
+            // re-pushes after the next login stores a fresh token.
+            clearTenantToken();
+            return;
+          }
           if (res && res.ok) {
             this.syncedVersions[key] = Math.max(this.syncedVersions[key] || 0, versionAtPush);
             this.saveTableVersions();
@@ -1056,6 +1079,9 @@ class DataService {
   logout(): void {
     localStorage.removeItem(`${PREFIX}current_user`);
     if (isPrimaryTenant) localStorage.removeItem('madrasa_current_user');
+    // Tenant sync credential goes with the session; local data stays
+    // intact and sync resumes after the next login re-issues a token.
+    clearTenantToken();
   }
 
   /**
