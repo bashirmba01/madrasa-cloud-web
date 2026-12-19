@@ -38,6 +38,8 @@ interface TeachersViewProps {
   onUpdateTeacher: (id: number, teacher: Partial<Teacher>) => void;
   onDeleteTeacher?: (id: number) => void;
   onSwitchToTeacherPortal?: (teacherId: number) => void;
+  /** Ctrl+K focus: filter to this teacher, highlight + open detail. */
+  focusRequest?: { id: number; query: string; nonce: number } | null;
 }
 
 export const TeachersView: React.FC<TeachersViewProps> = ({
@@ -47,15 +49,38 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   onUpdateTeacher,
   onDeleteTeacher,
   onSwitchToTeacherPortal,
+  focusRequest,
 }) => {
   const { language } = useLanguage();
   const isEn = language === 'en';
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
+  const [search, setSearch] = useState('');
+  const [highlightId, setHighlightId] = useState<number | null>(null);
 
   // Detail / Activity Modal
   const [selectedTeacherForDetail, setSelectedTeacherForDetail] = useState<Teacher | null>(null);
+
+  // Ctrl+K focus: filter, highlight + scroll, open the teacher detail.
+  React.useEffect(() => {
+    if (!focusRequest) return;
+    const target = teachers.find((t) => t.id === focusRequest.id);
+    if (!target) return;
+    setSearch(focusRequest.query);
+    setHighlightId(target.id);
+    const scrollTimer = setTimeout(() => {
+      document.getElementById(`teacher-card-${target.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    const openTimer = setTimeout(() => setSelectedTeacherForDetail(target), 650);
+    const clearTimer = setTimeout(() => setHighlightId(null), 6000);
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(openTimer);
+      clearTimeout(clearTimer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.nonce]);
   const [detailTab, setDetailTab] = useState<'students' | 'syllabus' | 'fees' | 'creds'>('students');
 
   // QR Modal for viewing teacher 2FA setup
@@ -227,6 +252,13 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
           </p>
         </div>
 
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={isEn ? 'Search teacher…' : 'استاد تلاش کریں…'}
+          className="px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 self-start sm:self-auto"
+        />
         <button
           onClick={handleOpenAdd}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0A6B63] hover:bg-[#085750] text-white font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
@@ -238,14 +270,23 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
       {/* Teachers Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {teachers.map((teacher) => {
+        {teachers
+          .filter(
+            (t) =>
+              !search.trim() ||
+              t.fullName.toLowerCase().includes(search.trim().toLowerCase()) ||
+              (t.username || '').toLowerCase().includes(search.trim().toLowerCase()) ||
+              (t.employeeNo || '').toLowerCase().includes(search.trim().toLowerCase())
+          )
+          .map((teacher) => {
           const teacherClasses = classes.filter((c) => c.teacherId === teacher.id);
           const teacherAnalytics = dataService.getTeacherAnalytics(teacher.id);
 
           return (
             <div
               key={teacher.id}
-              className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200/80 dark:border-stone-800 p-5 shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between group"
+              id={`teacher-card-${teacher.id}`}
+              className={`bg-white dark:bg-stone-900 rounded-3xl border p-5 shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between group ${highlightId === teacher.id ? 'border-emerald-400 ring-2 ring-emerald-400/60' : 'border-stone-200/80 dark:border-stone-800'}`}
             >
               <div className="space-y-3">
                 {/* Header Card */}
