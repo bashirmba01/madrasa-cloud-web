@@ -690,10 +690,10 @@ export const TeacherPortalView: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-100 dark:border-stone-800">
             <div>
               <h3 className="font-black text-stone-900 dark:text-stone-100 text-base flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-emerald-600" />
+                <UserPlus className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                 <span>{isUrdu ? 'میری کلاس کے طلباء اور نیا داخلہ' : 'Class Students & Direct Enrollment'}</span>
               </h3>
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-stone-500 dark:text-stone-400">
                 {isUrdu
                   ? 'استاد اپنی کلاس کے تمام طلباء دیکھ سکتے ہیں اور نیا طالب علم براہ راست رجسٹر کر سکتے ہیں'
                   : 'View all students in your class and register new students directly from teacher portal'}
@@ -734,7 +734,7 @@ export const TeacherPortalView: React.FC = () => {
                     <td className="p-3 text-stone-600 dark:text-stone-300">
                       {isUrdu ? s.fatherNameUrdu || s.fatherName : s.fatherName}
                     </td>
-                    <td className="p-3 font-mono text-stone-500">{s.phone || s.guardianPhone || '—'}</td>
+                    <td className="p-3 font-mono text-stone-500 dark:text-stone-400">{s.phone || s.guardianPhone || '—'}</td>
                     <td className="p-3 font-mono font-bold text-stone-900 dark:text-stone-100">
                       {formatCurrency(s.monthlyFee)}
                       {s.feeConcessionPct > 0 && (
