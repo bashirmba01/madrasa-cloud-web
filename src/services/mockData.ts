@@ -53,7 +53,7 @@ export const INITIAL_SETTINGS: MadrasaSettings = {
   enableBankChallan: true,
   enableThermalSlip: true,
   lanSyncEnabled: true,
-  lanSyncPin: '7860',
+  lanSyncPin: '', // Round-15: no well-known default PIN; admin sets it in Settings
   twoFactorAdminRequired: false,
   twoFactorAdminSecret: '',
   twoFactorAdminBackupCode: '',
