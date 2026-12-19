@@ -30,14 +30,39 @@ export const FeesView: React.FC<FeesViewProps> = ({
   onPrintReceipt,
 }) => {
   const { t, language } = useLanguage();
-  const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth() + 1);
-  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
+  // Selected billing period persists across navigation (Round-11: it
+  // used to reset to the current month on every re-entry).
+  const [selectedMonth, setSelectedMonthState] = useState<number>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('mba_fees_period') || 'null');
+      if (saved?.month >= 1 && saved?.month <= 12) return saved.month;
+    } catch {}
+    return new Date().getMonth() + 1;
+  });
+  const [selectedYear, setSelectedYearState] = useState<number>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('mba_fees_period') || 'null');
+      if (saved?.year >= 2000 && saved?.year <= 2100) return saved.year;
+    } catch {}
+    return new Date().getFullYear();
+  });
+  const setSelectedMonth = (m: number) => {
+    setSelectedMonthState(m);
+    try { localStorage.setItem('mba_fees_period', JSON.stringify({ month: m, year: selectedYear })); } catch {}
+  };
+  const setSelectedYear = (y: number) => {
+    setSelectedYearState(y);
+    try { localStorage.setItem('mba_fees_period', JSON.stringify({ month: selectedMonth, year: y })); } catch {}
+  };
   const [search, setSearch] = useState<string>('');
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [activeFeeTab, setActiveFeeTab] = useState<'paid' | 'pending' | 'handover'>('paid');
   const [challanModalStudent, setChallanModalStudent] = useState<{
     student: Student;
     grossFee: number;
+    discountedTuition: number;
+    transportFee: number;
+    creditApplied: number;
     concessionPct: number;
     concessionReason: string;
     netDue: number;
@@ -193,6 +218,9 @@ export const FeesView: React.FC<FeesViewProps> = ({
   const openBankChallan = (row: {
     student: Student;
     grossFee: number;
+    discountedTuition: number;
+    transportFee: number;
+    creditApplied: number;
     concessionPct: number;
     concessionReason: string;
     netDue: number;
@@ -675,8 +703,8 @@ export const FeesView: React.FC<FeesViewProps> = ({
 
       {/* Collect Fee Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-stone-200 dark:border-stone-800">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-y-auto max-h-[92dvh] border border-stone-200 dark:border-stone-800 my-auto">
             <div className="flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
                 {t('CollectFeeModalTitle')}
@@ -837,8 +865,8 @@ export const FeesView: React.FC<FeesViewProps> = ({
 
       {/* 3-Part Bank Fee Challan Print Modal */}
       {challanModalStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs overflow-y-auto print:bg-white print:p-0">
-          <div className="bg-white text-stone-900 rounded-2xl shadow-2xl w-full max-w-5xl p-6 space-y-4 print:shadow-none print:max-w-none">
+        <div className="fixed inset-0 z-50 flex items-start justify-center p-4 bg-black/75 backdrop-blur-xs overflow-y-auto print:bg-white print:p-0">
+          <div className="bg-white text-stone-900 rounded-2xl shadow-2xl w-full max-w-5xl p-6 space-y-4 print:shadow-none print:max-w-none my-auto">
             <div className="flex items-center justify-between border-b pb-3 no-print">
               <h3 className="text-base font-black">
                 {language === 'en' ? '3-Part Bank Fee Challan' : 'بینک فیس چالان (تین نقول)'} — {challanModalStudent.challanNo}
@@ -895,9 +923,25 @@ export const FeesView: React.FC<FeesViewProps> = ({
                         {challanModalStudent.concessionPct > 0 && (
                           <tr className="text-emerald-700">
                             <td className="py-1">Concession ({challanModalStudent.concessionPct}%)</td>
-                            <td className="py-1 text-end font-mono">-{formatCurrency(challanModalStudent.grossFee - challanModalStudent.netDue)}</td>
+                            <td className="py-1 text-end font-mono">-{formatCurrency(challanModalStudent.grossFee - challanModalStudent.discountedTuition)}</td>
                           </tr>
                         )}
+                        {challanModalStudent.transportFee > 0 && (
+                          <tr>
+                            <td className="py-1">Transport Fee</td>
+                            <td className="py-1 text-end font-mono">+{formatCurrency(challanModalStudent.transportFee)}</td>
+                          </tr>
+                        )}
+                        {challanModalStudent.creditApplied > 0 && (
+                          <tr className="text-indigo-700">
+                            <td className="py-1">Advance Credit</td>
+                            <td className="py-1 text-end font-mono">-{formatCurrency(challanModalStudent.creditApplied)}</td>
+                          </tr>
+                        )}
+                        <tr className="font-bold border-t border-stone-200">
+                          <td className="py-1">Net Payable</td>
+                          <td className="py-1 text-end font-mono">{formatCurrency(challanModalStudent.netDue)}</td>
+                        </tr>
                         {challanModalStudent.paidAmount > 0 && (
                           <tr className="text-sky-700">
                             <td className="py-1">Already Paid</td>
