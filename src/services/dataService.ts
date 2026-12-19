@@ -59,7 +59,7 @@ import {
 } from './mockData';
 import { idb } from './indexedDbService';
 import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
-import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent, feeRecordMatchesStudent, computePeriodLateFine } from './feeEngine';
+import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent, feeRecordMatchesStudent, computePeriodLateFine, synthesizeBilledPeriods, computePeriodFineTotal } from './feeEngine';
 import { attendanceDateKey } from './attendanceEngine';
 import type { PeriodCreditState } from './feeEngine';
 import { summarizeAttendance, classesForTeacher } from './attendanceEngine';
@@ -1717,15 +1717,31 @@ class DataService {
           externalPeriod: ledger.earliestPeriod || audit.earliestPeriod,
         });
         for (const adj of adjustments) {
-          if (adj.applyDelta <= 0 && adj.depositDelta <= 0) continue;
+          if (adj.applyDelta <= 0 && adj.depositDelta <= 0 && adj.creditCorrection <= 0) continue;
           const recs = byPeriod.get(`${adj.periodYear}:${adj.periodMonth}`) || [];
+          // Recordless billed month: nothing to write onto — the FIFO
+          // allocation is recomputed at read time, so January shows the
+          // credit without a phantom record.
           if (recs.length === 0) continue;
           const target = recs.reduce((a, b) => (b.id > a.id ? b : a));
+          // Round-16: remove misallocated recorded credit (stamped here
+          // by a previous record-only reconcile; FIFO assigns it to an
+          // earlier billed month). Reduce newest records first.
+          if (adj.creditCorrection > 0) {
+            let toRemove = adj.creditCorrection;
+            for (const r of [...recs].sort((a, b) => b.id - a.id)) {
+              if (toRemove <= 0) break;
+              const cur = Math.max(0, Number(r.creditApplied) || 0);
+              const cut = Math.min(cur, toRemove);
+              r.creditApplied = cur - cut;
+              toRemove -= cut;
+            }
+          }
           if (adj.applyDelta > 0) target.creditApplied = (Number(target.creditApplied) || 0) + adj.applyDelta;
           if (adj.depositDelta > 0) target.advanceDeposited = (Number(target.advanceDeposited) || 0) + adj.depositDelta;
           const period = periods.find((p) => p.periodMonth === adj.periodMonth && p.periodYear === adj.periodYear);
           if (period) {
-            target.netDue = Math.max(0, period.net - period.creditRecorded - adj.applyDelta);
+            target.netDue = Math.max(0, period.net - adj.creditAppliedTarget);
             target.remainingBalance = adj.remaining;
           }
           feesChanged = true;
@@ -1761,10 +1777,11 @@ class DataService {
     student: Student,
     byPeriod: Map<string, StudentFee[]>,
     studentsList: Student[],
-    transportByStudent: Map<number, number>
+    transportByStudent: Map<number, number>,
+    throughPeriod?: { periodMonth: number; periodYear: number }
   ): PeriodCreditState[] {
     const effPct = this.getEffectiveConcessionPct(student, studentsList);
-    return [...byPeriod.values()].map((recs) => {
+    const recordStates = [...byPeriod.values()].map((recs) => {
       const latest = recs.reduce((a, b) => (b.id > a.id ? b : a));
       const studentGross = Math.max(0, Number(student.monthlyFee) || 0);
       let gross = Math.max(0, Number(latest.monthlyFee) || 0) || studentGross;
@@ -1792,7 +1809,24 @@ class DataService {
         paid: recs.reduce((sum, f) => sum + Math.max(0, (Number(f.amountPaid) || 0) - (Number(f.lateFinePaid) || 0)), 0),
         creditRecorded,
         depositedRecorded: recs.reduce((sum, f) => sum + (Number(f.advanceDeposited) || 0), 0),
+        hasRecords: true,
       };
+    });
+    // Round-16/17: synthesize every BILLED month for the FIFO walk —
+    // from the admission month (or earliest record) through the next
+    // billed month and the period being viewed. Round-16 stopped at
+    // the current month and built nothing for recordless students, so
+    // January 2027 (viewed next month) had no allocation: Ahmed's
+    // Rs 500 stayed "available" (1,500 not 1,000) and Bilal's
+    // external-proven Rs 500 never allocated (2,250 not 1,750).
+    const studentGross = Math.max(0, Number(student.monthlyFee) || 0);
+    const billedNet = Math.round(studentGross * (1 - effPct / 100)) + (transportByStudent.get(student.id) || 0);
+    const adm = String(student.admissionDate || '').match(/^(\d{4})-(\d{2})/);
+    return synthesizeBilledPeriods(recordStates, {
+      billedNet,
+      admissionPeriod: adm ? { periodYear: Number(adm[1]), periodMonth: Number(adm[2]) } : null,
+      throughPeriod: throughPeriod || null,
+      lifecycleEnded: student.status === 'Graduated' || student.status === 'LeftMadrasa',
     });
   }
 
@@ -1914,7 +1948,7 @@ class DataService {
   }
 
   /** Advance wallet across every credit source (fee records + stored field + ledger). */
-  getStudentWallet(student: Student, feesList?: StudentFee[]) {
+  getStudentWallet(student: Student, feesList?: StudentFee[], throughPeriod?: { periodMonth: number; periodYear: number }) {
     const allFees = feesList || this.getFees();
     const students = this.getStudents();
     const mine = allFees.filter((f) => feeRecordMatchesStudent(f, student, students));
@@ -1933,13 +1967,59 @@ class DataService {
         }
       }
     } catch {}
-    const periods = this.buildPeriodCreditStates(student, byPeriod, students, transportByStudent);
-    return computeStudentWallet(mine, {
+    const periods = this.buildPeriodCreditStates(student, byPeriod, students, transportByStudent, throughPeriod);
+    const walletInfo = computeStudentWallet(mine, {
       storedAdvanceCredit: student.advanceCredit,
       ledgerAdvanceTotal: ledger.total,
       auditWalletProof: audit.proof,
       computedExcessDeposits: computeCashExcessDeposits(periods),
     });
+    // Round-16: FIFO allocation over ALL billed months. walletBalance
+    // is the remainder after credit lands on the first unpaid billed
+    // month(s) — not merely deposits minus recorded stamps, which let
+    // a later month's stamp hide January's credit.
+    const { adjustments, allocations, walletBalance } = reconcileStudentCredit(periods, {
+      externalDeposit: walletInfo.externalDeposit,
+      externalPeriod: ledger.earliestPeriod || audit.earliestPeriod,
+    });
+    return {
+      ...walletInfo,
+      walletBalance,
+      allocations,
+      /** FIFO allocation state for one period (zeros when unknown). */
+      allocationForPeriod: (month: number, year: number) => {
+        const adj = adjustments.find((a) => a.periodMonth === month && a.periodYear === year);
+        if (!adj) {
+          // Round-17 belt-and-braces: a viewed period beyond the walk
+          // (e.g. past the 60-month cap) still draws the remaining
+          // wallet — computeFeeDetails caps it at the uncovered
+          // balance. Returning 0 here was the "available but never
+          // deducted" regression.
+          const idx = (y: number, m: number) => y * 12 + (m - 1);
+          const lastIdx = adjustments.length > 0 ? Math.max(...adjustments.map((a) => idx(a.periodYear, a.periodMonth))) : -Infinity;
+          if (idx(year, month) > lastIdx && walletBalance > 0) {
+            return { appliedTotal: walletBalance, additional: walletBalance, walletAfter: 0, remaining: 0 };
+          }
+          return { appliedTotal: 0, additional: 0, walletAfter: walletBalance, remaining: 0 };
+        }
+        return {
+          appliedTotal: adj.creditAppliedTarget,
+          additional: adj.applyDelta,
+          walletAfter: adj.walletAfter,
+          remaining: adj.remaining,
+        };
+      },
+    };
+  }
+
+  /**
+   * Round-16: explainable advance-credit history for a student —
+   * one entry per period that received FIFO credit, oldest first.
+   * Drives the Family ledger "Advance Credit applied — <month>" lines
+   * so a consumed credit is never a silent disappearance.
+   */
+  getStudentCreditAllocations(student: Student, feesList?: StudentFee[]) {
+    return this.getStudentWallet(student, feesList).allocations;
   }
 
   /** Shared concession + partial payment calculator (used identically across Fees, Family, Teacher & Dashboard) */
@@ -2014,7 +2094,13 @@ class DataService {
     // notes-parsed, student advanceCredit field, ledger Advance Fee
     // Credit entries) — Round-9: a records-only derivation lost the
     // Round-5 wallet credit when the original payment record was gone.
-    const walletBalance = this.getStudentWallet(student, allFees).walletBalance;
+    // Round-16: period-scoped FIFO allocation. The credit available
+    // to THIS period is what FIFO assigns it (first unpaid billed
+    // month first) — a global wallet let any viewed month claim the
+    // credit, and a later month's recorded stamp starved January.
+    const walletInfo = this.getStudentWallet(student, allFees, { periodMonth: targetMonth, periodYear: targetYear });
+    const alloc = walletInfo.allocationForPeriod(targetMonth, targetYear);
+    const walletBalance = alloc.additional;
     // Round-15 D6: fine cash already settled is not tuition cash. Adjust
     // period records before the tuition computation so a paid fine can
     // never resurface as an overpayment deposit.
@@ -2030,19 +2116,25 @@ class DataService {
     const comp = computeFeeDetails({ grossFee, concessionPct, transportFee, walletBalance, periodFees: tuitionFees });
     const challanCfg = this.getChallanConfig();
     const fineCap = Number((challanCfg as any).lateFeeCap ?? (challanCfg as any).lateFeeFineCap) || undefined;
-    const accrued = computePeriodLateFine({
+    // Round-17: fine total includes a late SETTLEMENT (paid after the
+    // due date) — the old accrual zeroed the fine once tuition was
+    // settled, so Fatima's voucher omitted the Rs 100 fine that Fees
+    // Details showed. computePeriodFineTotal assesses the fine at
+    // the settlement date and freezes assessed amounts.
+    const fineInfo = computePeriodFineTotal({
       periodMonth: targetMonth,
       periodYear: targetYear,
       dueDayOfMonth: challanCfg.dueDayOfMonth || 10,
       ratePerDay: challanCfg.lateFeeFinePerDay || 0,
       cap: fineCap,
       asOf: getLocalTodayIso(),
-      outstandingBeforeFine: comp.remainingBalance,
+      netBeforeFine: comp.netBeforeCredit - comp.creditApplied,
+      payments: tuitionFees.map((f) => ({ date: f.paymentDate || null, amount: Number(f.amountPaid) || 0 })),
+      fineSettled,
+      assessedRecorded,
     });
-    // Freeze: once assessed (e.g. tuition paid late), the fine does not
-    // vanish just because the tuition balance reached zero.
-    const fineTotal = Math.max(accrued.lateFine, assessedRecorded);
-    const lateFine = Math.max(0, fineTotal - fineSettled);
+    const accrued = { daysOverdue: fineInfo.daysOverdue };
+    const lateFine = fineInfo.lateFine;
     const compF = computeFeeDetails({ grossFee, concessionPct, transportFee, walletBalance, periodFees: tuitionFees, lateFine });
 
     return {
@@ -2052,7 +2144,9 @@ class DataService {
       concessionPct,
       concessionReason,
       isSiblingDiscount: explicitPct === 0 && isSiblingDiscount,
-      advanceCreditAvailable: comp.advanceCreditAvailable,
+      // Round-16: wallet still unallocated after FIFO reaches this
+      // period (drives the portal "adjusts next month" line honestly).
+      advanceCreditAvailable: alloc.walletAfter,
       creditApplied: comp.creditApplied,
       creditRecorded: comp.creditRecorded,
       creditAvailableNow: comp.creditAvailableNow,
@@ -2118,7 +2212,7 @@ class DataService {
           grossFee: priorSummary.grossFee,
           concessionPct: priorSummary.concessionPct,
           transportFee: priorSummary.transportFee,
-          walletBalance: priorSummary.advanceCreditAvailable,
+          walletBalance: priorSummary.creditAvailableNow,
           // Round-15 D6: settle against tuition + accrued late fine, with
           // previously settled fine cash excluded from tuition-paid.
           lateFine: priorSummary.lateFine,
@@ -2139,7 +2233,7 @@ class DataService {
       : 0;
     const creditUsed = applied.creditUsed;
     const remainingBalance = applied.remainingBalance;
-    const nextWalletBalance = applied.nextWalletBalance;
+    const nextWalletBalance = (priorSummary ? priorSummary.advanceCreditAvailable : 0) + applied.advanceDepositedNow; // Round-16: walletAfter + new deposit
     const netDue = applied.netDue;
     const tuitionAppliedNow = applied.tuitionAppliedNow;
     const advanceDepositedNow = applied.advanceDepositedNow;
@@ -2245,7 +2339,7 @@ class DataService {
           grossFee: priorSummary.grossFee,
           concessionPct: priorSummary.concessionPct,
           transportFee: priorSummary.transportFee,
-          walletBalance: priorSummary.advanceCreditAvailable,
+          walletBalance: priorSummary.creditAvailableNow,
           lateFine: priorSummary.lateFine,
           periodFees: list
             .filter(
@@ -2298,7 +2392,7 @@ class DataService {
     if (student && student.status !== 'Graduated') {
       this.updateStudent(student.id, {
         status: remainingBalance > 0 ? 'FeeDue' : 'Regular',
-        advanceCredit: applied.nextWalletBalance,
+        advanceCredit: (priorSummary ? priorSummary.advanceCreditAvailable : 0) + applied.advanceDepositedNow,
       });
     }
     return newFee;
