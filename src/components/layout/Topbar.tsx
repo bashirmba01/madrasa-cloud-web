@@ -1,8 +1,40 @@
-import { Menu, Calendar, Sparkles, LogOut, Sun, Moon, UserCheck, GraduationCap, ShieldCheck, Bot } from 'lucide-react';
+import React from 'react';
+import { Menu, Calendar, Sparkles, LogOut, Sun, Moon, UserCheck, GraduationCap, ShieldCheck, Bot, Search, Users, LayoutGrid } from 'lucide-react';
 import { getTodayHijriDate } from '../../utils/formatters';
 import { User, MadrasaSettings } from '../../types';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { dataService } from '../../services/dataService';
+
+interface SearchHit {
+  kind: 'module' | 'student' | 'teacher';
+  tab: string;
+  title: string;
+  subtitle: string;
+}
+
+const MODULE_INDEX: { tab: string; en: string; ur: string; ru: string; roles: string[] }[] = [
+  { tab: 'dashboard', en: 'Dashboard', ur: 'ڈیش بورڈ', ru: 'Dashboard', roles: ['admin', 'teacher'] },
+  { tab: 'students', en: 'Students Directory', ur: 'طلباء ریکارڈ', ru: 'Talba ka Record', roles: ['admin', 'teacher'] },
+  { tab: 'teachers', en: 'Teachers & Faculty', ur: 'اساتذہ', ru: 'Asatza', roles: ['admin'] },
+  { tab: 'classes', en: 'Classes & Sections', ur: 'کلاسز', ru: 'Classes', roles: ['admin'] },
+  { tab: 'attendance', en: 'Attendance', ur: 'حاضری', ru: 'Hazri', roles: ['admin', 'teacher'] },
+  { tab: 'fees', en: 'Fees & Challan', ur: 'فیس و چالان', ru: 'Fees o Challan', roles: ['admin'] },
+  { tab: 'exams', en: 'Exams & DMC', ur: 'امتحانات', ru: 'Imtihanat', roles: ['admin', 'teacher'] },
+  { tab: 'timetable', en: 'Timetable', ur: 'ٹائم ٹیبل', ru: 'Timetable', roles: ['admin', 'teacher', 'student'] },
+  { tab: 'accounts', en: 'Accounts & Ledger', ur: 'اکاؤنٹس', ru: 'Accounts', roles: ['admin'] },
+  { tab: 'salaries', en: 'Salaries', ur: 'تنخواہیں', ru: 'Tankhwah', roles: ['admin'] },
+  { tab: 'store', en: 'Campus Store POS', ur: 'کیمپس اسٹور', ru: 'Campus Store', roles: ['admin'] },
+  { tab: 'transport', en: 'Transport', ur: 'ٹرانسپورٹ', ru: 'Transport', roles: ['admin'] },
+  { tab: 'family_accounts', en: 'Family Accounts', ur: 'فیملی کھاتہ', ru: 'Family Khata', roles: ['admin'] },
+  { tab: 'certificates', en: 'Certificates & Date Sheet', ur: 'سرٹیفکیٹس', ru: 'Certificates', roles: ['admin'] },
+  { tab: 'communications', en: 'Diary, SMS & Notices', ur: 'ڈائری و نوٹس', ru: 'Diary o Notices', roles: ['admin'] },
+  { tab: 'hifz', en: 'Sabaq Diary', ur: 'سبق ڈائری', ru: 'Sabaq Diary', roles: ['admin', 'teacher'] },
+  { tab: 'reports', en: 'Reports', ur: 'رپورٹس', ru: 'Reports', roles: ['admin'] },
+  { tab: 'settings', en: 'Settings & ID Cards', ur: 'سیٹنگز', ru: 'Settings', roles: ['admin'] },
+  { tab: 'student_portal', en: 'My Academic Desk', ur: 'میرا تعلیمی ڈیسک', ru: 'Mera Taleemi Desk', roles: ['student'] },
+  { tab: 'teacher_portal', en: 'Teacher Portal', ur: 'ٹیچر پورٹل', ru: 'Teacher Portal', roles: ['teacher'] },
+];
 
 interface TopbarProps {
   title: string;
@@ -33,6 +65,82 @@ export const Topbar: React.FC<TopbarProps> = ({
   const { isDark, toggleTheme } = useTheme();
   const { language } = useLanguage();
   const isEn = language === 'en';
+  const isRu = language === 'ru';
+
+  // Global search (Ctrl+K): modules + students/teachers by name or ID.
+  const [searchQuery, setSearchQuery] = React.useState('');
+  const [searchOpen, setSearchOpen] = React.useState(false);
+  const [activeHit, setActiveHit] = React.useState(0);
+  const searchInputRef = React.useRef<HTMLInputElement>(null);
+  const searchWrapRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        setSearchOpen(true);
+      }
+    };
+    const onDocClick = (e: MouseEvent) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) setSearchOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDocClick);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDocClick);
+    };
+  }, []);
+
+  const searchHits = React.useMemo<SearchHit[]>(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const hits: SearchHit[] = [];
+    for (const m of MODULE_INDEX) {
+      if (!m.roles.includes(currentUser.role)) continue;
+      const label = isRu ? m.ru : isEn ? m.en : m.ur;
+      if (m.en.toLowerCase().includes(q) || m.ru.toLowerCase().includes(q) || label.toLowerCase().includes(q)) {
+        hits.push({ kind: 'module', tab: m.tab, title: label, subtitle: isEn || isRu ? 'Module' : 'ماڈیول' });
+      }
+    }
+    if (currentUser.role !== 'student') {
+      const classes = dataService.getClasses();
+      for (const s of dataService.getStudents()) {
+        if (
+          s.fullName.toLowerCase().includes(q) ||
+          (s.fullNameUrdu || '').includes(searchQuery.trim()) ||
+          s.admissionNo.toLowerCase().includes(q) ||
+          (s.fatherName || '').toLowerCase().includes(q)
+        ) {
+          hits.push({
+            kind: 'student',
+            tab: 'students',
+            title: s.fullName,
+            subtitle: `${s.admissionNo} · ${classes.find((c) => c.id === s.classId)?.name || ''}`,
+          });
+        }
+        if (hits.length >= 12) break;
+      }
+      if (currentUser.role === 'admin') {
+        for (const t of dataService.getTeachers()) {
+          if (t.fullName.toLowerCase().includes(q) || (t.username || '').toLowerCase().includes(q) || (t.employeeNo || '').toLowerCase().includes(q)) {
+            hits.push({ kind: 'teacher', tab: 'teachers', title: t.fullName, subtitle: t.designation || (isEn || isRu ? 'Teacher' : 'استاد') });
+          }
+          if (hits.length >= 12) break;
+        }
+      }
+    }
+    return hits.slice(0, 12);
+  }, [searchQuery, currentUser.role, isEn, isRu]);
+
+  const goToHit = (hit: SearchHit) => {
+    onNavigate?.(hit.tab);
+    setSearchOpen(false);
+    setSearchQuery('');
+    searchInputRef.current?.blur();
+  };
 
   return (
     <header className="no-print sticky top-0 z-20 w-full bg-white/95 dark:bg-[#061412]/95 border-b border-stone-200/80 dark:border-emerald-950/80 backdrop-blur-sm px-3 sm:px-4 lg:px-8 py-3 flex items-center justify-between gap-2 sm:gap-4 transition-colors shadow-2xs">
@@ -97,6 +205,78 @@ export const Topbar: React.FC<TopbarProps> = ({
           <div className="flex items-center gap-1.5 text-stone-700 dark:text-stone-300">
             <UserCheck className="h-4 w-4 text-stone-500" />
             <span>{currentUser.fullName} ({currentUser.role})</span>
+          </div>
+        )}
+      </div>
+
+      {/* Global search */}
+      <div ref={searchWrapRef} className="relative hidden sm:block w-44 lg:w-64 xl:w-80 shrink-0">
+        <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400 pointer-events-none" />
+        <input
+          ref={searchInputRef}
+          type="search"
+          value={searchQuery}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setSearchOpen(true);
+            setActiveHit(0);
+          }}
+          onFocus={() => setSearchOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setActiveHit((i) => Math.min(i + 1, searchHits.length - 1));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActiveHit((i) => Math.max(i - 1, 0));
+            } else if (e.key === 'Enter' && searchHits[activeHit]) {
+              e.preventDefault();
+              goToHit(searchHits[activeHit]);
+            } else if (e.key === 'Escape') {
+              setSearchOpen(false);
+              searchInputRef.current?.blur();
+            }
+          }}
+          placeholder={isRu ? 'Talash karen… (Ctrl+K)' : isEn ? 'Search students, modules… (Ctrl+K)' : 'تلاش کریں… (Ctrl+K)'}
+          aria-label={isEn || isRu ? 'Global search' : 'عمومی تلاش'}
+          className="w-full text-xs font-semibold bg-stone-100/90 dark:bg-emerald-950/40 border border-stone-200/80 dark:border-emerald-900/60 rounded-2xl ps-9 pe-3 py-2.5 text-stone-800 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white dark:focus:bg-[#071916] transition-all"
+        />
+        {searchOpen && searchQuery.trim().length >= 2 && (
+          <div className="absolute end-0 top-full mt-2 w-80 max-w-[85vw] rounded-2xl bg-white dark:bg-[#071916] border border-stone-200 dark:border-emerald-900/70 shadow-2xl overflow-hidden z-40">
+            {searchHits.length === 0 ? (
+              <p className="px-4 py-3 text-xs font-semibold text-stone-400">
+                {isRu ? 'Koi nateeja nahi mila' : isEn ? 'No results found' : 'کوئی نتیجہ نہیں ملا'}
+              </p>
+            ) : (
+              <ul role="listbox" className="max-h-80 overflow-y-auto py-1.5">
+                {searchHits.map((hit, i) => (
+                  <li key={`${hit.kind}-${hit.tab}-${hit.title}-${i}`}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={i === activeHit}
+                      onMouseEnter={() => setActiveHit(i)}
+                      onClick={() => goToHit(hit)}
+                      className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-start cursor-pointer transition-colors ${
+                        i === activeHit ? 'bg-emerald-50 dark:bg-emerald-950/60' : ''
+                      }`}
+                    >
+                      {hit.kind === 'module' ? (
+                        <LayoutGrid className="h-4 w-4 text-emerald-600 dark:text-[#39FFC8] shrink-0" />
+                      ) : hit.kind === 'teacher' ? (
+                        <GraduationCap className="h-4 w-4 text-teal-600 dark:text-teal-300 shrink-0" />
+                      ) : (
+                        <Users className="h-4 w-4 text-sky-600 dark:text-sky-300 shrink-0" />
+                      )}
+                      <span className="min-w-0">
+                        <span className="block text-xs font-bold text-stone-800 dark:text-stone-100 truncate">{hit.title}</span>
+                        <span className="block text-[10px] font-semibold text-stone-400 truncate">{hit.subtitle}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
       </div>
