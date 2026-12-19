@@ -55,7 +55,7 @@ import {
   formatCurrency,
 } from '../../utils/currency';
 import { LOGIN_THEME_PRESETS, LoginHeroPresetId, resolveLoginTheme } from '../../utils/loginTheme';
-import { getTenantDomain } from '../../utils/apiConfig';
+import { authHeaders, getTenantDomain } from '../../utils/apiConfig';
 
 interface SettingsViewProps {
   settings: MadrasaSettings;
@@ -252,7 +252,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       if (newAdminPassword.trim()) {
         fetch('https://api.mbasofthub.com/api/saas/update-tenant-password', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             domain: getTenantDomain(),
             username: adminUsername.trim().toLowerCase(),
