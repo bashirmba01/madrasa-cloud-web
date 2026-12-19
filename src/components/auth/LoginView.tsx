@@ -405,7 +405,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
   const isLocalDev = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-3 sm:p-6 bg-gradient-to-br from-slate-950 via-slate-900 to-stone-950 text-stone-900 dark:text-stone-100 font-sans">
+    <div className="min-h-screen flex items-center justify-center p-3 sm:p-6 bg-gradient-to-br from-stone-100 via-emerald-50 to-stone-200 dark:from-slate-950 dark:via-slate-900 dark:to-stone-950 text-stone-900 dark:text-stone-100 font-sans">
       {/* Grand Split-Screen Card */}
       <div className="w-full max-w-5xl bg-[#FAF8F2] dark:bg-stone-900 rounded-3xl shadow-2xl border border-stone-300 dark:border-stone-800 overflow-hidden flex flex-col md:flex-row min-h-[600px]">
         {/* Left Hero Banner (Customizable Title, Subtitle, Image & Color Theme) */}
