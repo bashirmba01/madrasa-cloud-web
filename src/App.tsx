@@ -45,6 +45,11 @@ const AppContent: React.FC = () => {
   const [settings, setSettings] = useState<MadrasaSettings>(() => dataService.getSettings());
   const [currentUser, setCurrentUser] = useState<User | null>(() => dataService.getCurrentUser());
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [directoryFocus, setDirectoryFocus] = useState<{ kind: 'student' | 'teacher'; id: number; query: string; nonce: number } | null>(null);
+  const handleNavigate = (tab: string, focus?: { kind: 'student' | 'teacher'; id: number; query: string }) => {
+    setCurrentTab(tab);
+    if (focus) setDirectoryFocus({ ...focus, nonce: Date.now() });
+  };
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [saasHealth, setSaasHealth] = useState<SchoolSubscriptionHealth>(() => saasSubscriptionService.getHealth());
 
@@ -346,7 +351,7 @@ const AppContent: React.FC = () => {
           <div className="mx-auto h-16 w-16 rounded-full bg-rose-50 dark:bg-rose-950/40 flex items-center justify-center text-3xl">🏫</div>
           <h1 className="text-xl font-black text-stone-900 dark:text-white">School Not Found</h1>
           <p className="text-sm text-stone-500 dark:text-stone-400">
-            This school portal address does not exist. Please check the link your school gave you, or start your own school portal.
+            This school portal address does not exist. Please check the link your school gave you.
           </p>
           <p className="text-sm text-stone-500 dark:text-stone-400" dir="rtl">
             یہ اسکول پورٹل موجود نہیں۔ براہ کرم اپنے اسکول کا دیا ہوا لنک چیک کریں۔
@@ -355,7 +360,7 @@ const AppContent: React.FC = () => {
             href="https://mbasofthub.com/school/"
             className="inline-block px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm"
           >
-            MBA School ERP — Start Free Trial
+            Go to MBA School ERP
           </a>
         </div>
       </div>
@@ -630,7 +635,7 @@ const AppContent: React.FC = () => {
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onLogout={handleLogout}
           currentTab={activeTab}
-          onNavigate={setCurrentTab}
+          onNavigate={handleNavigate}
           logoUrl={settings.logoUrl}
           schoolName={settings.schoolNameEn || settings.madrasaNameEn}
           settings={settings}
@@ -670,6 +675,7 @@ const AppContent: React.FC = () => {
               onDeleteStudent={handleDeleteStudent}
               onPrintAdmission={handlePrintAdmission}
               role={currentUser.role}
+              focusRequest={directoryFocus?.kind === 'student' ? directoryFocus : null}
             />
           )}
 
@@ -680,6 +686,7 @@ const AppContent: React.FC = () => {
               onAddTeacher={handleAddTeacher}
               onUpdateTeacher={handleUpdateTeacher}
               onDeleteTeacher={handleDeleteTeacher}
+              focusRequest={directoryFocus?.kind === 'teacher' ? directoryFocus : null}
             />
           )}
 
