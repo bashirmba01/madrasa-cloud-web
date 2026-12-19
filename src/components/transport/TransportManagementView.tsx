@@ -183,7 +183,7 @@ export const TransportManagementView: React.FC = () => {
             {isEn ? 'Active Routes' : 'کل وین روٹس'}
           </span>
           <span className="text-2xl font-black text-amber-600 dark:text-amber-400">{routes.length}</span>
-          <span className="text-[10px] text-stone-400 block mt-1 font-mono">{routes.filter(r => r.isActive).length} vehicles operating</span>
+          <span className="text-[10px] text-stone-400 block mt-1 font-mono">{routes.filter(r => r.isActive).length} {routes.filter(r => r.isActive).length === 1 ? 'vehicle' : 'vehicles'} operating</span>
         </div>
         <div className="bg-white dark:bg-stone-900 p-4 rounded-xl border border-stone-200 dark:border-stone-800 shadow-sm">
           <span className="text-[11px] font-bold text-stone-500 dark:text-stone-400 block mb-1">
@@ -379,7 +379,7 @@ export const TransportManagementView: React.FC = () => {
         ) : (
         <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full text-start text-xs">
+            <table className="w-full min-w-[640px] text-start text-xs sticky-first-col">
               <thead className="bg-stone-50 dark:bg-stone-800/60 border-b border-stone-200 dark:border-stone-800 text-stone-500 dark:text-stone-400">
                 <tr>
                   <th className="py-3 px-4 text-start font-bold">#</th>
@@ -447,7 +447,7 @@ export const TransportManagementView: React.FC = () => {
       {/* MODAL: ADD ROUTE */}
       {isRouteModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-stone-900 w-full max-w-md rounded-2xl border border-stone-200 dark:border-stone-800 shadow-2xl p-5 space-y-4">
+          <div className="bg-white dark:bg-stone-900 w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-stone-200 dark:border-stone-800 shadow-2xl p-5 space-y-4">
             <h3 className="text-sm font-black text-stone-900 dark:text-stone-100">
               🚌 {isEn ? 'Add New Transport Route' : 'نیا ٹرانسپورٹ روٹ درج کریں'}
             </h3>
@@ -532,7 +532,7 @@ export const TransportManagementView: React.FC = () => {
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-stone-200 dark:border-stone-800">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-stone-200 dark:border-stone-800">
                 <button
                   type="button"
                   onClick={() => setIsRouteModalOpen(false)}
@@ -555,7 +555,7 @@ export const TransportManagementView: React.FC = () => {
       {/* MODAL: ENROLL STUDENT */}
       {isEnrollModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-stone-900 w-full max-w-md rounded-2xl border border-stone-200 dark:border-stone-800 shadow-2xl p-5 space-y-4">
+          <div className="bg-white dark:bg-stone-900 w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-stone-200 dark:border-stone-800 shadow-2xl p-5 space-y-4">
             <h3 className="text-sm font-black text-stone-900 dark:text-stone-100">
               👥 {isEn ? 'Enroll Student in School Transport' : 'طالب علم کو اسکول وین میں رجسٹر کریں'}
             </h3>
@@ -627,7 +627,7 @@ export const TransportManagementView: React.FC = () => {
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-stone-200 dark:border-stone-800">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-stone-200 dark:border-stone-800">
                 <button
                   type="button"
                   onClick={() => setIsEnrollModalOpen(false)}
@@ -650,7 +650,7 @@ export const TransportManagementView: React.FC = () => {
       {/* PRINTABLE DRIVER ROSTER SHEET MODAL */}
       {printRoute && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white text-stone-900 w-full max-w-2xl rounded-2xl border border-stone-300 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+          <div className="bg-white text-stone-900 w-full max-w-2xl rounded-2xl border border-stone-300 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col">
             <div className="p-4 bg-stone-100 border-b border-stone-200 flex items-center justify-between print:hidden">
               <span className="font-bold text-stone-700 text-xs">
                 {isEn ? 'Driver Passenger Sheet Preview' : 'ڈرائیور مسافر شیٹ پرنٹ پریویو'}
@@ -705,8 +705,8 @@ export const TransportManagementView: React.FC = () => {
               </div>
 
               {/* Passengers Table */}
-              <div>
-                <table className="w-full border-collapse border border-stone-300 text-start text-[11px]">
+              <div className="overflow-x-auto print:overflow-visible">
+                <table className="w-full min-w-[480px] print:min-w-0 border-collapse border border-stone-300 text-start text-[11px]">
                   <thead>
                     <tr className="bg-stone-100 text-stone-700">
                       <th className="border border-stone-300 p-2 text-center w-8">#</th>
