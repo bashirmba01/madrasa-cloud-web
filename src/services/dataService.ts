@@ -59,7 +59,8 @@ import {
 } from './mockData';
 import { idb } from './indexedDbService';
 import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
-import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, textMatchesStudent } from './feeEngine';
+import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent } from './feeEngine';
+import type { PeriodCreditState } from './feeEngine';
 import { summarizeAttendance, classesForTeacher } from './attendanceEngine';
 
 // All data table keys stored in IndexedDB & synced to Cloud PostgreSQL per domain tenant
@@ -1684,13 +1685,6 @@ class DataService {
       } catch {}
       for (const s of students) {
         const mine = list.filter((f) => Number(f.studentId) === Number(s.id));
-        const ledger = this.getLedgerAdvanceCredit(s, students, list);
-        const audit = this.getAuditWalletProof(s, students, list);
-        const walletInfo = computeStudentWallet(mine, {
-          storedAdvanceCredit: s.advanceCredit,
-          ledgerAdvanceTotal: ledger.total,
-          auditWalletProof: audit.proof,
-        });
         if (mine.length === 0) {
           // No fee records to write onto; the stored field already
           // surfaces the wallet in effective-fee computation.
@@ -1701,29 +1695,16 @@ class DataService {
           const key = `${f.periodYear}:${f.periodMonth}`;
           byPeriod.set(key, [...(byPeriod.get(key) || []), f]);
         }
-        const effPct = this.getEffectiveConcessionPct(s, students);
-        const periods = [...byPeriod.values()].map((recs) => {
-          const latest = recs.reduce((a, b) => (b.id > a.id ? b : a));
-          const gross = Math.max(0, Number(latest.monthlyFee) || 0) || Math.max(0, Number(s.monthlyFee) || 0);
-          const recordPct = Math.max(0, Math.min(100, Number(latest.concessionPct) || 0));
-          // Legacy records may carry concessionPct 0 while the student is
-          // sibling-discounted; the effective concession is the truth.
-          const pct = recordPct > 0 ? recordPct : effPct;
-          const computedNet = Math.round(gross * (1 - pct / 100)) + (transportByStudent.get(s.id) || 0);
-          const creditRecorded = recs.reduce((sum, f) => sum + (Number(f.creditApplied) || 0), 0);
-          // Stored netDue (pre-credit payable at payment time) + recorded
-          // credit reconstructs the period net when monthlyFee semantics
-          // differ on legacy records; take the larger reconstruction.
-          const storedNet = (Number(latest.netDue) || 0) > 0 ? Number(latest.netDue) + creditRecorded : 0;
-          const net = storedNet > 0 ? Math.max(computedNet, storedNet) : computedNet;
-          return {
-            periodMonth: latest.periodMonth,
-            periodYear: latest.periodYear,
-            net,
-            paid: recs.reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0),
-            creditRecorded,
-            depositedRecorded: recs.reduce((sum, f) => sum + (Number(f.advanceDeposited) || 0), 0),
-          };
+        const periods = this.buildPeriodCreditStates(s, byPeriod, students, transportByStudent);
+        const ledger = this.getLedgerAdvanceCredit(s, students, list);
+        const audit = this.getAuditWalletProof(s, students, list);
+        const walletInfo = computeStudentWallet(mine, {
+          storedAdvanceCredit: s.advanceCredit,
+          ledgerAdvanceTotal: ledger.total,
+          auditWalletProof: audit.proof,
+          // Round-13: first-principles proof — cash paid beyond billed
+          // net is a deposit even when no record/ledger/audit says so.
+          computedExcessDeposits: computeCashExcessDeposits(periods),
         });
         const { adjustments, walletBalance } = reconcileStudentCredit(periods, {
           externalDeposit: walletInfo.externalDeposit,
@@ -1758,6 +1739,45 @@ class DataService {
     if (month) list = list.filter((f) => f.periodMonth === month);
     if (year) list = list.filter((f) => f.periodYear === year);
     return list;
+  }
+
+  /**
+   * Build per-period credit states from a student's fee records.
+   * Round-13: the period net is the BILLED net from first principles
+   * (gross − concession + transport). The old reconstruction took
+   * max(computedNet, storedNetDue + creditRecorded); when a legacy
+   * record's stored netDue had been stamped with the amount PAID
+   * (Bilal: paid 2,750, billed net 2,250), the max inflated the net to
+   * 2,750 and the Rs 500 overpayment vanished. Stored netDue is now
+   * only a fallback when no gross fee is known for the period.
+   */
+  buildPeriodCreditStates(
+    student: Student,
+    byPeriod: Map<string, StudentFee[]>,
+    studentsList: Student[],
+    transportByStudent: Map<number, number>
+  ): PeriodCreditState[] {
+    const effPct = this.getEffectiveConcessionPct(student, studentsList);
+    return [...byPeriod.values()].map((recs) => {
+      const latest = recs.reduce((a, b) => (b.id > a.id ? b : a));
+      const gross = Math.max(0, Number(latest.monthlyFee) || 0) || Math.max(0, Number(student.monthlyFee) || 0);
+      const recordPct = Math.max(0, Math.min(100, Number(latest.concessionPct) || 0));
+      // Legacy records may carry concessionPct 0 while the student is
+      // sibling-discounted; the effective concession is the truth.
+      const pct = recordPct > 0 ? recordPct : effPct;
+      const computedNet = Math.round(gross * (1 - pct / 100)) + (transportByStudent.get(student.id) || 0);
+      const creditRecorded = recs.reduce((sum, f) => sum + (Number(f.creditApplied) || 0), 0);
+      const storedNet = (Number(latest.netDue) || 0) > 0 ? Number(latest.netDue) + creditRecorded : 0;
+      const net = gross > 0 ? computedNet : storedNet;
+      return {
+        periodMonth: latest.periodMonth,
+        periodYear: latest.periodYear,
+        net,
+        paid: recs.reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0),
+        creditRecorded,
+        depositedRecorded: recs.reduce((sum, f) => sum + (Number(f.advanceDeposited) || 0), 0),
+      };
+    });
   }
 
   /**
@@ -1880,10 +1900,25 @@ class DataService {
     const students = this.getStudents();
     const ledger = this.getLedgerAdvanceCredit(student, students, allFees);
     const audit = this.getAuditWalletProof(student, students, allFees);
+    const byPeriod = new Map<string, StudentFee[]>();
+    for (const f of mine) {
+      const key = `${f.periodYear}:${f.periodMonth}`;
+      byPeriod.set(key, [...(byPeriod.get(key) || []), f]);
+    }
+    const transportByStudent = new Map<number, number>();
+    try {
+      for (const e of this.getTransportEnrollments() || []) {
+        if (e.isActive !== false) {
+          transportByStudent.set(Number(e.studentId), Math.max(0, Number(e.monthlyFee) || 0));
+        }
+      }
+    } catch {}
+    const periods = this.buildPeriodCreditStates(student, byPeriod, students, transportByStudent);
     return computeStudentWallet(mine, {
       storedAdvanceCredit: student.advanceCredit,
       ledgerAdvanceTotal: ledger.total,
       auditWalletProof: audit.proof,
+      computedExcessDeposits: computeCashExcessDeposits(periods),
     });
   }
 
