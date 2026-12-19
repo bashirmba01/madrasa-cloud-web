@@ -77,7 +77,7 @@ export const FamilyAccountsView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-stone-900 via-emerald-950 to-stone-950 p-6 sm:p-8 text-white shadow-2xl border border-emerald-500/20">
+      <div className="preserve-dark relative overflow-hidden rounded-3xl bg-gradient-to-br from-stone-900 via-emerald-950 to-stone-950 p-6 sm:p-8 text-white shadow-2xl border border-emerald-500/20">
         <div className="absolute top-0 right-0 -mr-16 -mt-16 w-80 h-80 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
@@ -455,7 +455,7 @@ export const FamilyAccountsView: React.FC = () => {
       {printingFamily && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white text-black rounded-2xl shadow-2xl max-w-3xl w-full overflow-hidden">
-            <div className="print:hidden flex items-center justify-between px-6 py-3 bg-stone-900 text-white">
+            <div className="preserve-dark print:hidden flex items-center justify-between px-6 py-3 bg-stone-900 text-white">
               <span className="text-xs font-black tracking-wide">Unified Family Fee Challan Preview — {printingFamily.familyId}</span>
               <div className="flex items-center gap-2">
                 <button
