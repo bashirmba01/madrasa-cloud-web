@@ -14,6 +14,15 @@ export function formatNumber(num: number): string {
   return new Intl.NumberFormat('en-PK').format(num);
 }
 
+/** Format any Date as a local (Asia/Karachi) YYYY-MM-DD calendar date. */
+export function toLocalIsoDate(d: Date, timeZone = 'Asia/Karachi'): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  } catch {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+}
+
 export function getLocalTodayIso(timeZone = 'Asia/Karachi'): string {
   try {
     return new Intl.DateTimeFormat('en-CA', {
