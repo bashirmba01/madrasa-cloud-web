@@ -90,7 +90,7 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950 flex items-center justify-center p-4 overflow-y-auto text-white select-none">
+    <div className="preserve-dark fixed inset-0 z-50 bg-slate-950 flex items-center justify-center p-4 overflow-y-auto text-white select-none">
       <div className="w-full max-w-xl bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5 my-auto">
         <div className="flex items-center gap-3.5 border-b border-slate-800 pb-4">
           <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0">
