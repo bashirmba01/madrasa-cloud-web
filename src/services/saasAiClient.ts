@@ -1,3 +1,5 @@
+import { authHeaders } from '../utils/apiConfig';
+
 export type SaasProductType = 'school' | 'pharmigo' | 'restaurant' | 'shopigo';
 export type SaasLanguageMode = 'auto' | 'roman_urdu' | 'en' | 'urdu';
 export type SaasVoiceEmotion = 'warm' | 'romantic' | 'delighted' | 'soft' | 'clear' | 'excited';
@@ -83,7 +85,7 @@ async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs =
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...init, signal: ctrl.signal });
+    return await fetch(url, { ...init, headers: authHeaders((init.headers as Record<string, string>) || {}), signal: ctrl.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -150,7 +152,7 @@ export async function fetchSaasLiveNews(
   const tenant = resolvePortalTenant(product);
   const url = `${getSaasAiApiBase()}/api/ai/news?product=${encodeURIComponent(product)}&tenant=${encodeURIComponent(tenant)}&domain=${encodeURIComponent(domain)}&q=${encodeURIComponent(q)}&limit=${limit}`;
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: authHeaders() });
     if (!res.ok) return [];
     const data = await res.json();
     return Array.isArray(data.items) ? data.items : [];
@@ -190,7 +192,7 @@ export async function askSaasCloudCopilot(params: {
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         product: params.product,
         tenant,
@@ -486,7 +488,7 @@ export async function speakSaasNeuralVoice(params: {
   const requestNeural = async (preferEngine = '', timeoutMs = 26000) => {
     const res = await fetchWithTimeout(`${getSaasAiApiBase()}/api/ai/tts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         product: params.product,
         tenant,
