@@ -127,6 +127,14 @@ export const StudentParentPortalView: React.FC = () => {
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
           <div className="flex items-center gap-4">
+            {settings.logoUrl && (
+              <img
+                src={settings.logoUrl}
+                alt="School Logo"
+                className="object-contain shrink-0 rounded-xl bg-white/90 p-1"
+                style={{ height: `${Math.round(48 * ((settings.logoScale || 100) / 100))}px`, maxWidth: '110px' }}
+              />
+            )}
             <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-cyan-600 via-teal-600 to-emerald-600 text-white flex items-center justify-center font-black text-2xl shadow-lg shadow-teal-500/25 shrink-0 border-2 border-emerald-400/40">
               {activeStudent?.fullName.charAt(0) || 'S'}
             </div>
