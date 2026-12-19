@@ -1679,7 +1679,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
 
         <StatCard
-          spark={attendanceTrend.map((p) => p.value ?? 0)}
+          spark={attendanceTrend.filter((p) => p.value !== null).map((p) => p.value as number)}
           title={t('TodayAttendance')}
           value={radarMarkedCount > 0 ? `${attendanceRate}%` : '—'}
           subtitle={radarMarkedCount > 0 ? (isEn ? 'Overall Attendance Rate' : 'حاضری کی شرح') : (isEn ? 'Not marked yet today' : 'آج حاضری درج نہیں')}
