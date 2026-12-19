@@ -120,7 +120,7 @@ export const StudentParentPortalView: React.FC = () => {
   return (
     <div className="space-y-6 w-full max-w-[1920px] mx-auto font-sans pb-16">
       {/* Student Top Profile Header */}
-      <div className="preserve-dark bg-gradient-to-r from-teal-900/60 via-slate-900/70 to-emerald-950/60 rounded-3xl p-5 sm:p-6 border border-teal-500/30 shadow-xl relative overflow-hidden backdrop-blur-md">
+      <div className="preserve-dark bg-gradient-to-r from-teal-950 via-slate-950 to-emerald-950 rounded-3xl p-5 sm:p-6 border border-teal-500/30 shadow-xl relative overflow-hidden">
         {/* Glow ambient aura */}
         <div className="absolute top-0 right-0 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -203,15 +203,23 @@ export const StudentParentPortalView: React.FC = () => {
                 <span className="flex justify-between"><span>{isEn ? 'Gross fee' : 'مجموعی فیس'}</span><span>{settings.currency} {feeDetails.grossFee.toLocaleString()}</span></span>
                 {feeDetails.concessionPct > 0 && (
                   <span className="flex justify-between">
-                    <span>{isEn ? 'Discount' : 'رعایت'} {feeDetails.concessionPct}%{feeDetails.concessionReason ? ` (${feeDetails.concessionReason})` : ''}</span>
+                    <span>{`${isEn ? 'Discount' : 'رعایت'} ${feeDetails.concessionPct}%${feeDetails.concessionReason ? ` (${feeDetails.concessionReason})` : ''}`}</span>
                     <span>−{settings.currency} {(feeDetails.grossFee - feeDetails.discountedTuition).toLocaleString()}</span>
                   </span>
                 )}
-                {feeDetails.transportFee > 0 && (
-                  <span className="flex justify-between"><span>{isEn ? 'Transport' : 'ٹرانسپورٹ'}</span><span>+{settings.currency} {feeDetails.transportFee.toLocaleString()}</span></span>
-                )}
-                {feeDetails.creditApplied > 0 && (
-                  <span className="flex justify-between"><span>{isEn ? 'Advance credit' : 'ایڈوانس کریڈٹ'}</span><span>−{settings.currency} {feeDetails.creditApplied.toLocaleString()}</span></span>
+                <span className="flex justify-between">
+                  <span>{isEn ? 'Transport' : 'ٹرانسپورٹ'}</span>
+                  <span>{feeDetails.transportFee > 0 ? `+${settings.currency} ${feeDetails.transportFee.toLocaleString()}` : (isEn ? '— Not opted' : '— نہیں لیا')}</span>
+                </span>
+                <span className="flex justify-between">
+                  <span>{isEn ? 'Advance credit' : 'ایڈوانس کریڈٹ'}</span>
+                  <span>{feeDetails.creditApplied > 0 ? `−${settings.currency} ${feeDetails.creditApplied.toLocaleString()}` : '—'}</span>
+                </span>
+                {feeDetails.advanceCreditAvailable > 0 && (
+                  <span className="flex justify-between text-indigo-200">
+                    <span>{isEn ? 'Credit available' : 'موجود کریڈٹ'}</span>
+                    <span>{settings.currency} {feeDetails.advanceCreditAvailable.toLocaleString()}</span>
+                  </span>
                 )}
                 <span className="flex justify-between font-black text-white border-t border-teal-500/20 pt-0.5"><span>{isEn ? 'Net payable' : 'قابل ادا'}</span><span>{settings.currency} {feeDetails.netDue.toLocaleString()}</span></span>
               </span>
@@ -282,7 +290,7 @@ export const StudentParentPortalView: React.FC = () => {
                 <BookOpen className="h-5 w-5 text-emerald-600" />
                 <span>{isEn ? 'Class Syllabus & Curriculum Coverage' : 'کلاس کا نصاب اور مکمل شدہ اسباق'}</span>
               </h3>
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-stone-600 dark:text-stone-400">
                 {isEn ? 'Subject-wise chapters, completed lectures, and target schedule for your class' : 'آپ کی کلاس کے مضامین، ابواب اور لیکچرز کی موجودہ پیش رفت'}
               </p>
             </div>
@@ -292,7 +300,7 @@ export const StudentParentPortalView: React.FC = () => {
           </div>
 
           {syllabusList.length === 0 ? (
-            <p className="text-center py-8 text-stone-400 text-xs italic">
+            <p className="text-center py-8 text-stone-500 dark:text-stone-400 text-xs italic">
               {isEn ? 'No syllabus topics uploaded for this class yet.' : 'اس کلاس کے لیے ابھی کوئی نصاب شامل نہیں کیا گیا۔'}
             </p>
           ) : (
@@ -356,7 +364,7 @@ export const StudentParentPortalView: React.FC = () => {
                 <BookOpen className="h-5 w-5 text-teal-600" />
                 <span>{isEn ? 'Daily Homework & Study Diary' : 'روزانہ ہوم ورک و تعلیمی ڈائری'}</span>
               </h3>
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-stone-600 dark:text-stone-400">
                 {isEn ? 'Subject assignments, chapters, and submission due dates assigned by class faculty' : 'اساتذہ کی طرف سے تفویض کردہ روزانہ کا تعلیمی کام اور جمع کرانے کی تاریخ'}
               </p>
             </div>
@@ -366,7 +374,7 @@ export const StudentParentPortalView: React.FC = () => {
           </div>
 
           {homeworkList.length === 0 ? (
-            <p className="text-center py-8 text-stone-400 text-xs italic">
+            <p className="text-center py-8 text-stone-500 dark:text-stone-400 text-xs italic">
               {isEn ? 'No pending homework diary entries for your class today.' : 'آج کے لیے کوئی ہوم ورک ڈائری موجود نہیں ہے۔'}
             </p>
           ) : (
@@ -417,7 +425,7 @@ export const StudentParentPortalView: React.FC = () => {
                 <CalendarDays className="h-5 w-5 text-indigo-600" />
                 <span>{isEn ? 'Official Class Examination Datesheet' : 'سرکاری امتحانی ڈیٹ شیٹ'}</span>
               </h3>
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-stone-600 dark:text-stone-400">
                 {isEn ? 'Upcoming examination dates, start/end timings, exam halls, and invigilator details' : 'آئندہ امتحانات، اوقات، امتحانی ہال و نگران اساتذہ کا شیڈول'}
               </p>
             </div>
@@ -431,7 +439,7 @@ export const StudentParentPortalView: React.FC = () => {
           </div>
 
           {datesheetList.length === 0 ? (
-            <p className="text-center py-8 text-stone-400 text-xs italic">
+            <p className="text-center py-8 text-stone-500 dark:text-stone-400 text-xs italic">
               {isEn ? 'No datesheet items published for your class yet.' : 'اس کلاس کے لیے ڈیٹ شیٹ ابھی جاری نہیں کی گئی۔'}
             </p>
           ) : (
@@ -484,7 +492,7 @@ export const StudentParentPortalView: React.FC = () => {
             </div>
 
             {studentAttendance.length === 0 ? (
-              <p className="text-center py-8 text-stone-400 text-xs italic">
+              <p className="text-center py-8 text-stone-500 dark:text-stone-400 text-xs italic">
                 {isEn ? 'No daily attendance marked for this student yet.' : 'اس طالب علم کی حاضری ابھی ریکارڈ پر موجود نہیں ہے۔'}
               </p>
             ) : (
@@ -562,7 +570,7 @@ export const StudentParentPortalView: React.FC = () => {
                 <CalendarDays className="h-5 w-5 text-indigo-600" />
                 <span>{isEn ? 'Examination Datesheet & Schedule' : 'امتحانی ڈیٹ شیٹ و شیڈول'}</span>
               </h3>
-              <p className="text-xs text-stone-500">{isEn ? 'Upcoming mid-term, final and monthly test schedule for your class' : 'آپ کی کلاس کے ششماہی، سالانہ اور ماہانہ ٹیسٹ کی تفصیلات'}</p>
+              <p className="text-xs text-stone-600 dark:text-stone-400">{isEn ? 'Upcoming mid-term, final and monthly test schedule for your class' : 'آپ کی کلاس کے ششماہی، سالانہ اور ماہانہ ٹیسٹ کی تفصیلات'}</p>
             </div>
             <span className="px-3 py-1 rounded-full text-xs font-bold bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-mono">
               {scheduledExams.length} Exams
@@ -618,7 +626,7 @@ export const StudentParentPortalView: React.FC = () => {
                 <Award className="h-6 w-6 text-amber-500" />
                 <span>{isEn ? 'Official Detailed Marks Certificate (DMC)' : 'تفصیلی تعلیمی رزلٹ کارڈ (DMC)'}</span>
               </h3>
-              <p className="text-xs text-stone-500">{isEn ? 'Verified computerized academic transcript with grading, position and QR code' : 'تصدیق شدہ کمپیوٹرائزڈ ٹرانسکرپٹ مع گریڈنگ، پوزیشن اور کیو آر کوڈ'}</p>
+              <p className="text-xs text-stone-600 dark:text-stone-400">{isEn ? 'Verified computerized academic transcript with grading, position and QR code' : 'تصدیق شدہ کمپیوٹرائزڈ ٹرانسکرپٹ مع گریڈنگ، پوزیشن اور کیو آر کوڈ'}</p>
             </div>
             <button
               type="button"
@@ -678,7 +686,7 @@ export const StudentParentPortalView: React.FC = () => {
                 <CreditCard className="h-5 w-5 text-emerald-600" />
                 <span>{isEn ? 'Tuition Fee Challans & Vouchers' : 'ماہانہ فیس چالان و واؤچرز'}</span>
               </h3>
-              <p className="text-xs text-stone-500">{isEn ? 'View paid receipts and print 3-part bank deposit challans' : 'ادا شدہ فیس رسیدیں اور 3 کاپی بینک چالان پرنٹ کریں'}</p>
+              <p className="text-xs text-stone-600 dark:text-stone-400">{isEn ? 'View paid receipts and print 3-part bank deposit challans' : 'ادا شدہ فیس رسیدیں اور 3 کاپی بینک چالان پرنٹ کریں'}</p>
             </div>
           </div>
 
@@ -856,8 +864,8 @@ export const StudentParentPortalView: React.FC = () => {
 
       {/* Printable Challan Modal (3-Part Bank Slip) */}
       {activeChallan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white text-stone-900 rounded-3xl p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto space-y-4">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white text-stone-900 rounded-3xl p-6 max-w-4xl w-full max-h-[92dvh] overflow-y-auto space-y-4 my-auto">
             <div className="flex justify-between items-center border-b pb-3">
               <h3 className="font-bold text-base">{isEn ? '3-Part Bank Challan Voucher' : '3 کاپی بینک چالان واؤچر'}</h3>
               <div className="flex items-center gap-2">
@@ -898,10 +906,50 @@ export const StudentParentPortalView: React.FC = () => {
                       <span className="text-stone-500">Class:</span>
                       <span>{studentClass?.name || 'Class 1'}</span>
                     </div>
-                    <div className="flex justify-between pt-1 border-t font-black text-xs text-emerald-800">
-                      <span>Total Amount:</span>
-                      <span>{formatCurrency(activeChallan.amountPaid)}</span>
-                    </div>
+                    {(() => {
+                      const pd = activeStudent
+                        ? dataService.getStudentEffectiveFeeDetails(activeStudent, activeChallan.periodMonth, activeChallan.periodYear)
+                        : null;
+                      if (!pd) return null;
+                      return (
+                        <>
+                          <div className="flex justify-between pt-1 border-t">
+                            <span className="text-stone-500">Tuition Fee:</span>
+                            <span>{formatCurrency(pd.grossFee)}</span>
+                          </div>
+                          {pd.concessionPct > 0 && (
+                            <div className="flex justify-between text-emerald-700">
+                              <span>Concession ({pd.concessionPct}%):</span>
+                              <span>-{formatCurrency(pd.grossFee - pd.discountedTuition)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between">
+                            <span className="text-stone-500">Transport:</span>
+                            <span>{pd.transportFee > 0 ? `+${formatCurrency(pd.transportFee)}` : '—'}</span>
+                          </div>
+                          {pd.creditApplied > 0 && (
+                            <div className="flex justify-between text-indigo-700">
+                              <span>Advance Credit:</span>
+                              <span>-{formatCurrency(pd.creditApplied)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between pt-1 border-t font-black text-xs text-emerald-800">
+                            <span>Total Payable:</span>
+                            <span>{formatCurrency(pd.netDue)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-stone-500">Paid:</span>
+                            <span>{formatCurrency(activeChallan.amountPaid)}</span>
+                          </div>
+                          {pd.remainingBalance > 0 && (
+                            <div className="flex justify-between font-bold text-rose-700">
+                              <span>Remaining:</span>
+                              <span>{formatCurrency(pd.remainingBalance)}</span>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
               ))}
