@@ -3,7 +3,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 import { portalAdvanceCreditLabel } from '../../services/feeEngine';
 import { buildReportCard, resultPct } from '../../services/advancedAnalytics';
-import { recomputeResult, rankForStudent, gradeLabel } from '../../services/examEngine';
+import { recomputeResult, rankForStudent, gradeLabel, gradeForPercentage } from '../../services/examEngine';
 import { Student, StudentFee, AttendanceRecord, Result, StudentProgress, ChallanConfig, Exam, SchoolNotice, TimetablePeriod, HomeworkDiaryEntry, ExamDatesheetItem, SyllabusTopic } from '../../types';
 import { DmcCertificateModal } from '../print/DmcCertificateModal';
 import { SlipHeader } from '../print/SlipHeader';
@@ -27,13 +27,11 @@ import {
 // Sunday included: a Sunday period must not silently vanish from the week.
 const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 
-/** Canonical grade scale (matches exam engine: 85/75/65/50). */
+/** Canonical grade scale — the exam engine's 85/75/65/50 bands.
+ * (This used to be a local copy with shifted letters: 85->A,
+ * 50->D, so the portal disagreed with the DMC.) */
 function gradeLetter(pct: number): string {
-  if (pct >= 85) return 'A';
-  if (pct >= 75) return 'B';
-  if (pct >= 65) return 'C';
-  if (pct >= 50) return 'D';
-  return 'F';
+  return gradeForPercentage(pct);
 }
 
 export const StudentParentPortalView: React.FC = () => {
