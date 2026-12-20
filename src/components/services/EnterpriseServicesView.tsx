@@ -427,7 +427,7 @@ export const EnterpriseServicesView: React.FC = () => {
                       try {
                         const parsed = JSON.parse(rawVal);
                         if (parsed && typeof parsed === 'object') {
-                          const strip = (obj: any): any => Array.isArray(obj) ? obj.map(strip) : (obj && typeof obj === 'object' ? Object.fromEntries(Object.entries(obj).map(([ok, ov]) => [ok, /(pin|secret|password|backupCode)/i.test(ok) && ov ? '***REDACTED***' : strip(ov)])) : obj);
+                          const strip = (obj: any): any => Array.isArray(obj) ? obj.map(strip) : (obj && typeof obj === 'object' ? Object.fromEntries(Object.entries(obj).map(([ok, ov]) => [ok, /(pin|secret|password|backupCode|token)/i.test(ok) && ov ? '***REDACTED***' : strip(ov)])) : obj);
                           redacted[k] = strip(parsed);
                         } else {
                           redacted[k] = parsed;
