@@ -46,7 +46,7 @@ import { MadrasaSettings, User, ChallanConfig, InstituteMode } from '../../types
 import { dataService } from '../../services/dataService';
 import { buildStudentQrPayload } from '../../services/attendanceEngine';
 import { campusNameFor, showCampusLabels } from '../../services/campus';
-import { RESTORE_FEEDBACK_KEY, RESTORE_RELOAD_DELAY_MS, parseRestoreFeedback, serializeRestoreFeedback } from '../../services/backup';
+import { RESTORE_FEEDBACK_KEY, RESTORE_PAGE_LOAD_ID, RESTORE_RELOAD_DELAY_MS, markRestoreFeedbackShown, parseRestoreFeedbackRecord, restoreFeedbackLifecycle, serializeRestoreFeedback } from '../../services/backup';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   formatSecretForDisplay,
@@ -335,15 +335,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [challanSaved, setChallanSaved] = useState(false);
   const [restoreFeedback, setRestoreFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   // Re-show restore feedback parked before the post-restore reload.
+  // The park is bound to its page load: a remount in the same load
+  // (restore's data refresh can remount Settings before the reload
+  // fires) shows the banner but must NOT consume the park — only the
+  // first mount after the reload marks it shown, and dismiss or a
+  // later page load clears it.
   useEffect(() => {
     try {
-      const parked = parseRestoreFeedback(sessionStorage.getItem(RESTORE_FEEDBACK_KEY), Date.now());
-      if (parked) {
-        setRestoreFeedback(parked);
+      const now = Date.now();
+      const parked = parseRestoreFeedbackRecord(sessionStorage.getItem(RESTORE_FEEDBACK_KEY), now);
+      const { show, action } = restoreFeedbackLifecycle(parked, RESTORE_PAGE_LOAD_ID, now);
+      if (show) setRestoreFeedback(show);
+      if (action === 'clear') {
         sessionStorage.removeItem(RESTORE_FEEDBACK_KEY);
+      } else if (action === 'mark-shown' && parked) {
+        sessionStorage.setItem(RESTORE_FEEDBACK_KEY, markRestoreFeedbackShown(parked, now, RESTORE_PAGE_LOAD_ID));
       }
     } catch {}
   }, []);
+  const dismissRestoreFeedback = () => {
+    setRestoreFeedback(null);
+    try {
+      sessionStorage.removeItem(RESTORE_FEEDBACK_KEY);
+    } catch {}
+  };
   const [campusList, setCampusList] = useState(() => dataService.getCampuses());
   const [newCampusName, setNewCampusName] = useState('');
   const [campusMsg, setCampusMsg] = useState('');
@@ -3778,6 +3793,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               >
                 {restoreFeedback.ok ? '✅ ' : '⚠️ '}
                 {restoreFeedback.message}
+                <button
+                  type="button"
+                  onClick={dismissRestoreFeedback}
+                  aria-label={isEn ? 'Dismiss' : 'بند کریں'}
+                  className="float-right ml-2 font-black opacity-60 hover:opacity-100 cursor-pointer"
+                >
+                  ×
+                </button>
               </div>
             )}
 
