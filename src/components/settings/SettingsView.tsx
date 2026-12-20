@@ -46,6 +46,7 @@ import { MadrasaSettings, User, ChallanConfig, InstituteMode } from '../../types
 import { dataService } from '../../services/dataService';
 import { buildStudentQrPayload } from '../../services/attendanceEngine';
 import { campusNameFor, showCampusLabels } from '../../services/campus';
+import { RESTORE_FEEDBACK_KEY, RESTORE_RELOAD_DELAY_MS, parseRestoreFeedback, serializeRestoreFeedback } from '../../services/backup';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   formatSecretForDisplay,
@@ -284,6 +285,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [confirmAdminPassword, setConfirmAdminPassword] = useState('');
   const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [showFinancialPin, setShowFinancialPin] = useState(false);
+  const [currentFinancialPin, setCurrentFinancialPin] = useState('');
   const [show2faSecrets, setShow2faSecrets] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [credSuccessMsg, setCredSuccessMsg] = useState('');
@@ -332,6 +334,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [challanConfig, setChallanConfig] = useState<ChallanConfig>(() => dataService.getChallanConfig());
   const [challanSaved, setChallanSaved] = useState(false);
   const [restoreFeedback, setRestoreFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  // Re-show restore feedback parked before the post-restore reload.
+  useEffect(() => {
+    try {
+      const parked = parseRestoreFeedback(sessionStorage.getItem(RESTORE_FEEDBACK_KEY), Date.now());
+      if (parked) {
+        setRestoreFeedback(parked);
+        sessionStorage.removeItem(RESTORE_FEEDBACK_KEY);
+      }
+    } catch {}
+  }, []);
   const [campusList, setCampusList] = useState(() => dataService.getCampuses());
   const [newCampusName, setNewCampusName] = useState('');
   const [campusMsg, setCampusMsg] = useState('');
@@ -545,6 +557,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           : 'مالیاتی پن 4 سے 8 ہندسوں پر مشتمل ہونا چاہیے (صرف نمبر)۔ ترتیبات محفوظ نہیں ہوئیں۔'
       );
       return;
+    }
+
+    // Changing an existing PIN requires the current PIN — an admin
+    // session alone must not silently replace it.
+    const isNewPin = !!pinRaw.trim() && !pinRaw.startsWith('s256i$');
+    if (isNewPin && dataService.hasFinancialPin()) {
+      const change = dataService.changeFinancialPin(currentFinancialPin, pinRaw);
+      if (!change.ok) {
+        showSettingsError(
+          change.error === 'current_required'
+            ? isEn
+              ? 'Enter the current Financial PIN to change it. Settings were not saved.'
+              : 'پن بدلنے کے لیے موجودہ مالیاتی پن درج کریں۔ ترتیبات محفوظ نہیں ہوئیں۔'
+            : isEn
+            ? 'Current Financial PIN is incorrect. Settings were not saved.'
+            : 'موجودہ مالیاتی پن غلط ہے۔ ترتیبات محفوظ نہیں ہوئیں۔'
+        );
+        return;
+      }
+      setCurrentFinancialPin('');
     }
 
     const cleanSettings = normalizeSettingsForSave(formData);
@@ -2996,6 +3028,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <p className="text-[11px] text-stone-600 dark:text-stone-400 leading-relaxed">
                 یہ خفیہ 4 ہندسوں والا پن کوڈ ڈیش بورڈ پر کل کیش فنڈز اور فیس ریکوری کی رقم کو چھپانے / دیکھنے (Eye Toggle) کے لیے استعمال ہوتا ہے۔
               </p>
+              {!!formData.financialPin && (
+                <div className="max-w-xs">
+                  <input
+                    type="password"
+                    maxLength={8}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={currentFinancialPin}
+                    onChange={(e) => setCurrentFinancialPin(e.target.value.replace(/[^\d]/g, ''))}
+                    placeholder={isEn ? 'Current PIN (required to change)' : 'موجودہ پن (تبدیلی کے لیے لازم)'}
+                    className="w-full text-center tracking-[0.3em] font-mono text-base font-bold bg-white dark:bg-stone-900 border border-amber-300 dark:border-amber-700/60 rounded-xl px-4 py-2.5 text-amber-950 dark:text-amber-200 placeholder:text-[11px] placeholder:tracking-normal placeholder:font-sans placeholder:font-semibold focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+              )}
               <div className="max-w-xs relative">
                 <input
                   type={showFinancialPin ? 'text' : 'password'}
@@ -3701,7 +3747,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           ? `Backup restored: ${c.students || 0} students, ${c.teachers || 0} teachers, ${c.fees || 0} fee records, ${c.attendance || 0} attendance records, ${c.transactions || 0} ledger entries. Reloading…`
                           : `بیک اپ بحال ہو گیا: ${c.students || 0} طلباء، ${c.teachers || 0} اساتذہ، ${c.fees || 0} فیس ریکارڈ، ${c.attendance || 0} حاضری ریکارڈ۔ صفحہ ریفریش ہو رہا ہے…`;
                         setRestoreFeedback({ ok: true, message: summary });
-                        window.setTimeout(() => window.location.reload(), 2500);
+                        // Park the feedback so the banner is re-shown
+                        // after the reload instead of vanishing with it.
+                        try {
+                          sessionStorage.setItem(RESTORE_FEEDBACK_KEY, serializeRestoreFeedback({ ok: true, message: summary }, Date.now()));
+                        } catch {}
+                        window.setTimeout(() => window.location.reload(), RESTORE_RELOAD_DELAY_MS);
                       } else {
                         setRestoreFeedback({ ok: false, message: (isEn ? 'Restore failed: ' : 'بحالی ناکام: ') + (result.error || 'Invalid backup file.') });
                       }
@@ -3718,6 +3769,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {restoreFeedback && (
               <div
                 role="status"
+                data-testid="restore-feedback"
                 className={`p-3 rounded-xl border text-xs font-bold ${
                   restoreFeedback.ok
                     ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
