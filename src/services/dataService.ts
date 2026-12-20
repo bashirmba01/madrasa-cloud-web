@@ -72,6 +72,7 @@ const IDB_KEYS = new Set([
   'challan_config', 'syllabus_topics', 'homework_diary', 'datesheet_items',
   'certificates', 'sms_alerts', 'store_sales', 'family_groups',
   'transport_routes', 'transport_enrollments', 'academic_promotions', 'promotion_history', 'audit_logs',
+  'fee_reminder_queue', 'fee_arrears_carryforward',
 ]);
 
 const tenantDomain = getTenantDomain();
@@ -3102,6 +3103,124 @@ class DataService {
 
   getPromotionHistory(): AcademicPromotionHistory[] {
     return this.getStorage<AcademicPromotionHistory[]>('promotion_history', []);
+  }
+
+  // --- Advanced Center: reminder queue, arrears carry-forward, bulk ops ---
+
+  getFeeReminderQueue(): import('./advancedAnalytics').FeeReminder[] {
+    return this.getStorage<import('./advancedAnalytics').FeeReminder[]>('fee_reminder_queue', []);
+  }
+
+  saveFeeReminderQueue(queue: import('./advancedAnalytics').FeeReminder[]): void {
+    this.setStorage('fee_reminder_queue', queue);
+  }
+
+  getArrearsCarryForward(): import('../types').FeeArrearsCarryForward[] {
+    return this.getStorage<import('../types').FeeArrearsCarryForward[]>('fee_arrears_carryforward', []);
+  }
+
+  /**
+   * Execute a promotion plan built by advancedAnalytics.buildPromotionPlan:
+   * moves classes, applies the planned monthly fee, records history with
+   * the exam percentage + arrears snapshot, and writes an arrears
+   * carry-forward ledger entry per student with outstanding dues so the
+   * new session starts with the old balance visible (fee records
+   * themselves are never rewritten — the wallet/credit engine keeps
+   * deriving balances from them).
+   */
+  executePromotionPlan(
+    rows: import('./advancedAnalytics').PromotionPlanRow[],
+    actor = 'Admin'
+  ): AcademicPromotionHistory[] {
+    const historyList = this.getPromotionHistory();
+    const students = this.getStudents();
+    const classes = this.getClasses();
+    const carryList = this.getArrearsCarryForward();
+    const now = new Date().toISOString();
+    const academicYear = this.getSettings().academicYear || '2026/2027';
+    let processed = 0;
+
+    rows.forEach((row) => {
+      const student = students.find((s) => s.id === row.studentId);
+      if (!student) return;
+      processed += 1;
+
+      historyList.unshift({
+        id: `PROM-${Date.now()}-${row.studentId}`,
+        academicYear,
+        studentId: row.studentId,
+        studentName: student.fullName,
+        fromClassId: row.fromClassId,
+        toClassId: row.toClassId,
+        status: row.decision,
+        promotedAt: now,
+        promotedBy: actor,
+        remarks: row.reason,
+        arrearsCarried: row.arrearsCarried,
+        examPct: row.examPct,
+      });
+
+      if (row.arrearsCarried > 0) {
+        carryList.unshift({
+          id: `CF-${Date.now()}-${row.studentId}`,
+          studentId: row.studentId,
+          studentName: student.fullName,
+          academicYear,
+          fromClassId: row.fromClassId,
+          toClassId: row.toClassId,
+          amount: row.arrearsCarried,
+          recordedAt: now,
+        });
+      }
+
+      if (row.decision === 'Graduated') {
+        student.status = 'Graduated';
+      } else {
+        student.classId = row.toClassId;
+        const targetClass = classes.find((c) => c.id === row.toClassId);
+        if (targetClass) student.className = targetClass.name;
+        student.monthlyFee = row.newMonthlyFee;
+        if (student.status === 'New') student.status = 'Regular';
+      }
+    });
+
+    this.setStorage('students', students);
+    this.setStorage('promotion_history', historyList);
+    this.setStorage('fee_arrears_carryforward', carryList);
+    this.addAuditLog(
+      'Promotion Plan Executed',
+      `Processed ${processed} students (${academicYear}); arrears carried Rs ${rows.reduce((s, r) => s + r.arrearsCarried, 0)}`,
+      actor
+    );
+    return historyList;
+  }
+
+  /**
+   * Apply a bulk concession plan (advancedAnalytics.planBulkConcession).
+   * Only feeConcessionPct changes; sibling auto-discount still applies
+   * when the explicit pct is 0 (fee engine rule preserved).
+   */
+  applyBulkConcession(
+    rows: import('./advancedAnalytics').BulkConcessionRow[],
+    reason: string,
+    actor = 'Admin'
+  ): number {
+    const students = this.getStudents();
+    let changed = 0;
+    rows.forEach((row) => {
+      const student = students.find((s) => s.id === row.studentId);
+      if (!student) return;
+      if ((student.feeConcessionPct || 0) !== row.newPct) changed += 1;
+      student.feeConcessionPct = row.newPct;
+      student.feeConcessionReason = row.newPct > 0 ? reason || 'Bulk concession' : undefined;
+    });
+    this.setStorage('students', students);
+    this.addAuditLog(
+      'Bulk Concession',
+      `Applied concession to ${rows.length} students (${changed} changed) — ${reason || 'Bulk concession'}`,
+      actor
+    );
+    return changed;
   }
 
   // --- Online Server Hosting & Cloud Sync Monitor ---
