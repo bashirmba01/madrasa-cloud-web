@@ -39,6 +39,8 @@ import { StatCard } from '../common/StatCard';
 import { buildTenantLanUrl } from '../settings/settingsValidation';
 import { getTenantDomain } from '../../utils/apiConfig';
 import { TrendLine, MiniBars, SkeletonCard, SkeletonTable, BarSparkline } from '../common/Charts';
+import { useFinanceLock } from '../common/FinancePinGate';
+import { unlockFinance, lockFinance } from '../../services/financeLock';
 import { Badge } from '../common/Badge';
 import { useLanguage } from '../../context/LanguageContext';
 import {
@@ -104,7 +106,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const settings = dataService.getSettings();
 
   // Financial Privacy State: Locked by default
-  const [isAmountsVisible, setIsAmountsVisible] = useState<boolean>(false);
+  const financeLock = useFinanceLock();
+  const isAmountsVisible = !financeLock.locked;
+  const setIsAmountsVisible = (v: boolean) => { if (v) unlockFinance(); else lockFinance(); };
   const [isPinModalOpen, setIsPinModalOpen] = useState<boolean>(false);
   const [pinInput, setPinInput] = useState<string>('');
   const [pinError, setPinError] = useState<string>('');
@@ -378,12 +382,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return [...byClass.entries()]
       .map(([classId, value]) => ({
         label: classes.find((c) => c.id === classId)?.name || `Class ${classId}`,
-        value,
-        display: formatCurrency(value),
+        value: isAmountsVisible ? value : 0,
+        display: isAmountsVisible ? formatCurrency(value) : 'Rs ••••',
       }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 6);
-  }, [students, classes, allFees]);
+  }, [students, classes, allFees, isAmountsVisible]);
 
   // Brief skeleton on first mount while local data settles (never blocks data)
   const [dashLoading, setDashLoading] = useState(true);
@@ -697,7 +701,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="flex items-center gap-2 self-start sm:self-auto">
               <div className="px-3.5 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200 font-mono font-black text-sm">
-                {formatCurrency(totalPendingAmount)}
+                {isAmountsVisible ? formatCurrency(totalPendingAmount) : 'Rs ••••'}
               </div>
               <button
                 type="button"
@@ -735,7 +739,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <p className="text-[10px] text-stone-400 font-mono">Roll: {fee.admissionNo} • Slip: {fee.receiptNo}</p>
                   </div>
                   <span className="font-mono font-black text-sm text-stone-900 dark:text-stone-100">
-                    {formatCurrency(fee.amountPaid)}
+                    {isAmountsVisible ? formatCurrency(fee.amountPaid) : 'Rs ••••'}
                   </span>
                 </div>
 
@@ -1213,13 +1217,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       )}
                     </div>
                     <div className="text-white mt-1">
-                      {isUrdu ? 'فیس وصولی:' : 'Fee Inflow:'} <span className="font-bold text-emerald-400">{formatCurrency(chartPoints[hoveredPointIndex].fees)}</span>
+                      {isUrdu ? 'فیس وصولی:' : 'Fee Inflow:'} <span className="font-bold text-emerald-400">{isAmountsVisible ? formatCurrency(chartPoints[hoveredPointIndex].fees) : 'Rs ••••'}</span>
                     </div>
                     <div className="text-amber-400 text-[10px]">
-                      {isUrdu ? 'اخراجات:' : 'Expenses:'} <span className="font-bold">{formatCurrency(chartPoints[hoveredPointIndex].expenses)}</span>
+                      {isUrdu ? 'اخراجات:' : 'Expenses:'} <span className="font-bold">{isAmountsVisible ? formatCurrency(chartPoints[hoveredPointIndex].expenses) : 'Rs ••••'}</span>
                     </div>
                     <div className="text-stone-400 text-[10px] pt-1 border-t border-stone-700 mt-1">
-                      {chartPoints[hoveredPointIndex].net < 0 ? (isUrdu ? 'خسارہ:' : 'Net Deficit:') : (isUrdu ? 'بچت:' : 'Net Surplus:')} <span className={`font-bold ${chartPoints[hoveredPointIndex].net < 0 ? 'text-rose-400' : 'text-cyan-400'}`}>{formatCurrency(chartPoints[hoveredPointIndex].net)}</span>
+                      {chartPoints[hoveredPointIndex].net < 0 ? (isUrdu ? 'خسارہ:' : 'Net Deficit:') : (isUrdu ? 'بچت:' : 'Net Surplus:')} <span className={`font-bold ${chartPoints[hoveredPointIndex].net < 0 ? 'text-rose-400' : 'text-cyan-400'}`}>{isAmountsVisible ? formatCurrency(chartPoints[hoveredPointIndex].net) : 'Rs ••••'}</span>
                     </div>
                   </div>
                 )}
@@ -2158,7 +2162,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       }`}
                     >
                       {isAmountsVisible
-                        ? `${tx.type === 'Income' ? '+' : '-'}${formatCurrency(tx.amount)}`
+                        ? (isAmountsVisible ? `${tx.type === 'Income' ? '+' : '-'}${formatCurrency(tx.amount)}` : 'Rs ••••')
                         : '••••••'}
                     </span>
                   </div>
