@@ -198,3 +198,58 @@ export function teacherForClass<T extends TeacherLike>(cls: ClassLike, teachers:
     ) ?? null
   );
 }
+
+/** Student ID QR payload: `ID:<admissionNo>|NAME:<name>|SCH:<school>`. */
+export function buildStudentQrPayload(admissionNo: string, fullName: string, schoolName: string): string {
+  return `ID:${admissionNo}|NAME:${fullName}|SCH:${schoolName || 'MBA'}`;
+}
+
+/**
+ * Parse a scanned/typed code into an admission number. Accepts the ID
+ * card payload (`ID:STD-0001|...`), a bare admission number, or a
+ * FACULTY payload (rejected for student attendance).
+ */
+export function parseStudentQrPayload(raw: string): { admissionNo: string } | { error: string } {
+  const text = String(raw || '').trim();
+  if (!text) return { error: 'Empty code.' };
+  if (/^FACULTY:/i.test(text)) return { error: 'This is a faculty card, not a student card.' };
+  const idMatch = text.match(/(?:^|\|)ID:([^|]+)/i);
+  if (idMatch) {
+    const adm = idMatch[1].trim();
+    return adm ? { admissionNo: adm } : { error: 'Card has no student ID.' };
+  }
+  if (/^[A-Za-z]{2,}[- ]?\d+$/.test(text)) return { admissionNo: text.replace(/\s+/g, '-') };
+  return { error: 'Unrecognized code. Scan a student ID card or type the admission number.' };
+}
+
+export type QrScanOutcome =
+  | { kind: 'marked'; studentId: number; admissionNo: string }
+  | { kind: 'already-marked'; studentId: number; admissionNo: string; status: string }
+  | { kind: 'not-found'; admissionNo: string }
+  | { kind: 'invalid'; error: string };
+
+/**
+ * Pure QR-scan decision: resolve the code to a student and decide the
+ * mark for `dateKey`. Duplicate scan on the same day reports
+ * already-marked instead of overwriting (a register correction stays
+ * a deliberate manual action).
+ */
+export function evaluateQrScan(input: {
+  rawCode: string;
+  students: { id: number; admissionNo: string; status?: string }[];
+  existingRecords: { studentId: number; date: string; status: string }[];
+  dateKey: string;
+}): QrScanOutcome {
+  const parsed = parseStudentQrPayload(input.rawCode);
+  if ('error' in parsed) return { kind: 'invalid', error: parsed.error };
+  const adm = parsed.admissionNo.trim().toLowerCase();
+  const student = input.students.find((s) => String(s.admissionNo || '').trim().toLowerCase() === adm);
+  if (!student) return { kind: 'not-found', admissionNo: parsed.admissionNo };
+  const existing = input.existingRecords.find(
+    (r) => Number(r.studentId) === Number(student.id) && attendanceDateKey(r.date) === input.dateKey
+  );
+  if (existing) {
+    return { kind: 'already-marked', studentId: student.id, admissionNo: student.admissionNo, status: existing.status };
+  }
+  return { kind: 'marked', studentId: student.id, admissionNo: student.admissionNo };
+}

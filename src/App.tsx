@@ -8,6 +8,8 @@ import { Topbar } from './components/layout/Topbar';
 import { MobileNav } from './components/layout/MobileNav';
 import { DashboardView } from './components/dashboard/DashboardView';
 import { ViewSkeleton } from './components/common/Skeleton';
+import { FinancePinGate } from './components/common/FinancePinGate';
+import { filterByCampus, ALL_CAMPUSES } from './services/campus';
 import { LoginView } from './components/auth/LoginView';
 import type { PrintDocumentType } from './components/print/PrintModal';
 
@@ -524,6 +526,19 @@ const AppContent: React.FC = () => {
     ? (isAdminForbiddenTab ? 'dashboard' : currentTab)
     : currentTab;
 
+  // Multi-campus filter (single-campus schools: everything is 'main', no-op)
+  const campuses = dataService.getCampuses();
+  const [selectedCampusId, setSelectedCampusId] = useState<string>(() => {
+    try { return localStorage.getItem('mba_selected_campus') || ALL_CAMPUSES; } catch { return ALL_CAMPUSES; }
+  });
+  const handleSelectCampus = (id: string) => {
+    setSelectedCampusId(id);
+    try { localStorage.setItem('mba_selected_campus', id); } catch {}
+  };
+  const campusClasses = filterByCampus(classes, selectedCampusId);
+  const campusStudentsAll = filterByCampus(students, selectedCampusId);
+  const campusTeachers = filterByCampus(teachers, selectedCampusId);
+
   // Teacher-scoped data isolation (Supports multi-class workload across timetable periods)
   const currentTeacherId = isTeacher ? currentUser.teacherId : undefined;
   const currentTeacherPeriods = isTeacher && currentTeacherId
@@ -533,23 +548,25 @@ const AppContent: React.FC = () => {
 
   // Scoped Classes: teachers see all classes assigned to them or where they teach periods
   const scopedClasses = isTeacher && currentTeacherId
-    ? classes.filter((c) => 
+    ? campusClasses.filter((c) => 
         c.teacherId === currentTeacherId || 
         teacherPeriodClassIds.includes(c.id) || 
         (teachers.find(t => t.id === currentTeacherId)?.assignedClassId === c.id)
       )
-    : classes;
+    : campusClasses;
   const scopedClassIds = scopedClasses.map((c) => c.id);
 
   // Scoped Students: teachers only see students enrolled in their assigned classes
   const scopedStudents = isTeacher
-    ? students.filter((s) => s.classId && scopedClassIds.includes(s.classId))
-    : students;
+    ? campusStudentsAll.filter((s) => s.classId && scopedClassIds.includes(s.classId))
+    : campusStudentsAll;
   const scopedStudentIds = scopedStudents.map((s) => s.id);
 
   // Scoped Attendance
   const scopedAttendance = isTeacher
     ? attendance.filter((a) => scopedStudentIds.includes(a.studentId) || scopedClassIds.includes(a.classId))
+    : selectedCampusId !== ALL_CAMPUSES
+    ? attendance.filter((a) => scopedStudentIds.includes(a.studentId))
     : attendance;
 
   // Scoped Sabaq Progress
@@ -774,6 +791,9 @@ const AppContent: React.FC = () => {
           logoUrl={settings.logoUrl}
           schoolName={settings.schoolNameEn || settings.madrasaNameEn}
           settings={settings}
+          campuses={campuses}
+          selectedCampusId={selectedCampusId}
+          onSelectCampus={handleSelectCampus}
         />
 
         <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-48 w-full max-w-[1920px] mx-auto min-h-0">
@@ -783,7 +803,7 @@ const AppContent: React.FC = () => {
             <DashboardView
               role={currentUser.role}
               students={scopedStudents}
-              teachers={teachers}
+              teachers={campusTeachers}
               transactions={transactions}
               progress={scopedProgress}
               attendanceRate={attendanceRate}
@@ -818,7 +838,7 @@ const AppContent: React.FC = () => {
 
           {activeTab === 'teachers' && (
             <TeachersView
-              teachers={teachers}
+              teachers={campusTeachers}
               classes={classes}
               onAddTeacher={handleAddTeacher}
               onUpdateTeacher={handleUpdateTeacher}
@@ -831,7 +851,7 @@ const AppContent: React.FC = () => {
           {activeTab === 'classes' && (
             <ClassesView
               classes={classes}
-              teachers={teachers}
+              teachers={campusTeachers}
               onAddClass={handleAddClass}
               onUpdateClass={handleUpdateClass}
               onDeleteClass={handleDeleteClass}
@@ -845,7 +865,7 @@ const AppContent: React.FC = () => {
               attendanceRecords={attendance}
               onSaveAttendance={handleSaveAttendance}
               role={currentUser.role}
-              teachers={teachers}
+              teachers={campusTeachers}
               allStudents={students}
               allClasses={classes}
               currentUserName={currentUser.fullNameUrdu || currentUser.fullName}
@@ -872,19 +892,23 @@ const AppContent: React.FC = () => {
           )}
 
           {activeTab === 'accounts' && (
-            <AccountsView
-              transactions={transactions}
-              onAddTransaction={handleAddTransaction}
-            />
+            <FinancePinGate title="Accounts & Ledger">
+              <AccountsView
+                transactions={transactions}
+                onAddTransaction={handleAddTransaction}
+              />
+            </FinancePinGate>
           )}
 
           {activeTab === 'salaries' && (
-            <SalariesView
-              teachers={teachers}
-              salaries={salaries}
-              onAddSalary={handleAddSalary}
-              onPrintSlip={handlePrintSalary}
-            />
+            <FinancePinGate title="Salaries">
+              <SalariesView
+                teachers={campusTeachers}
+                salaries={salaries}
+                onAddSalary={handleAddSalary}
+                onPrintSlip={handlePrintSalary}
+              />
+            </FinancePinGate>
           )}
 
           {activeTab === 'exams' && (
@@ -897,13 +921,15 @@ const AppContent: React.FC = () => {
           )}
 
           {activeTab === 'reports' && (
-            <ReportsView
-              students={students}
-              classes={classes}
-              fees={fees}
-              transactions={transactions}
-              onNavigate={navigateTab}
-            />
+            <FinancePinGate title="Reports">
+              <ReportsView
+                students={students}
+                classes={classes}
+                fees={fees}
+                transactions={transactions}
+                onNavigate={navigateTab}
+              />
+            </FinancePinGate>
           )}
 
           {activeTab === 'advanced' && currentUser.role === 'admin' && (
@@ -933,7 +959,9 @@ const AppContent: React.FC = () => {
           )}
 
           {activeTab === 'family_accounts' && (
-            <FamilyAccountsView />
+            <FinancePinGate title="Family Accounts">
+              <FamilyAccountsView />
+            </FinancePinGate>
           )}
 
           {activeTab === 'transport' && (

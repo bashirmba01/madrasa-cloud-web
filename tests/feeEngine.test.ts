@@ -843,3 +843,72 @@ describe('Round-15 D6 fine settlement through applyPayment (dataService wiring m
     expect(comp.paidAmount).toBe(2250);
   });
 });
+
+describe('transport billing (remaining fixes)', () => {
+  const enr = (f: Partial<import('../src/services/feeEngine').TransportEnrollmentLike>) => ({ studentId: 7, monthlyFee: 2000, startDate: '2026-03-01', isActive: true, ...f });
+  it('bills only from the enrollment start month, only when active', async () => {
+    const { transportFeeForPeriod } = await import('../src/services/feeEngine');
+    expect(transportFeeForPeriod([enr({})], 7, 2, 2026)).toBe(0);
+    expect(transportFeeForPeriod([enr({})], 7, 3, 2026)).toBe(2000);
+    expect(transportFeeForPeriod([enr({})], 7, 1, 2027)).toBe(2000);
+    expect(transportFeeForPeriod([enr({ isActive: false })], 7, 3, 2026)).toBe(0);
+    expect(transportFeeForPeriod([enr({ status: 'Cancelled' })], 7, 3, 2026)).toBe(0);
+    expect(transportFeeForPeriod([enr({})], 8, 3, 2026)).toBe(0);
+    // route change: latest start wins
+    expect(transportFeeForPeriod([enr({}), enr({ monthlyFee: 2500, startDate: '2026-09-01' })], 7, 10, 2026)).toBe(2500);
+    expect(transportFeeForPeriod([enr({}), enr({ monthlyFee: 2500, startDate: '2026-09-01' })], 7, 5, 2026)).toBe(2000);
+  });
+
+  it('transport joins the billed net: tuition 3000 (25% off = 2250) + transport 2000 = 4250', () => {
+    const comp = computeFeeDetails({ grossFee: 3000, concessionPct: 25, transportFee: 2000, walletBalance: 0, periodFees: [] });
+    expect(comp.discountedTuition).toBe(2250);
+    expect(comp.netBeforeCredit).toBe(4250);
+    expect(comp.remainingBalance).toBe(4250);
+  });
+
+  it('settlement order tuition -> transport -> fine on partial payments', async () => {
+    const { allocateComponents, settledBeforeFromRecords } = await import('../src/services/feeEngine');
+    const base = { discountedTuition: 2250, transportFee: 2000, lateFine: 500, settledBefore: { tuition: 0, transport: 0, fine: 0 } };
+    // Pay 3000: tuition 2250 settled, transport 750, fine 0
+    const a1 = allocateComponents({ ...base, appliedNow: 3000 });
+    expect(a1.tuitionNow).toBe(2250);
+    expect(a1.transportNow).toBe(750);
+    expect(a1.fineNow).toBe(0);
+    expect(a1.remaining).toEqual({ tuition: 0, transport: 1250, fine: 500 });
+    // Pay another 1750: transport 1250 + fine 500 -> all settled
+    const a2 = allocateComponents({ ...base, settledBefore: a1.settledAfter, appliedNow: 1750 });
+    expect(a2.transportNow).toBe(1250);
+    expect(a2.fineNow).toBe(500);
+    expect(a2.remaining).toEqual({ tuition: 0, transport: 0, fine: 0 });
+    // Credit settles in the same order (credit 500 covers tuition first)
+    const a3 = allocateComponents({ ...base, appliedNow: 500 });
+    expect(a3.tuitionNow).toBe(500);
+    expect(a3.transportNow).toBe(0);
+    // Replay from records: paid 3000 (no fine cash) -> tuition 2250 + transport 750
+    const before = settledBeforeFromRecords([{ amountPaid: 3000, periodMonth: 3, periodYear: 2026 }], 2250, 2000);
+    expect(before).toEqual({ tuition: 2250, transport: 750, fine: 0 });
+  });
+
+  it('overpay with transport deposits excess to wallet; next month credit covers tuition first', () => {
+    const comp = computeFeeDetails({ grossFee: 3000, concessionPct: 25, transportFee: 2000, walletBalance: 0, periodFees: [] });
+    const pay = applyPayment(comp, 4750);
+    expect(pay.tuitionAppliedNow).toBe(4250);
+    expect(pay.advanceDepositedNow).toBe(500);
+    const next = computeFeeDetails({ grossFee: 3000, concessionPct: 25, transportFee: 2000, walletBalance: 500, periodFees: [] });
+    expect(next.creditAvailableNow).toBe(500);
+    expect(next.remainingBalance).toBe(3750);
+  });
+});
+
+describe('student-edit transport sync (single source = enrollment)', () => {
+  it('creates, updates preserving start month, and deactivates enrollments', async () => {
+    const { buildTransportEnrollment } = await import('../src/services/feeEngine');
+    const created = buildTransportEnrollment(undefined, 7, { enabled: true, routeId: 'TR-01', monthlyFee: 2000, stopName: 'Cantt Gate' }, '2026-03-15', 'TE-100');
+    expect(created).toMatchObject({ studentId: 7, monthlyFee: 2000, startDate: '2026-03-15', isActive: true });
+    const updated = buildTransportEnrollment(created!, 7, { enabled: true, routeId: 'TR-02', monthlyFee: 2500 }, '2026-09-01', 'TE-101');
+    expect(updated).toMatchObject({ id: 'TE-100', monthlyFee: 2500, startDate: '2026-03-15', isActive: true });
+    const off = buildTransportEnrollment(updated!, 7, { enabled: false }, '2026-10-01', 'TE-102');
+    expect(off?.isActive).toBe(false);
+    expect(buildTransportEnrollment(undefined, 7, { enabled: false }, '2026-10-01', 'TE-103')).toBeNull();
+  });
+});

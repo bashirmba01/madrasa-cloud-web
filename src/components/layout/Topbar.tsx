@@ -55,6 +55,9 @@ interface TopbarProps {
   logoUrl?: string;
   schoolName?: string;
   settings?: MadrasaSettings;
+  campuses?: import('../../types').Campus[];
+  selectedCampusId?: string;
+  onSelectCampus?: (id: string) => void;
 }
 
 export const Topbar: React.FC<TopbarProps> = ({
@@ -68,6 +71,9 @@ export const Topbar: React.FC<TopbarProps> = ({
   logoUrl,
   schoolName,
   settings,
+  campuses = [],
+  selectedCampusId = 'all',
+  onSelectCampus,
 }) => {
   const { hijri, gregorian } = getTodayHijriDate();
   const { isDark, toggleTheme } = useTheme();
@@ -204,6 +210,21 @@ export const Topbar: React.FC<TopbarProps> = ({
               </div>
             )}
           </div>
+        )}
+
+        {/* Campus switcher (only when the school runs more than one campus) */}
+        {campuses.filter((c) => c.isActive !== false).length > 1 && onSelectCampus && (
+          <select
+            value={selectedCampusId}
+            onChange={(e) => onSelectCampus(e.target.value)}
+            aria-label={isEn ? 'Select campus' : 'کیمپس منتخب کریں'}
+            className="text-xs font-black bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 rounded-xl px-2.5 py-2 cursor-pointer max-w-[150px]"
+          >
+            <option value="all">{isEn ? 'All Campuses' : 'تمام کیمپس'}</option>
+            {campuses.filter((c) => c.isActive !== false).map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
         )}
 
         <div className="min-w-0">

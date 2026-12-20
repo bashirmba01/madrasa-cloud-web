@@ -61,13 +61,85 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const isAdmin = role === 'admin';
 
   // Admin View Mode: 'summary' (Per-Teacher Breakdown) vs 'sheet' (Class Register Sheet)
-  const [viewMode, setViewMode] = useState<'summary' | 'sheet'>(isAdmin ? 'summary' : 'sheet');
+  const [viewMode, setViewMode] = useState<'summary' | 'sheet' | 'qr'>(isAdmin ? 'summary' : 'sheet');
   const [selectedClassId, setSelectedClassId] = useState<number>(classes[0]?.id || 1);
   const [selectedDate, setSelectedDate] = useState<string>(
     getLocalTodayIso()
   );
   const [teacherSearch, setTeacherSearch] = useState<string>('');
   const [savedSuccess, setSavedSuccess] = useState(false);
+  // QR attendance mode
+  const [qrManualCode, setQrManualCode] = useState('');
+  const [qrLog, setQrLog] = useState<{ ok: boolean; message: string }[]>([]);
+  const [qrCameraOn, setQrCameraOn] = useState(false);
+  const [qrCameraError, setQrCameraError] = useState('');
+  const qrVideoRef = React.useRef<HTMLVideoElement | null>(null);
+  const qrStreamRef = React.useRef<MediaStream | null>(null);
+  const qrLastCodeRef = React.useRef<string>('');
+
+  const handleQrCode = React.useCallback((raw: string) => {
+    const code = String(raw || '').trim();
+    if (!code) return;
+    const outcome = dataService.markAttendanceByQr(code, selectedDate, currentUserName || currentUser?.fullName || 'QR Scan');
+    const entry =
+      outcome.kind === 'marked'
+        ? { ok: true, message: `${outcome.studentName || outcome.admissionNo} (${outcome.admissionNo}) — Present ✓` }
+        : outcome.kind === 'already-marked'
+        ? { ok: false, message: `${outcome.admissionNo} — already marked (${outcome.status}) today` }
+        : outcome.kind === 'not-found'
+        ? { ok: false, message: `${outcome.admissionNo} — student not found` }
+        : { ok: false, message: outcome.error };
+    setQrLog((prev) => [entry, ...prev].slice(0, 12));
+    if (outcome.kind === 'marked') {
+      onSaveAttendance(dataService.getAttendance(selectedDate));
+    }
+  }, [selectedDate, currentUserName, currentUser, onSaveAttendance]);
+
+  const stopQrCamera = React.useCallback(() => {
+    qrStreamRef.current?.getTracks().forEach((t) => t.stop());
+    qrStreamRef.current = null;
+    setQrCameraOn(false);
+  }, []);
+
+  const startQrCamera = React.useCallback(async () => {
+    setQrCameraError('');
+    const Detector = (window as any).BarcodeDetector;
+    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+      setQrCameraError(language === 'en' ? 'Camera QR scanning is not supported on this device/browser — type the admission number instead.' : 'اس ڈیوائس پر کیمرہ QR اسکین دستیاب نہیں — داخلہ نمبر لکھیں۔');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      qrStreamRef.current = stream;
+      setQrCameraOn(true);
+      const detector = new Detector({ formats: ['qr_code'] });
+      const tick = async () => {
+        if (!qrStreamRef.current || !qrVideoRef.current) return;
+        try {
+          const codes = await detector.detect(qrVideoRef.current);
+          const raw = codes?.[0]?.rawValue;
+          if (raw && raw !== qrLastCodeRef.current) {
+            qrLastCodeRef.current = raw;
+            handleQrCode(raw);
+            window.setTimeout(() => { qrLastCodeRef.current = ''; }, 2000);
+          }
+        } catch {}
+        if (qrStreamRef.current) window.setTimeout(tick, 350);
+      };
+      window.setTimeout(tick, 500);
+    } catch {
+      setQrCameraError(language === 'en' ? 'Camera permission denied — type the admission number instead.' : 'کیمرہ اجازت نہیں ملی — داخلہ نمبر لکھیں۔');
+    }
+  }, [handleQrCode, language]);
+
+  React.useEffect(() => {
+    if (qrCameraOn && qrVideoRef.current && qrStreamRef.current) {
+      qrVideoRef.current.srcObject = qrStreamRef.current;
+      qrVideoRef.current.play().catch(() => {});
+    }
+  }, [qrCameraOn]);
+
+  React.useEffect(() => () => stopQrCamera(), [stopQrCamera]);
   const [isAbsentModalOpen, setIsAbsentModalOpen] = useState(false);
 
   // Keep selectedClassId valid if classes change
@@ -362,6 +434,16 @@ ${instName}`;
             </button>
           </div>
         )}
+        <button
+          onClick={() => setViewMode(viewMode === 'qr' ? (isAdmin ? 'summary' : 'sheet') : 'qr')}
+          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+            viewMode === 'qr'
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-md'
+              : 'bg-white dark:bg-stone-800 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50'
+          }`}
+        >
+          📷 {language === 'en' ? 'QR Scan' : 'QR اسکین'}
+        </button>
       </div>
 
       {/* D22: weekend note for the selected date (marking stays allowed) */}
@@ -373,6 +455,57 @@ ${instName}`;
       )}
 
       {/* VIEW MODE 1: ADMIN TEACHER-BY-TEACHER ATTENDANCE SUMMARY */}
+      {viewMode === 'qr' && (
+        <div className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+          <h3 className="text-sm font-black text-stone-900 dark:text-white">
+            {language === 'en' ? 'QR Attendance — scan student ID card' : 'QR حاضری — طالب علم کا کارڈ اسکین کریں'}
+          </h3>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            {language === 'en'
+              ? `Scanning marks Present for ${selectedDate}. Duplicate scans show "already marked" and never overwrite the register.`
+              : `${selectedDate} کے لیے اسکین سے حاضر درج ہوگا۔ دوبارہ اسکین پر "پہلے سے درج" آئے گا۔`}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {!qrCameraOn ? (
+              <button onClick={startQrCamera} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer">
+                📷 {language === 'en' ? 'Start Camera' : 'کیمرہ شروع کریں'}
+              </button>
+            ) : (
+              <button onClick={stopQrCamera} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer">
+                {language === 'en' ? 'Stop Camera' : 'کیمرہ بند کریں'}
+              </button>
+            )}
+            <form
+              className="flex items-center gap-2 flex-1 min-w-[220px]"
+              onSubmit={(e) => { e.preventDefault(); handleQrCode(qrManualCode); setQrManualCode(''); }}
+            >
+              <input
+                value={qrManualCode}
+                onChange={(e) => setQrManualCode(e.target.value)}
+                placeholder={language === 'en' ? 'Or type admission no (e.g. STD-0001)' : 'یا داخلہ نمبر لکھیں (مثلاً STD-0001)'}
+                className="flex-1 text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 font-mono"
+              />
+              <button type="submit" className="px-3 py-2 rounded-xl bg-stone-800 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-black cursor-pointer">
+                {language === 'en' ? 'Mark' : 'درج کریں'}
+              </button>
+            </form>
+          </div>
+          {qrCameraError && <p className="text-xs font-bold text-amber-600">{qrCameraError}</p>}
+          {qrCameraOn && (
+            <video ref={qrVideoRef} playsInline muted className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-stone-700 bg-black" />
+          )}
+          {qrLog.length > 0 && (
+            <ul className="space-y-1.5">
+              {qrLog.map((entry, i) => (
+                <li key={i} className={`text-xs font-bold px-3 py-2 rounded-xl border ${entry.ok ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200' : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'}`}>
+                  {entry.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {isAdmin && viewMode === 'summary' && (
         <div className="space-y-6">
           {/* Top Date & Search Filter */}
@@ -629,7 +762,7 @@ ${instName}`;
       )}
 
       {/* VIEW MODE 2: CLASSROOM REGISTER SHEET (Used by Teacher or Admin inspecting a class) */}
-      {(!isAdmin || viewMode === 'sheet') && (
+      {viewMode === 'sheet' && (
         <div className="space-y-6">
           {/* Action Bar & Quick Present Buttons */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

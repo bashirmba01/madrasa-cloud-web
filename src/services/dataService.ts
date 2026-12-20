@@ -28,6 +28,7 @@ import {
   ServerStatusInfo,
   TransportRoute,
   TransportEnrollment,
+  Campus,
   AcademicPromotionHistory,
   AuditLogEntry,
 } from '../types';
@@ -59,8 +60,10 @@ import {
 } from './mockData';
 import { idb } from './indexedDbService';
 import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
-import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent, feeRecordMatchesStudent, computePeriodLateFine, synthesizeBilledPeriods, computePeriodFineTotal } from './feeEngine';
-import { attendanceDateKey } from './attendanceEngine';
+import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent, feeRecordMatchesStudent, computePeriodLateFine, synthesizeBilledPeriods, computePeriodFineTotal, transportFeeForPeriod, allocateComponents, settledBeforeFromRecords, buildTransportEnrollment } from './feeEngine';
+import { attendanceDateKey, evaluateQrScan } from './attendanceEngine';
+import { validateBackupData } from './backup';
+import type { QrScanOutcome } from './attendanceEngine';
 import type { PeriodCreditState } from './feeEngine';
 import { summarizeAttendance, classesForTeacher } from './attendanceEngine';
 
@@ -72,7 +75,7 @@ const IDB_KEYS = new Set([
   'challan_config', 'syllabus_topics', 'homework_diary', 'datesheet_items',
   'certificates', 'sms_alerts', 'store_sales', 'family_groups',
   'transport_routes', 'transport_enrollments', 'academic_promotions', 'promotion_history', 'audit_logs',
-  'fee_reminder_queue', 'fee_arrears_carryforward',
+  'fee_reminder_queue', 'fee_arrears_carryforward', 'campuses',
 ]);
 
 const tenantDomain = getTenantDomain();
@@ -1573,6 +1576,37 @@ class DataService {
     return list;
   }
 
+  /**
+   * QR attendance: scan a student ID card (or type the admission no)
+   * to mark Present for the day. Duplicate scans report
+   * already-marked and never overwrite the register.
+   */
+  markAttendanceByQr(rawCode: string, date?: string, markedByName?: string): QrScanOutcome & { studentName?: string } {
+    const dateKey = attendanceDateKey(date || getLocalTodayIso());
+    const students = this.getStudents();
+    const outcome = evaluateQrScan({
+      rawCode,
+      students,
+      existingRecords: this.getAttendance(dateKey),
+      dateKey,
+    });
+    if (outcome.kind !== 'marked') return outcome;
+    const student = students.find((st) => st.id === outcome.studentId);
+    this.saveAttendance([
+      {
+        id: 0,
+        studentId: outcome.studentId,
+        classId: student?.classId || 0,
+        date: dateKey,
+        status: 'Present',
+        markedByName: markedByName || 'QR Scan',
+        note: 'QR attendance',
+      } as AttendanceRecord,
+    ]);
+    this.addAuditLog('QR Attendance', `${student?.fullName || outcome.admissionNo} marked Present via QR (${dateKey})`);
+    return { ...outcome, studentName: student?.fullName };
+  }
+
   saveAttendance(records: AttendanceRecord[]): void {
     const current = this.getStorage<AttendanceRecord[]>('attendance', INITIAL_ATTENDANCE);
     const updated = [...current];
@@ -1680,14 +1714,7 @@ class DataService {
       const students = this.getStudents();
       let feesChanged = false;
       let studentsChanged = false;
-      const transportByStudent = new Map<number, number>();
-      try {
-        for (const e of this.getTransportEnrollments() || []) {
-          if (e.isActive !== false) {
-            transportByStudent.set(Number(e.studentId), Math.max(0, Number(e.monthlyFee) || 0));
-          }
-        }
-      } catch {}
+      const transportEnrollments = (() => { try { return this.getTransportEnrollments() || []; } catch { return []; } })();
       for (const s of students) {
         // Round-14: adopt orphaned records (stale studentId, matching
         // admissionNo/name) so their cash counts toward the wallet.
@@ -1702,7 +1729,7 @@ class DataService {
           const key = `${f.periodYear}:${f.periodMonth}`;
           byPeriod.set(key, [...(byPeriod.get(key) || []), f]);
         }
-        const periods = this.buildPeriodCreditStates(s, byPeriod, students, transportByStudent);
+        const periods = this.buildPeriodCreditStates(s, byPeriod, students, transportEnrollments);
         const ledger = this.getLedgerAdvanceCredit(s, students, list);
         const audit = this.getAuditWalletProof(s, students, list);
         const walletInfo = computeStudentWallet(mine, {
@@ -1778,7 +1805,7 @@ class DataService {
     student: Student,
     byPeriod: Map<string, StudentFee[]>,
     studentsList: Student[],
-    transportByStudent: Map<number, number>,
+    transportEnrollments: TransportEnrollment[],
     throughPeriod?: { periodMonth: number; periodYear: number }
   ): PeriodCreditState[] {
     const effPct = this.getEffectiveConcessionPct(student, studentsList);
@@ -1797,7 +1824,7 @@ class DataService {
       // a student record missing its scholarship pct hides a record
       // stamped 25 — either miss inflates net and erases the excess.
       const pct = Math.max(recordPct, effPct);
-      const computedNet = Math.round(gross * (1 - pct / 100)) + (transportByStudent.get(student.id) || 0);
+      const computedNet = Math.round(gross * (1 - pct / 100)) + transportFeeForPeriod(transportEnrollments, student.id, latest.periodMonth, latest.periodYear);
       const creditRecorded = recs.reduce((sum, f) => sum + (Number(f.creditApplied) || 0), 0);
       const storedNet = (Number(latest.netDue) || 0) > 0 ? Number(latest.netDue) + creditRecorded : 0;
       const net = gross > 0 ? computedNet : storedNet;
@@ -1821,10 +1848,11 @@ class DataService {
     // Rs 500 stayed "available" (1,500 not 1,000) and Bilal's
     // external-proven Rs 500 never allocated (2,250 not 1,750).
     const studentGross = Math.max(0, Number(student.monthlyFee) || 0);
-    const billedNet = Math.round(studentGross * (1 - effPct / 100)) + (transportByStudent.get(student.id) || 0);
+    const billedNet = Math.round(studentGross * (1 - effPct / 100));
     const adm = String(student.admissionDate || '').match(/^(\d{4})-(\d{2})/);
     return synthesizeBilledPeriods(recordStates, {
       billedNet,
+      billedNetForPeriod: (pm, py) => billedNet + transportFeeForPeriod(transportEnrollments, student.id, pm, py),
       admissionPeriod: adm ? { periodYear: Number(adm[1]), periodMonth: Number(adm[2]) } : null,
       throughPeriod: throughPeriod || null,
       lifecycleEnded: student.status === 'Graduated' || student.status === 'LeftMadrasa',
@@ -1960,15 +1988,8 @@ class DataService {
       const key = `${f.periodYear}:${f.periodMonth}`;
       byPeriod.set(key, [...(byPeriod.get(key) || []), f]);
     }
-    const transportByStudent = new Map<number, number>();
-    try {
-      for (const e of this.getTransportEnrollments() || []) {
-        if (e.isActive !== false) {
-          transportByStudent.set(Number(e.studentId), Math.max(0, Number(e.monthlyFee) || 0));
-        }
-      }
-    } catch {}
-    const periods = this.buildPeriodCreditStates(student, byPeriod, students, transportByStudent, throughPeriod);
+    const transportEnrollments = (() => { try { return this.getTransportEnrollments() || []; } catch { return []; } })();
+    const periods = this.buildPeriodCreditStates(student, byPeriod, students, transportEnrollments, throughPeriod);
     const walletInfo = computeStudentWallet(mine, {
       storedAdvanceCredit: student.advanceCredit,
       ledgerAdvanceTotal: ledger.total,
@@ -2079,14 +2100,11 @@ class DataService {
         : '';
 
     const grossFee = Math.max(0, Number(student.monthlyFee) || 0);
-    // P1-5: Include active transport route fee as a distinct line item (discount does not apply to transport)
+    // Transport bills as its own line (no concession on transport).
+    // Period-aware: only active enrollments, only from the start month.
     let transportFee = 0;
     try {
-      const tEnrolls = this.getTransportEnrollments?.() || [];
-      const activeT = tEnrolls.find((e: any) => Number(e.studentId) === Number(student.id) && e.status !== 'Inactive' && e.status !== 'Cancelled');
-      if (activeT) {
-        transportFee = Math.max(0, Number(activeT.monthlyFee) || 0);
-      }
+      transportFee = transportFeeForPeriod(this.getTransportEnrollments?.() || [], student.id, targetMonth, targetYear);
     } catch {}
     const periodFees = allFees.filter(
       (f) => feeRecordMatchesStudent(f, student, allStudents) && f.periodMonth === targetMonth && f.periodYear === targetYear
@@ -2228,10 +2246,19 @@ class DataService {
         })
       : computeFeeDetails({ grossFee: grossBeforeCredit, concessionPct: 0, transportFee: 0, walletBalance: 0, periodFees: [] });
     const applied = applyPayment(comp, paidNow);
-    // Cash allocation: tuition first, then the late fine (Round-15 D6).
-    const fineSettledNow = priorSummary
-      ? Math.max(0, Math.min(priorSummary.lateFine, applied.tuitionAppliedNow - priorSummary.remainingBalance))
-      : 0;
+    // Settlement order: tuition → transport → late fine. Credit and
+    // cash settle in the same order; earlier settlements replay first.
+    const periodRecords = list.filter(
+      (f) => f.studentId === fee.studentId && f.periodMonth === fee.periodMonth && f.periodYear === fee.periodYear
+    );
+    const alloc = allocateComponents({
+      discountedTuition: comp.discountedTuition,
+      transportFee: comp.transportFee,
+      lateFine: priorSummary ? priorSummary.lateFine + priorSummary.fineSettled : comp.lateFine,
+      settledBefore: settledBeforeFromRecords(periodRecords, comp.discountedTuition, comp.transportFee),
+      appliedNow: applied.tuitionAppliedNow + applied.creditUsed,
+    });
+    const fineSettledNow = alloc.fineNow;
     const creditUsed = applied.creditUsed;
     const remainingBalance = applied.remainingBalance;
     const nextWalletBalance = (priorSummary ? priorSummary.advanceCreditAvailable : 0) + applied.advanceDepositedNow; // Round-16: walletAfter + new deposit
@@ -2252,6 +2279,9 @@ class DataService {
       lateFine: priorSummary ? priorSummary.lateFine : 0,
       lateFinePaid: fineSettledNow,
       lateFineAssessed: priorSummary ? priorSummary.fineSettled + priorSummary.lateFine : 0,
+      transportFee: comp.transportFee,
+      transportPaid: alloc.transportNow,
+      tuitionPaid: alloc.tuitionNow,
       paymentDate: fee.paymentDate || getLocalTodayIso(),
       handoverStatus: fee.handoverStatus || 'deposited_to_admin',
       notes: [
@@ -2269,15 +2299,30 @@ class DataService {
       }
     }
 
-    // Separate Tuition Fee vs Transport Fee vs Advance Held in General Ledger (P1-1, P1-5)
-    const tFee = priorSummary?.transportFee || 0;
-    const transportAppliedNow = Math.min(tuitionAppliedNow, tFee);
-    const pureTuitionNow = Math.max(0, tuitionAppliedNow - transportAppliedNow - fineSettledNow);
-    if (fineSettledNow > 0) {
+    // Ledger split follows the settlement order (tuition → transport →
+    // fine). Wallet credit settles first (already in the wallet
+    // ledger); only the cash-settled share posts as new income.
+    const creditAlloc = allocateComponents({
+      discountedTuition: comp.discountedTuition,
+      transportFee: comp.transportFee,
+      lateFine: priorSummary ? priorSummary.lateFine + priorSummary.fineSettled : comp.lateFine,
+      settledBefore: settledBeforeFromRecords(periodRecords, comp.discountedTuition, comp.transportFee),
+      appliedNow: applied.creditUsed,
+    });
+    const cashAlloc = allocateComponents({
+      discountedTuition: comp.discountedTuition,
+      transportFee: comp.transportFee,
+      lateFine: priorSummary ? priorSummary.lateFine + priorSummary.fineSettled : comp.lateFine,
+      settledBefore: creditAlloc.settledAfter,
+      appliedNow: applied.tuitionAppliedNow,
+    });
+    const transportAppliedNow = cashAlloc.transportNow;
+    const pureTuitionNow = cashAlloc.tuitionNow;
+    if (cashAlloc.fineNow > 0) {
       this.addTransaction({
         type: 'Income',
         category: 'Late Fee Fine',
-        amount: fineSettledNow,
+        amount: cashAlloc.fineNow,
         date: newFee.paymentDate || getLocalTodayIso(),
         description: `Late Fine: ${fee.studentName || fee.admissionNo}`,
         partyName: fee.studentName || fee.admissionNo,
@@ -2359,9 +2404,17 @@ class DataService {
           periodFees: [],
         });
     const applied = applyPayment(comp, paidNow);
-    const fineSettledNow = priorSummary
-      ? Math.max(0, Math.min(priorSummary.lateFine, applied.tuitionAppliedNow - priorSummary.remainingBalance))
-      : 0;
+    const teacherPeriodRecords = list.filter(
+      (f) => f.studentId === fee.studentId && f.periodMonth === fee.periodMonth && f.periodYear === fee.periodYear
+    );
+    const alloc = allocateComponents({
+      discountedTuition: comp.discountedTuition,
+      transportFee: comp.transportFee,
+      lateFine: priorSummary ? priorSummary.lateFine + priorSummary.fineSettled : comp.lateFine,
+      settledBefore: settledBeforeFromRecords(teacherPeriodRecords, comp.discountedTuition, comp.transportFee),
+      appliedNow: applied.tuitionAppliedNow + applied.creditUsed,
+    });
+    const fineSettledNow = alloc.fineNow;
     const netDue = applied.netDue;
     const remainingBalance = applied.remainingBalance;
     const excessOverpayment = applied.advanceDepositedNow;
@@ -2379,6 +2432,9 @@ class DataService {
       lateFine: priorSummary ? priorSummary.lateFine : 0,
       lateFinePaid: fineSettledNow,
       lateFineAssessed: priorSummary ? priorSummary.fineSettled + priorSummary.lateFine : 0,
+      transportFee: comp.transportFee,
+      transportPaid: alloc.transportNow,
+      tuitionPaid: alloc.tuitionNow,
       collectedByTeacherId: teacherId,
       collectedByTeacherName: teacherName,
       notes: [
@@ -3040,6 +3096,51 @@ class DataService {
     return enr;
   }
 
+  /** Student-Edit transport sync: enrollment stays the single source. */
+  syncStudentTransport(
+    studentId: number,
+    input: { enabled: boolean; routeId?: string; monthlyFee?: number; stopName?: string }
+  ): void {
+    const list = this.getTransportEnrollments();
+    const existing = list.find((e) => Number(e.studentId) === Number(studentId));
+    const next = buildTransportEnrollment(existing, studentId, input, getLocalTodayIso(), `TE-${Date.now()}`);
+    if (!next) return;
+    this.saveTransportEnrollment(next);
+  }
+
+  // --- Multi-campus (Lifetime multi-branch) ---
+  getCampuses(): Campus[] {
+    const settings = this.getSettings();
+    const list = this.getStorage<Campus[]>('campuses', []);
+    if (!Array.isArray(list) || list.length === 0) {
+      return [{ id: 'main', name: settings.schoolNameEn || settings.madrasaNameEn || 'Main Campus', isActive: true }];
+    }
+    return list.some((c) => c.id === 'main')
+      ? list
+      : [{ id: 'main', name: settings.schoolNameEn || settings.madrasaNameEn || 'Main Campus', isActive: true }, ...list];
+  }
+
+  saveCampus(campus: Campus): Campus {
+    const list = this.getCampuses();
+    const idx = list.findIndex((c) => c.id === campus.id);
+    if (idx >= 0) list[idx] = campus;
+    else list.push(campus);
+    this.setStorage('campuses', list);
+    return campus;
+  }
+
+  /** Main campus is undeletable; a campus with assigned records must be emptied first. */
+  deleteCampus(id: string): boolean {
+    if (id === 'main') return false;
+    const assigned =
+      this.getStudents().some((st) => (st.campusId || 'main') === id) ||
+      this.getTeachers().some((t) => (t.campusId || 'main') === id) ||
+      this.getClasses().some((c) => (c.campusId || 'main') === id);
+    if (assigned) return false;
+    this.setStorage('campuses', this.getCampuses().filter((c) => c.id !== id));
+    return true;
+  }
+
   deleteTransportEnrollment(id: string): void {
     const list = this.getTransportEnrollments().filter(e => e.id !== id);
     this.setStorage('transport_enrollments', list);
@@ -3251,6 +3352,19 @@ class DataService {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('madrasa_db_ready'));
     }
+  }
+
+  /** Validate a backup payload without applying it (restore feedback). */
+  validateBackup(backupData: any): { ok: boolean; error?: string; counts: Record<string, number> } {
+    return validateBackupData(backupData, IDB_KEYS);
+  }
+
+  restoreFullBackupWithSummary(backupData: any): { ok: boolean; error?: string; counts: Record<string, number> } {
+    const validation = this.validateBackup(backupData);
+    if (!validation.ok) return validation;
+    const applied = this.restoreFullBackup(backupData);
+    if (!applied) return { ok: false, error: 'Restore failed while applying the backup.', counts: validation.counts };
+    return { ok: true, counts: validation.counts };
   }
 
   restoreFullBackup(backupData: any): boolean {

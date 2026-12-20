@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Student, StudentFee } from '../../types';
 import { dataService } from '../../services/dataService';
+import { campusNameFor } from '../../services/campus';
 import {
   resolveFeePeriod,
   computePeriodLateFine,
@@ -1247,6 +1248,9 @@ export const FeesView: React.FC<FeesViewProps> = ({
                       <div className="flex justify-between"><span>Student:</span><strong>{challanModalStudent.student.fullName}</strong></div>
                       <div className="flex justify-between"><span>Father:</span><strong>{challanModalStudent.student.fatherName}</strong></div>
                       <div className="flex justify-between"><span>Adm No / Class:</span><strong>{challanModalStudent.student.admissionNo} ({clsName})</strong></div>
+                      {dataService.getCampuses().filter((c) => c.isActive !== false).length > 1 && (
+                        <div className="flex justify-between"><span>Campus:</span><strong>{campusNameFor(dataService.getCampuses(), challanModalStudent.student.campusId)}</strong></div>
+                      )}
                       <div className="flex justify-between"><span>Period:</span><strong>{selectedMonth}/{selectedYear}</strong></div>
                       <div className="flex justify-between"><span>Due Date:</span><strong>{challanModalStudent.dueDate}</strong></div>
                     </div>

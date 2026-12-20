@@ -44,6 +44,8 @@ import {
 } from 'lucide-react';
 import { MadrasaSettings, User, ChallanConfig, InstituteMode } from '../../types';
 import { dataService } from '../../services/dataService';
+import { buildStudentQrPayload } from '../../services/attendanceEngine';
+import { campusNameFor, showCampusLabels } from '../../services/campus';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   formatSecretForDisplay,
@@ -297,10 +299,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const selectedCardStudent = previewStudents.find(s => s.id === selectedCardStudentId) || previewStudents[0];
   const selectedCardClass = previewClasses.find(c => c.id === selectedCardStudent?.classId);
   const [studentCardQrUrl, setStudentCardQrUrl] = useState<string>('');
+  const previewTeachers = dataService.getTeachers();
+  const [selectedCardTeacherId, setSelectedCardTeacherId] = useState<number>(() => previewTeachers[0]?.id || 0);
+  const selectedCardTeacher = previewTeachers.find((t) => t.id === selectedCardTeacherId) || previewTeachers[0];
+  const [teacherCardQrUrl, setTeacherCardQrUrl] = useState<string>('');
+  useEffect(() => {
+    const emp = selectedCardTeacher?.employeeNo || `EMP-${selectedCardTeacher?.id || 0}`;
+    const name = selectedCardTeacher?.fullName || 'Faculty';
+    generateQrDataUrl(`FACULTY:${emp}|NAME:${name}|SCH:${formData.schoolNameEn || 'MBA'}`).then(setTeacherCardQrUrl).catch(() => {});
+  }, [selectedCardTeacher?.employeeNo, selectedCardTeacher?.fullName, formData.schoolNameEn]);
   useEffect(() => {
     const adm = selectedCardStudent?.admissionNo || 'STD-0001';
     const name = selectedCardStudent?.fullName || 'Sample Student';
-    generateQrDataUrl(`ID:${adm}|NAME:${name}|SCH:${formData.schoolNameEn || 'MBA'}`).then(setStudentCardQrUrl).catch(() => {});
+    generateQrDataUrl(buildStudentQrPayload(adm, name, formData.schoolNameEn || 'MBA')).then(setStudentCardQrUrl).catch(() => {});
   }, [selectedCardStudent?.admissionNo, selectedCardStudent?.fullName, formData.schoolNameEn]);
 
   // 2FA State & Handlers
@@ -320,6 +331,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // Challan Configuration State
   const [challanConfig, setChallanConfig] = useState<ChallanConfig>(() => dataService.getChallanConfig());
   const [challanSaved, setChallanSaved] = useState(false);
+  const [restoreFeedback, setRestoreFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [campusList, setCampusList] = useState(() => dataService.getCampuses());
+  const [newCampusName, setNewCampusName] = useState('');
+  const [campusMsg, setCampusMsg] = useState('');
 
   // Mobile QR LAN Sync Modal & QR State
   const [showQrModal, setShowQrModal] = useState(false);
@@ -2568,6 +2583,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               <span className="text-stone-400 block text-[8px] uppercase">Session</span>
                               <span className="font-bold text-amber-300">{formData.studentCardValiditySession || '2026-2027'}</span>
                             </div>
+                            {showCampusLabels(dataService.getCampuses()) && (
+                              <div className="text-start pt-1 border-t border-white/10 col-span-2">
+                                <span className="text-stone-400 block text-[8px] uppercase">Campus</span>
+                                <span className="font-bold text-emerald-300">{campusNameFor(dataService.getCampuses(), selectedCardStudent?.campusId)}</span>
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -2600,8 +2621,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <div className="space-y-3 py-3 text-center">
                           <div className="flex justify-center">
                             <div className="p-1.5 rounded-xl bg-white border border-stone-200">
-                              {studentCardQrUrl ? (
-                                <img src={studentCardQrUrl} alt="Student ID QR" className="w-16 h-16 object-contain" />
+                              {teacherCardQrUrl ? (
+                                <img src={teacherCardQrUrl} alt="Faculty ID QR" className="w-16 h-16 object-contain" />
                               ) : (
                                 <QrCode className="w-14 h-14 text-stone-900" />
                               )}
@@ -2783,6 +2804,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </span>
                 </div>
 
+                {/* Faculty selector: card always renders a real teacher record */}
+                <div className="flex items-center gap-2">
+                  <label className="text-xs font-bold text-stone-600 dark:text-stone-300">{isEn ? 'Faculty Member:' : 'فیکلٹی ممبر:'}</label>
+                  <select
+                    value={selectedCardTeacher?.id || ''}
+                    onChange={(e) => setSelectedCardTeacherId(Number(e.target.value))}
+                    className="flex-1 text-xs bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 font-bold"
+                  >
+                    {previewTeachers.length === 0 && <option value="">{isEn ? 'No faculty record yet' : 'کوئی ریکارڈ نہیں'}</option>}
+                    {previewTeachers.map((t) => (
+                      <option key={t.id} value={t.id}>{t.fullName} ({t.employeeNo})</option>
+                    ))}
+                  </select>
+                </div>
+
                 {/* Card Canvas */}
                 <div className="preserve-dark p-4 sm:p-6 rounded-2xl bg-stone-950/80 border border-emerald-500/20 shadow-inner flex overflow-x-auto">
                   {/* Card Container */}
@@ -2838,18 +2874,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             </div>
                           ) : <div />}
 
-                          {/* Faculty Photo */}
-                          <div className="w-20 h-20 rounded-2xl border-2 border-emerald-400/70 p-1 bg-white/10 shadow-lg flex items-center justify-center">
-                            <div className="w-full h-full rounded-xl bg-stone-800 text-stone-300 flex items-center justify-center text-3xl font-black">
-                              👨‍🏫
-                            </div>
+                          {/* Faculty Photo: actual record photo, else initials */}
+                          <div className="w-20 h-20 rounded-2xl border-2 border-emerald-400/70 p-1 bg-white/10 shadow-lg flex items-center justify-center overflow-hidden">
+                            {selectedCardTeacher?.photoPath ? (
+                              <img src={selectedCardTeacher.photoPath} alt="" className="w-full h-full rounded-xl object-cover" />
+                            ) : (
+                              <div className="w-full h-full rounded-xl bg-stone-800 text-stone-300 flex items-center justify-center text-2xl font-black">
+                                {(selectedCardTeacher?.fullName || '?').trim().split(/\s+/).map((w) => w.charAt(0)).slice(0, 2).join('').toUpperCase() || '?'}
+                              </div>
+                            )}
                           </div>
                         </div>
 
                         {/* Faculty Details (Live from selected real teacher — P1-8) */}
                         {(() => {
-                          const allT = dataService.getTeachers();
-                          const activeT = allT[0] || null;
+                          const activeT = selectedCardTeacher || null;
                           return (
                             <>
                               <div className="text-center space-y-1">
@@ -2913,8 +2952,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <div className="space-y-3 py-3 text-center">
                           <div className="flex justify-center">
                             <div className="p-1.5 rounded-xl bg-white border border-stone-200">
-                              {studentCardQrUrl ? (
-                                <img src={studentCardQrUrl} alt="Student ID QR" className="w-16 h-16 object-contain" />
+                              {teacherCardQrUrl ? (
+                                <img src={teacherCardQrUrl} alt="Faculty ID QR" className="w-16 h-16 object-contain" />
                               ) : (
                                 <QrCode className="w-14 h-14 text-stone-900" />
                               )}
@@ -3649,25 +3688,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
+                  e.target.value = '';
                   if (!file) return;
                   const reader = new FileReader();
                   reader.onload = (evt) => {
                     try {
                       const data = JSON.parse(evt.target?.result as string);
-                      if (dataService.restoreFullBackup(data)) {
-                        alert('ڈیٹا کامیابی سے بحال ہو گیا ہے! صفحہ ریفریش ہو رہا ہے۔');
-                        window.location.reload();
+                      const result = dataService.restoreFullBackupWithSummary(data);
+                      if (result.ok) {
+                        const c = result.counts;
+                        const summary = isEn
+                          ? `Backup restored: ${c.students || 0} students, ${c.teachers || 0} teachers, ${c.fees || 0} fee records, ${c.attendance || 0} attendance records, ${c.transactions || 0} ledger entries. Reloading…`
+                          : `بیک اپ بحال ہو گیا: ${c.students || 0} طلباء، ${c.teachers || 0} اساتذہ، ${c.fees || 0} فیس ریکارڈ، ${c.attendance || 0} حاضری ریکارڈ۔ صفحہ ریفریش ہو رہا ہے…`;
+                        setRestoreFeedback({ ok: true, message: summary });
+                        window.setTimeout(() => window.location.reload(), 2500);
                       } else {
-                        alert('بیک اپ فائل کا فارمیٹ درست نہیں ہے۔');
+                        setRestoreFeedback({ ok: false, message: (isEn ? 'Restore failed: ' : 'بحالی ناکام: ') + (result.error || 'Invalid backup file.') });
                       }
                     } catch (err: any) {
-                      alert('فائل پڑھنے میں غلطی: ' + (err?.message || 'خرابی'));
+                      setRestoreFeedback({ ok: false, message: (isEn ? 'Could not read backup file: ' : 'فائل پڑھنے میں غلطی: ') + (err?.message || 'Invalid JSON') });
                     }
                   };
+                  reader.onerror = () => setRestoreFeedback({ ok: false, message: isEn ? 'Could not read the selected file.' : 'منتخب فائل پڑھی نہیں جا سکی۔' });
                   reader.readAsText(file);
                 }}
               />
             </label>
+
+            {restoreFeedback && (
+              <div
+                role="status"
+                className={`p-3 rounded-xl border text-xs font-bold ${
+                  restoreFeedback.ok
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200'
+                }`}
+              >
+                {restoreFeedback.ok ? '✅ ' : '⚠️ '}
+                {restoreFeedback.message}
+              </div>
+            )}
 
             <button
               type="button"
@@ -3684,6 +3744,76 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             >
               🧹 {isEn ? 'Start Fresh (Clear Demo Data)' : 'نیا آغاز کریں (ڈیمو ڈیٹا صاف کریں)'}
             </button>
+          </div>
+
+          {/* Multi-campus management (Lifetime multi-branch) */}
+          <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 p-6 shadow-xs space-y-4">
+            <div className="flex items-center gap-2 pb-2 border-b border-stone-100 dark:border-stone-800">
+              <Building2 className="h-5 w-5 text-emerald-600" />
+              <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                {isEn ? 'Campuses / Branches' : 'کیمپس / برانچز'}
+              </h3>
+            </div>
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              {isEn
+                ? 'Add campuses to run multiple branches. Students, classes and faculty can be assigned per campus; the top bar switches campus. Single-campus schools need no change.'
+                : 'متعدد برانچز چلانے کے لیے کیمپس شامل کریں۔ طلباء، کلاسز اور اساتذہ ہر کیمپس میں مقرر کیے جا سکتے ہیں۔'}
+            </p>
+            <div className="space-y-2">
+              {campusList.map((c) => (
+                <div key={c.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700">
+                  <span className="text-xs font-black text-stone-800 dark:text-stone-100">
+                    {c.name} {c.id === 'main' && <span className="text-[10px] font-bold text-emerald-600">(Main)</span>}
+                    {c.isActive === false && <span className="text-[10px] font-bold text-rose-500"> — {isEn ? 'Inactive' : 'غیر فعال'}</span>}
+                  </span>
+                  {c.id !== 'main' && (
+                    <span className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => { dataService.saveCampus({ ...c, isActive: c.isActive === false }); setCampusList(dataService.getCampuses()); }}
+                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 cursor-pointer"
+                      >
+                        {c.isActive === false ? (isEn ? 'Activate' : 'فعال کریں') : isEn ? 'Deactivate' : 'غیر فعال کریں'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ok = dataService.deleteCampus(c.id);
+                          setCampusMsg(ok ? (isEn ? `Campus "${c.name}" deleted.` : `کیمپس "${c.name}" حذف ہو گیا۔`) : (isEn ? 'Cannot delete: students/classes/faculty are still assigned to this campus.' : 'حذف نہیں ہو سکتا: اس کیمپس میں ریکارڈ موجود ہیں۔'));
+                          setCampusList(dataService.getCampuses());
+                        }}
+                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 cursor-pointer"
+                      >
+                        {isEn ? 'Delete' : 'حذف'}
+                      </button>
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={newCampusName}
+                onChange={(e) => setNewCampusName(e.target.value)}
+                placeholder={isEn ? 'New campus name (e.g. Satellite Town Campus)' : 'نیا کیمپس نام'}
+                className="flex-1 text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const name = newCampusName.trim();
+                  if (!name) return;
+                  dataService.saveCampus({ id: `campus-${Date.now()}`, name, isActive: true });
+                  setCampusList(dataService.getCampuses());
+                  setNewCampusName('');
+                  setCampusMsg(isEn ? `Campus "${name}" added.` : `کیمپس "${name}" شامل ہو گیا۔`);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer"
+              >
+                {isEn ? 'Add Campus' : 'کیمپس شامل کریں'}
+              </button>
+            </div>
+            {campusMsg && <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">{campusMsg}</p>}
           </div>
 
           {/* Data Maintenance: Sync Family Groups + Run Audit (Round-15 D14) */}

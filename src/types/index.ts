@@ -54,6 +54,7 @@ export interface Student {
   status: StudentStatus;
   notes?: string;
   portalPin?: string;
+  campusId?: string;
   password?: string;
   className?: string;
   rollNumber?: string;
@@ -83,6 +84,9 @@ export interface Teacher {
   password?: string;
   assignedClassId?: number;
   assignedClassIds?: number[];
+  bloodGroup?: string;
+  photoPath?: string;
+  campusId?: string;
   subjectsTaught?: string[];
   twoFactorEnabled?: boolean;
   twoFactorSecret?: string;
@@ -101,6 +105,16 @@ export interface ClassItem {
   schedule?: string;
   isActive: boolean;
   section?: string;
+  campusId?: string;
+}
+
+export interface Campus {
+  id: string;
+  name: string;
+  nameUrdu?: string;
+  address?: string;
+  phone?: string;
+  isActive: boolean;
 }
 
 export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Leave';
@@ -152,6 +166,12 @@ export interface StudentFee {
   lateFine?: number;
   /** Portion of amountPaid allocated to settling the late fine (excluded from tuition-paid math). */
   lateFinePaid?: number;
+  /** Transport fee billed for the period when this payment was made. */
+  transportFee?: number;
+  /** Portion of this payment (cash + credit) settling transport (tuition→transport→fine order). */
+  transportPaid?: number;
+  /** Portion of this payment (cash + credit) settling tuition. */
+  tuitionPaid?: number;
   /** Total late fine assessed for the period up to this payment (freeze point). */
   lateFineAssessed?: number;
   amountPaid: number;

@@ -206,9 +206,9 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
       admissionNo: st.admissionNo,
       className: stClass,
       guardianPhone: st.guardianPhone || st.phone || prev.guardianPhone,
-      bloodGroup: st.bloodGroup || prev.bloodGroup,
+      bloodGroup: st.bloodGroup || '',
       dob: st.dob || prev.dob,
-      photoUrl: st.photoPath || prev.photoUrl,
+      photoUrl: st.photoPath || '',
     }));
   };
 

@@ -32,6 +32,7 @@ const emptyForm = {
   feeAmount: 3500,
   capacity: 30,
   schedule: '08:00 – 11:00',
+  campusId: 'main',
 };
 
 export const ClassesView: React.FC<ClassesViewProps> = ({
@@ -70,6 +71,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
       capacity: addForm.capacity,
       schedule: addForm.schedule,
       isActive: true,
+      campusId: addForm.campusId || 'main',
     });
     setIsAddOpen(false);
     setAddForm({ ...emptyForm, teacherId: teachers[0]?.id || 1 });
@@ -86,6 +88,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
       feeAmount: cls.feeAmount,
       capacity: cls.capacity || 30,
       schedule: cls.schedule || '08:00 – 11:00',
+      campusId: cls.campusId || 'main',
     });
   };
 
@@ -102,6 +105,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
       feeAmount: editForm.feeAmount,
       capacity: editForm.capacity,
       schedule: editForm.schedule,
+      campusId: editForm.campusId || 'main',
     });
     setEditingClass(null);
   };
@@ -112,6 +116,8 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
     onDeleteClass(deletingClass.id);
     setDeletingClass(null);
   };
+
+  const campusOptions = dataService.getCampuses().filter((c) => c.isActive !== false);
 
   // ── Shared form fields renderer ───────────────────────────────────────────
   const renderFormFields = (
@@ -209,6 +215,23 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
           />
         </div>
       </div>
+
+      {campusOptions.length > 1 && (
+        <div>
+          <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+            Campus / Branch
+          </label>
+          <select
+            value={form.campusId}
+            onChange={(e) => setForm((p) => ({ ...p, campusId: e.target.value }))}
+            className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+          >
+            {campusOptions.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </div>
+      )}
     </div>
   );
 

@@ -128,6 +128,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     twoFactorEnabled: false,
     twoFactorSecret: '',
     twoFactorBackupCode: '',
+    bloodGroup: '',
+    photoPath: '',
+    campusId: 'main',
   });
 
   const handleOpenAdd = () => {
@@ -153,6 +156,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       twoFactorEnabled: false,
       twoFactorSecret: '',
       twoFactorBackupCode: '',
+      bloodGroup: '',
+      photoPath: '',
+      campusId: 'main',
     });
     setIsModalOpen(true);
   };
@@ -181,6 +187,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       twoFactorEnabled: teacher.twoFactorEnabled || false,
       twoFactorSecret: teacher.twoFactorSecret || '',
       twoFactorBackupCode: teacher.twoFactorBackupCode || '',
+      bloodGroup: teacher.bloodGroup || '',
+      photoPath: teacher.photoPath || '',
+      campusId: teacher.campusId || 'main',
     });
     setIsModalOpen(true);
   };
@@ -212,6 +221,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
         twoFactorEnabled: formData.twoFactorEnabled,
         twoFactorSecret: formData.twoFactorSecret,
         twoFactorBackupCode: formData.twoFactorBackupCode,
+        bloodGroup: formData.bloodGroup || undefined,
+        photoPath: formData.photoPath || undefined,
+        campusId: formData.campusId || 'main',
       });
     } else {
       onAddTeacher({
@@ -235,6 +247,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
         twoFactorEnabled: formData.twoFactorEnabled,
         twoFactorSecret: formData.twoFactorSecret,
         twoFactorBackupCode: formData.twoFactorBackupCode,
+        bloodGroup: formData.bloodGroup || undefined,
+        photoPath: formData.photoPath || undefined,
+        campusId: formData.campusId || 'main',
       });
     }
     setIsModalOpen(false);
@@ -852,6 +867,73 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   />
                 </div>
               </div>
+
+              {/* ID Card data: blood group (blank until set) + photo */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Blood Group' : 'بلڈ گروپ'}
+                  </label>
+                  <select
+                    value={formData.bloodGroup}
+                    onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
+                    className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="">{isEn ? '— Not specified —' : '— منتخب نہیں —'}</option>
+                    {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => (
+                      <option key={bg} value={bg}>{bg}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Photo (ID Card)' : 'تصویر (شناختی کارڈ)'}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {formData.photoPath ? (
+                      <img src={formData.photoPath} alt="" className="w-10 h-10 rounded-lg object-cover border border-stone-200" />
+                    ) : (
+                      <span className="w-10 h-10 rounded-lg bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 flex items-center justify-center font-black text-stone-500">
+                        {(formData.fullName || '?').trim().charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => setFormData((prev) => ({ ...prev, photoPath: reader.result as string }));
+                        reader.readAsDataURL(file);
+                      }}
+                      className="text-xs"
+                    />
+                    {formData.photoPath && (
+                      <button type="button" onClick={() => setFormData({ ...formData, photoPath: '' })} className="text-xs font-bold text-rose-600 cursor-pointer">
+                        {isEn ? 'Remove' : 'ہٹائیں'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {dataService.getCampuses().filter((c) => c.isActive !== false).length > 1 && (
+                <div>
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {isEn ? 'Campus / Branch' : 'کیمپس / برانچ'}
+                  </label>
+                  <select
+                    value={formData.campusId}
+                    onChange={(e) => setFormData({ ...formData, campusId: e.target.value })}
+                    className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  >
+                    {dataService.getCampuses().filter((c) => c.isActive !== false).map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {/* Assigned Classes Selection (Single Source of Truth synced with Class Directory) */}
               <div>
