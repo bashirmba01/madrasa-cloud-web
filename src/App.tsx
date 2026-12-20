@@ -27,6 +27,7 @@ import { FamilyAccountsView } from './components/family/FamilyAccountsView';
 import { CommunicationsCenterView } from './components/communications/CommunicationsCenterView';
 import { EnterpriseServicesView } from './components/services/EnterpriseServicesView';
 import { TransportManagementView } from './components/transport/TransportManagementView';
+import { AdvancedCenterView } from './components/advanced/AdvancedCenterView';
 import { LoginView } from './components/auth/LoginView';
 import { SwitchAccountModal } from './components/auth/SwitchAccountModal';
 import { PrintModal, PrintDocumentType } from './components/print/PrintModal';
@@ -487,7 +488,7 @@ const AppContent: React.FC = () => {
   const isAdmin = currentUser.role === 'admin';
 
   // - Teachers: Cannot access admin financial/settings tabs, store POS, or student portal
-  const isTeacherForbiddenTab = ['store', 'student_portal', 'fees', 'accounts', 'salaries', 'reports', 'settings', 'teachers', 'classes'].includes(currentTab);
+  const isTeacherForbiddenTab = ['store', 'student_portal', 'fees', 'accounts', 'salaries', 'reports', 'settings', 'teachers', 'classes', 'advanced'].includes(currentTab);
   // - Admins: Manage the institution directly; portals are strictly for students and teachers who log in themselves
   const isAdminForbiddenTab = ['teacher_portal', 'student_portal'].includes(currentTab);
   // - Students: Strictly restricted to their portal desk and timetable
@@ -587,6 +588,8 @@ const AppContent: React.FC = () => {
         return isEn ? 'Cloud Server Hosting & 24/7 Support' : 'کلاؤڈ سرور ہوسٹنگ و 24/7 سپورٹ';
       case 'reports':
         return t('Reports');
+      case 'advanced':
+        return isEn ? 'Advanced Center' : 'ایڈوانسڈ سینٹر';
       case 'settings':
         return t('Settings');
       default:
@@ -620,6 +623,7 @@ const AppContent: React.FC = () => {
         { id: 'accounts', label: t('Accounts') },
         { id: 'salaries', label: t('Salaries') },
         { id: 'reports', label: t('Reports') },
+        { id: 'advanced', label: isEn ? 'Advanced Center' : 'ایڈوانسڈ سینٹر' },
         { id: 'enterprise_services', label: isEn ? 'Cloud & Support' : 'کلاؤڈ و سپورٹ' },
         { id: 'settings', label: t('Settings') },
       ]
@@ -877,6 +881,10 @@ const AppContent: React.FC = () => {
               transactions={transactions}
               onNavigate={navigateTab}
             />
+          )}
+
+          {activeTab === 'advanced' && currentUser.role === 'admin' && (
+            <AdvancedCenterView students={students} classes={classes} />
           )}
 
           {activeTab === 'settings' && currentUser.role === 'admin' && (
