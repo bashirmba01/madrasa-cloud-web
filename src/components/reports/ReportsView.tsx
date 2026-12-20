@@ -1,7 +1,8 @@
 import React from 'react';
 import { BarChart3, Printer, Download, FileText, CheckCircle2 } from 'lucide-react';
 import { Student, ClassItem, StudentFee, Transaction } from '../../types';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
+import { summarizeTransactions, summarizeFees } from '../../utils/financialSummary';
 
 interface ReportsViewProps {
   students: Student[];
@@ -22,13 +23,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     window.print();
   };
 
-  const totalIncome = transactions
-    .filter((t) => t.type === 'Income')
-    .reduce((sum, t) => sum + t.amount, 0);
-
-  const totalExpense = transactions
-    .filter((t) => t.type === 'Expense')
-    .reduce((sum, t) => sum + t.amount, 0);
+  // Group C: the sheet is headed "current year" but used to sum ALL-TIME
+  // transactions (and NaN-poison on any bad amount). Totals now come from
+  // the tested summarizer, filtered to the current local year.
+  const currentYear = Number(getLocalTodayIso().slice(0, 4));
+  const summary = summarizeTransactions(transactions, { year: currentYear });
+  const allTime = summarizeTransactions(transactions);
+  const feeSummary = summarizeFees(fees, { year: currentYear });
+  const totalIncome = summary.income;
+  const totalExpense = summary.expense;
+  const netReserve = summary.net;
+  const activeStudents = students.filter((s) => s.status !== 'Graduated' && s.status !== 'LeftMadrasa').length;
 
   return (
     <div className="space-y-6 pb-20 lg:pb-8">
@@ -121,12 +126,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <div className="flex justify-between items-center pb-3 border-b border-stone-100 dark:border-stone-800">
           <div>
             <h3 className="font-bold text-base text-stone-900 dark:text-stone-100">
-              جامع مالیاتی خلاصہ برائے سالِ رواں
+              جامع مالیاتی خلاصہ برائے سالِ رواں ({currentYear})
             </h3>
-            <p className="text-xs text-stone-500 dark:text-stone-400">کلاؤڈ ڈیٹا بیس سے خودکار حساب کتاب</p>
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              {currentYear} کے لین دین سے حساب • All-time net: {formatCurrency(allTime.net)} • Active students: {activeStudents} • Classes: {classes.length}
+            </p>
           </div>
-          <span className={`font-mono text-xs font-bold px-3 py-1 rounded-full border ${totalIncome - totalExpense >= 0 ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'}`}>
-            {totalIncome - totalExpense >= 0 ? 'Status: Surplus / Balanced' : 'Status: Deficit'}
+          <span className={`font-mono text-xs font-bold px-3 py-1 rounded-full border ${netReserve >= 0 ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'}`}>
+            {netReserve >= 0 ? 'Status: Surplus / Balanced' : 'Status: Deficit'}
           </span>
         </div>
 
@@ -149,23 +156,68 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </p>
           </div>
 
-          <div className={`preserve-dark p-4 rounded-2xl border text-center flex flex-col justify-between space-y-2 ${totalIncome - totalExpense < 0 ? 'bg-gradient-to-br from-rose-950 via-stone-950 to-rose-900/60 border-rose-400/40 text-rose-100' : 'tokari-wallet-card border-lime-400/35'}`}>
+          <div className={`preserve-dark p-4 rounded-2xl border text-center flex flex-col justify-between space-y-2 ${netReserve < 0 ? 'bg-gradient-to-br from-rose-950 via-stone-950 to-rose-900/60 border-rose-400/40 text-rose-100' : 'tokari-wallet-card border-lime-400/35'}`}>
             <span className="text-xs font-extrabold uppercase tracking-wider opacity-85">
-              {totalIncome - totalExpense < 0 ? 'خالص خسارہ (Net Deficit)' : 'خالص محفوظ کیش (Net Reserve)'}
+              {netReserve < 0 ? 'خالص خسارہ (Net Deficit)' : 'خالص محفوظ کیش (Net Reserve)'}
             </span>
-            <p className={`text-2xl font-black font-mono tabular-nums ${totalIncome - totalExpense < 0 ? 'text-rose-300' : ''}`}>
-              {formatCurrency(totalIncome - totalExpense)}
+            <p className={`text-2xl font-black font-mono tabular-nums ${netReserve < 0 ? 'text-rose-300' : ''}`}>
+              {formatCurrency(netReserve)}
             </p>
             <div className="grid gap-0.5 h-3.5 items-end" style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}>
               {Array.from({ length: 24 }).map((_, i) => {
-                const reserve = totalIncome - totalExpense;
+                const reserve = netReserve;
                 const ratio = reserve < 0 ? 0 : totalIncome > 0 ? Math.max(4, Math.min(100, Math.round((reserve / totalIncome) * 100))) : 0;
                 const lit = i < Math.round((ratio / 100) * 24);
                 return <div key={i} className={`h-full rounded-xs ${lit ? 'bg-current opacity-95' : 'bg-current opacity-20'}`} />;
               })}
             </div>
-            {totalIncome - totalExpense < 0 && (
+            {netReserve < 0 && (
               <p className="text-[10px] font-bold text-rose-300/90">اخراجات آمدنی سے زیادہ ہیں (Expenses exceed income)</p>
+            )}
+          </div>
+        </div>
+
+        {/* Fee collection + category breakdown (from source records) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+          <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/70 dark:border-stone-700/60">
+            <h4 className="text-xs font-black text-stone-800 dark:text-stone-100 mb-2">
+              فیس وصولی {currentYear} (Fee Collection {currentYear})
+            </h4>
+            <div className="space-y-1.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-stone-500">Total collected</span>
+                <span className="font-black font-mono text-emerald-700 dark:text-emerald-300">{formatCurrency(feeSummary.collected)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-stone-500">Payment records</span>
+                <span className="font-bold font-mono">{feeSummary.records}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-stone-500">Students who paid</span>
+                <span className="font-bold font-mono">{feeSummary.studentsPaid} / {activeStudents}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/70 dark:border-stone-700/60">
+            <h4 className="text-xs font-black text-stone-800 dark:text-stone-100 mb-2">
+              زمرہ وائز تفصیل {currentYear} (By Category)
+            </h4>
+            {summary.byCategory.length === 0 ? (
+              <p className="text-xs text-stone-400">No transactions recorded in {currentYear} yet.</p>
+            ) : (
+              <div className="space-y-1.5 text-xs max-h-40 overflow-y-auto">
+                {summary.byCategory.map((c) => (
+                  <div key={`${c.type}-${c.category}`} className="flex justify-between">
+                    <span className="text-stone-500">
+                      {c.category} <span className="text-[10px] font-mono">({c.type} × {c.count})</span>
+                    </span>
+                    <span className={`font-bold font-mono ${c.type === 'Income' ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'}`}>
+                      {formatCurrency(c.total)}
+                    </span>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         </div>
