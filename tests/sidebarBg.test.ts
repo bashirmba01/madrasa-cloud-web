@@ -221,6 +221,27 @@ describe('sidebar background wiring', () => {
     expect(Number(wm![1])).toBeGreaterThan(Number(overlay![1]));
   });
 
+  it('watermark anchors to the nav zone above the footer (regression: hidden behind footer card)', () => {
+    const sidebar = read('src/components/layout/Sidebar.tsx');
+    const app = read('src/App.tsx');
+    const css = read('src/index.css');
+    // Watermark must render INSIDE the nav zone (flex-1 area above the
+    // Campus Cloud card + footer), not as an aside-level child anchored
+    // to the sidebar bottom where the footer card covered it.
+    const zoneIdx = sidebar.indexOf('sidebar-nav-zone');
+    const wmIdx = sidebar.indexOf('sidebar-bg-watermark');
+    expect(zoneIdx).toBeGreaterThan(-1);
+    expect(wmIdx).toBeGreaterThan(zoneIdx);
+    expect(sidebar).toContain('sidebar-watermark-spacer');
+    // Mobile drawer mirrors the same structure.
+    expect(app).toContain('sidebar-nav-zone');
+    expect(app).toContain('sidebar-watermark-spacer');
+    // CSS keeps the small bottom offset (now relative to the nav zone)
+    // and caps height so it can never spill under the footer.
+    expect(css).toMatch(/\.sidebar-bg-watermark\s*\{[^}]*bottom:\s*12px/);
+    expect(css).toMatch(/\.sidebar-bg-watermark\s*\{[^}]*max-height:\s*calc\(100% - 24px\)/);
+  });
+
   it('mobile drawer follows the same setting', () => {
     const app = read('src/App.tsx');
     expect(app).toContain('mobileSidebarBg');
