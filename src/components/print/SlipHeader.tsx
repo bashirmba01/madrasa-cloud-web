@@ -43,7 +43,7 @@ export const SlipHeader: React.FC<SlipHeaderProps> = ({
   };
 
   const logoImg = layout.showLogo ? (
-    <img
+    <img loading="lazy" decoding="async"
       src={layout.logoSrc}
       alt="School Logo"
       className="object-contain shrink-0"
@@ -58,7 +58,7 @@ export const SlipHeader: React.FC<SlipHeaderProps> = ({
   ) : null;
 
   const customImg = layout.showCustomImage ? (
-    <img
+    <img loading="lazy" decoding="async"
       src={layout.customImageSrc}
       alt="Slip Header"
       className="object-contain shrink-0"
