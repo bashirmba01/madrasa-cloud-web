@@ -71,6 +71,7 @@ import {
 import { LOGIN_THEME_PRESETS, LoginHeroPresetId, resolveLoginTheme } from '../../utils/loginTheme';
 import { authHeaders, getTenantDomain } from '../../utils/apiConfig';
 import { SlipHeader } from '../print/SlipHeader';
+import { resolveSidebarBg, sidebarWatermarkOpacity, clampSidebarBgVisibility } from '../../utils/sidebarBg';
 
 /**
  * Settings form state. Extends MadrasaSettings with the DMC signature
@@ -261,6 +262,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setFormData((prev) => ({ ...prev, slipHeaderImageUrl: canvas.toDataURL('image/png') }));
       };
       img.onerror = () => setFormData((prev) => ({ ...prev, slipHeaderImageUrl: reader.result as string }));
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSidebarBgImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    // Sidebar background: PNG/JPG/WebP up to 10MB, downscaled to max
+    // 1024px wide before storing (same quota discipline as the logo).
+    const okType = ['image/png', 'image/jpeg', 'image/webp'].includes(file.type);
+    if (!okType) {
+      showSettingsError(
+        isEn
+          ? 'Sidebar background must be a PNG, JPG or WebP image.'
+          : 'سائیڈ بار پس منظر PNG، JPG یا WebP تصویر ہونا چاہیے۔'
+      );
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      showSettingsError(
+        isEn
+          ? 'Sidebar background image is larger than 10MB — please choose a smaller image.'
+          : 'سائیڈ بار پس منظر کی تصویر 10MB سے بڑی ہے — چھوٹی تصویر منتخب کریں۔'
+      );
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      const img = new window.Image();
+      img.onload = () => {
+        const MAX_W = 1024;
+        const scale = Math.min(1, MAX_W / img.width);
+        if (scale >= 1) {
+          setFormData((prev) => ({ ...prev, sidebarBgImageUrl: reader.result as string, sidebarBgMode: 'custom' }));
+          return;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setFormData((prev) => ({ ...prev, sidebarBgImageUrl: reader.result as string, sidebarBgMode: 'custom' }));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setFormData((prev) => ({ ...prev, sidebarBgImageUrl: canvas.toDataURL('image/png'), sidebarBgMode: 'custom' }));
+      };
+      img.onerror = () => {
+        showSettingsError(
+          isEn ? 'That image could not be read — please try another file.' : 'یہ تصویر پڑھی نہیں جا سکی — کوئی اور فائل آزمائیں۔'
+        );
+      };
       img.src = reader.result;
     };
     reader.readAsDataURL(file);
@@ -1342,6 +1398,147 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       nameClassName="text-stone-900"
                     />
                   </div>
+                </div>
+
+                {/* Sidebar background: artwork behind the glass sidebar —
+                    default art / custom image / logo / brand name / none,
+                    with a visibility slider and a live mini preview. */}
+                <div className="pt-2 space-y-2">
+                  <label className="text-[11px] font-bold text-stone-700 dark:text-stone-200">
+                    {isEn ? 'Sidebar Background (Glass Menu Artwork)' : 'سائیڈ بار پس منظر (گلاس مینیو آرٹ)'}
+                  </label>
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label={isEn ? 'Sidebar background mode' : 'سائیڈ بار پس منظر موڈ'}>
+                    {([
+                      { key: 'default', en: 'Default Art', ur: 'ڈیفالٹ آرٹ' },
+                      { key: 'custom', en: 'Custom Image', ur: 'کسٹم تصویر' },
+                      { key: 'logo', en: 'Logo', ur: 'لوگو' },
+                      { key: 'brand', en: 'Brand Name', ur: 'برانڈ نام' },
+                      { key: 'none', en: 'None (Plain Glass)', ur: 'کوئی نہیں (سادہ گلاس)' },
+                    ] as const).map((m) => (
+                      <button
+                        key={m.key}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, sidebarBgMode: m.key })}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          (formData.sidebarBgMode || 'default') === m.key
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-stone-300 dark:border-stone-600'
+                        }`}
+                      >
+                        {isEn ? m.en : m.ur}
+                      </button>
+                    ))}
+                  </div>
+
+                  {(formData.sidebarBgMode || 'default') === 'custom' && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <label className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-800 text-white cursor-pointer">
+                          {isEn ? 'Upload Background Image' : 'پس منظر تصویر اپ لوڈ کریں'}
+                          <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleSidebarBgImageUpload} />
+                        </label>
+                        {formData.sidebarBgImageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setFormData({ ...formData, sidebarBgImageUrl: '' })}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-100 text-rose-700 border border-rose-300 cursor-pointer"
+                          >
+                            {isEn ? 'Remove' : 'حذف کریں'}
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-stone-500 dark:text-stone-400">
+                        {isEn
+                          ? 'PNG / JPG / WebP, up to 10MB — resized automatically. Shown behind the glass menu.'
+                          : 'PNG / JPG / WebP، 10MB تک — خودکار سائز ہو جائے گا۔ گلاس مینیو کے پیچھے نظر آئے گا۔'}
+                      </p>
+                      {!formData.sidebarBgImageUrl && (
+                        <p className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                          {isEn
+                            ? 'No image uploaded yet — the default artwork will show until you upload one.'
+                            : 'ابھی کوئی تصویر اپ لوڈ نہیں — اپ لوڈ کرنے تک ڈیفالٹ آرٹ نظر آئے گا۔'}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {(formData.sidebarBgMode || 'default') === 'logo' && !formData.logoUrl && (
+                    <p className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                      {isEn
+                        ? 'No school logo uploaded yet — upload a logo above, or the default artwork will show.'
+                        : 'ابھی اسکول لوگو اپ لوڈ نہیں — اوپر لوگو اپ لوڈ کریں، ورنہ ڈیفالٹ آرٹ نظر آئے گا۔'}
+                    </p>
+                  )}
+
+                  {(formData.sidebarBgMode || 'default') !== 'none' && (
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-bold text-stone-700 dark:text-stone-200">
+                          {isEn ? 'Background Visibility' : 'پس منظر کی نمایاں پن'}
+                        </label>
+                        <span className="text-[11px] font-mono font-bold text-emerald-600">{clampSidebarBgVisibility(formData.sidebarBgVisibility)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={clampSidebarBgVisibility(formData.sidebarBgVisibility)}
+                        onChange={(e) => setFormData({ ...formData, sidebarBgVisibility: Number(e.target.value) })}
+                        className="w-full accent-emerald-600 cursor-pointer"
+                        aria-label={isEn ? 'Sidebar background visibility' : 'سائیڈ بار پس منظر کی نمایاں پن'}
+                      />
+                    </div>
+                  )}
+
+                  {/* Live mini-sidebar preview (uses unsaved form values) */}
+                  {(() => {
+                    const previewBg = resolveSidebarBg(
+                      formData,
+                      isEn ? (formData.schoolNameEn || formData.madrasaNameEn || 'School Name') : (formData.schoolNameUr || formData.madrasaNameUr || 'اسکول نام')
+                    );
+                    return (
+                      <div className="flex items-start gap-3">
+                        <div
+                          data-sb-bg={previewBg.effectiveMode}
+                          style={previewBg.cssVars as React.CSSProperties}
+                          className="dark awais-sidebar-art relative w-40 h-52 rounded-2xl overflow-hidden shrink-0 shadow-md"
+                          aria-hidden="true"
+                        >
+                          {previewBg.watermark && (
+                            <div className="sidebar-bg-watermark" style={{ opacity: sidebarWatermarkOpacity(previewBg.visibility), fontSize: '26px' }}>
+                              {previewBg.watermark}
+                            </div>
+                          )}
+                          <div className="relative z-10 p-2.5 space-y-1.5">
+                            <div className="text-[9px] font-black text-[#9CFFE3] truncate">
+                              {isEn ? (formData.schoolNameEn || formData.madrasaNameEn || 'School Name') : (formData.schoolNameUr || formData.madrasaNameUr || 'اسکول نام')}
+                            </div>
+                            {['Dashboard', 'Students', 'Fees', 'Settings'].map((row, i) => (
+                              <div
+                                key={row}
+                                className={`rounded-lg px-2 py-1 text-[9px] font-bold ${
+                                  i === 0 ? 'bg-emerald-950/90 text-[#39FFC8] border border-[#39FFC8]/40' : 'text-stone-300'
+                                }`}
+                              >
+                                {row}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                          {isEn
+                            ? 'Live preview — this is how the glass sidebar will look. Menu text stays readable in every mode. Applies to the desktop sidebar, collapsed rail and mobile menu after Save.'
+                            : 'لائیو پیش نظارہ — گلاس سائیڈ بار ایسا نظر آئے گا۔ ہر موڈ میں مینیو متن پڑھنے کے قابل رہتا ہے۔ محفوظ کرنے کے بعد ڈیسک ٹاپ سائیڈ بار، چھوٹی ریل اور موبائل مینیو پر لاگو ہوگا۔'}
+                          {previewBg.fellBack && (
+                            <span className="block mt-1 font-bold text-amber-600 dark:text-amber-400">
+                              {isEn ? 'Showing default artwork (fallback).' : 'ڈیفالٹ آرٹ نظر آ رہا ہے (فال بیک)۔'}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

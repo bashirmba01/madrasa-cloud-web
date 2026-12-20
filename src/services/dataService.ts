@@ -730,6 +730,14 @@ class DataService {
       s.dmcShowRemarks = true;
       modified = true;
     }
+    if (!s.sidebarBgMode) {
+      s.sidebarBgMode = 'default';
+      modified = true;
+    }
+    if (s.sidebarBgVisibility === undefined) {
+      s.sidebarBgVisibility = 100;
+      modified = true;
+    }
     if (modified) {
       this.setStorage('settings', s);
     }

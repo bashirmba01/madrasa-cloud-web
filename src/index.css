@@ -527,11 +527,7 @@ html:not(.dark) .tokari-wallet-card {
 .awais-sidebar-art {
   --art-x: right;
   --art-grad-dir: 90deg;
-  background:
-    linear-gradient(var(--art-grad-dir), rgba(4, 12, 10, 0.88) 0%, rgba(4, 12, 10, 0.72) 55%, rgba(4, 12, 10, 0.55) 100%),
-    linear-gradient(180deg, rgba(6, 20, 18, 0.3), rgba(4, 12, 10, 0.55)),
-    url('./assets/sidebar-art.webp') var(--art-x) bottom / cover no-repeat,
-    linear-gradient(180deg, #0b1411, #061412);
+  background: linear-gradient(180deg, #0b1411, #061412);
   border-inline-end: 1px solid rgba(212, 175, 55, 0.35);
   box-shadow:
     inset -1px 0 0 rgba(212, 175, 55, 0.22),
@@ -546,16 +542,64 @@ html:not(.dark) .tokari-wallet-card {
     -14px 0 34px -20px rgba(212, 175, 55, 0.4);
 }
 
-/* Glass sheen over the art, under the nav content (content sits at z-10). */
+/*
+ * Art layer (customizable via Settings → Sidebar Background).
+ * --sb-art-image overrides the bundled artwork (custom image / logo);
+ * --sb-art-opacity is the visibility setting (0–1). Sits under the
+ * overlay (::after) and the nav content (z-10) so text stays AA.
+ */
 .awais-sidebar-art::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  background-image: var(--sb-art-image, url('./assets/sidebar-art.webp'));
+  background-position: var(--art-x) bottom;
+  background-size: cover;
+  background-repeat: no-repeat;
+  opacity: var(--sb-art-opacity, 1);
+  filter: saturate(1.15);
+}
+
+/* Logo mode: school logo large + subtle at the bottom corner. */
+.awais-sidebar-art[data-sb-bg='logo']::before {
+  background-size: min(80%, 230px) auto;
+  background-position: var(--art-x) bottom 28px;
+}
+
+/* Brand-name watermark text (rendered by the sidebar components). */
+.sidebar-bg-watermark {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 12px;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  padding-inline: 10px;
+  font-weight: 900;
+  font-size: 44px;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+  color: #9cffe3;
+  text-align: end;
+  word-break: break-word;
+  user-select: none;
+}
+
+/* Dark overlay + glass sheen over the art, under the nav content. */
+.awais-sidebar-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0) 40%),
+    linear-gradient(var(--art-grad-dir), rgba(4, 12, 10, 0.88) 0%, rgba(4, 12, 10, 0.72) 55%, rgba(4, 12, 10, 0.55) 100%),
+    linear-gradient(180deg, rgba(6, 20, 18, 0.3), rgba(4, 12, 10, 0.55));
   backdrop-filter: blur(3px) saturate(1.2);
   -webkit-backdrop-filter: blur(3px) saturate(1.2);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0) 40%);
 }
 
 /* Login hero: same artwork as a subtle side-panel backdrop. */

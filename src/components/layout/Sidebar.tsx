@@ -38,6 +38,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { LANGUAGES, Language } from '../../i18n/translations';
 import { Role, InstituteMode } from '../../types';
 import { dataService } from '../../services/dataService';
+import { resolveSidebarBg, sidebarWatermarkOpacity } from '../../utils/sidebarBg';
 
 interface SidebarProps {
   currentTab: string;
@@ -162,8 +163,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ? settings.schoolNameEn || madrasaNameEn
     : settings.schoolNameUr || madrasaNameUr;
 
+  // Customizable sidebar background (Settings → Sidebar Background).
+  const sidebarBg = resolveSidebarBg(settings, displayName);
+
   return (
-    <aside className={`dark awais-sidebar-art no-print hidden md:flex flex-col ${collapsed ? 'w-[76px]' : 'w-72'} h-screen sticky top-0 z-30 transition-[width] duration-300 ease-out select-none relative overflow-visible`}>
+    <aside
+      data-sb-bg={sidebarBg.effectiveMode}
+      style={sidebarBg.cssVars as React.CSSProperties}
+      className={`dark awais-sidebar-art no-print hidden md:flex flex-col ${collapsed ? 'w-[76px]' : 'w-72'} h-screen sticky top-0 z-30 transition-[width] duration-300 ease-out select-none relative overflow-visible`}
+    >
+      {/* Brand-name watermark (brand background mode) */}
+      {sidebarBg.watermark && !collapsed && (
+        <div
+          aria-hidden="true"
+          className="sidebar-bg-watermark"
+          style={{ opacity: sidebarWatermarkOpacity(sidebarBg.visibility) }}
+        >
+          {sidebarBg.watermark}
+        </div>
+      )}
 
       {/* Brand Header */}
       <div className="p-4 sm:p-5 border-b border-stone-100 dark:border-emerald-950/80 relative z-10">
