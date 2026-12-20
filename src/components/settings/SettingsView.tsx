@@ -340,6 +340,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [show2faSecrets, setShow2faSecrets] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [credSuccessMsg, setCredSuccessMsg] = useState('');
+
+  // Staff PIN quick-login management (Admin only; Settings is admin-gated)
+  const [staffPinList, setStaffPinList] = useState(() => dataService.getStaffPinStatus());
+  const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
+  const [pinMsg, setPinMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const refreshStaffPins = () => setStaffPinList(dataService.getStaffPinStatus());
+  const handleSetStaffPin = (username: string) => {
+    const pin = (pinInputs[username] || '').trim();
+    const res = dataService.setStaffPin(username, pin);
+    setPinMsg({ ok: res.success, text: res.message });
+    if (res.success) {
+      setPinInputs((prev) => ({ ...prev, [username]: '' }));
+      refreshStaffPins();
+    }
+  };
+  const handleClearStaffPin = (username: string) => {
+    const res = dataService.clearStaffPin(username);
+    setPinMsg({ ok: res.success, text: res.message });
+    if (res.success) refreshStaffPins();
+  };
   const [credErrorMsg, setCredErrorMsg] = useState('');
   const [isUpdatingCreds, setIsUpdatingCreds] = useState(false);
 
@@ -3340,6 +3360,91 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </span>
                   )}
                 </div>
+              </div>
+            </div>
+
+            {/* Staff PIN Quick Login Card (tile + keypad login) */}
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-stone-50 to-emerald-50/40 dark:from-stone-800/80 dark:to-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/60 shadow-xs space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-emerald-200/60 dark:border-emerald-800/40">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                    <KeyRound className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-sm text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                      اسٹاف PIN لاگ ان
+                      <span className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 font-mono font-bold">
+                        Staff PIN Login
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      {isEn
+                        ? 'Staff tap their name tile on the login screen and enter a 4-8 digit PIN. PINs are stored hashed; 5 wrong attempts lock the account for 15 minutes.'
+                        : 'اسٹاف لاگ ان اسکرین پر اپنا نام منتخب کر کے 4 تا 8 ہندسوں کا PIN درج کرتے ہیں۔ PIN محفوظ (hashed) رہتا ہے؛ 5 غلط کوششوں پر اکاؤنٹ 15 منٹ بند ہو جاتا ہے۔'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {pinMsg && (
+                <div className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 animate-in fade-in ${
+                  pinMsg.ok
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200'
+                }`}>
+                  {pinMsg.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
+                  {pinMsg.text}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {staffPinList.map((s) => (
+                  <div key={s.username} className="flex flex-col sm:flex-row sm:items-center gap-2 p-3 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700">
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
+                        {s.fullName}
+                        <span className="ms-2 text-[10px] px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400 font-mono">
+                          {s.username} · {s.role === 'admin' ? 'Admin' : 'Faculty'}
+                        </span>
+                      </div>
+                      <div className={`text-[11px] font-semibold ${s.hasPin ? 'text-emerald-600 dark:text-emerald-400' : 'text-stone-400'}`}>
+                        {s.hasPin ? 'PIN set hai ••••' : (isEn ? 'No PIN set' : 'PIN سیٹ نہیں ہے')}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        autoComplete="new-password"
+                        maxLength={8}
+                        value={pinInputs[s.username] || ''}
+                        onChange={(e) => setPinInputs((prev) => ({ ...prev, [s.username]: e.target.value.replace(/\D/g, '') }))}
+                        placeholder={isEn ? 'New PIN (4-8 digits)' : 'نیا PIN (4-8 ہندسے)'}
+                        aria-label={`PIN for ${s.fullName}`}
+                        className="w-36 text-xs font-mono font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSetStaffPin(s.username)}
+                        className="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer"
+                      >
+                        {s.hasPin ? (isEn ? 'Reset PIN' : 'PIN بدلیں') : (isEn ? 'Set PIN' : 'PIN سیٹ کریں')}
+                      </button>
+                      {s.hasPin && (
+                        <button
+                          type="button"
+                          onClick={() => handleClearStaffPin(s.username)}
+                          className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-bold text-xs transition-all active:scale-95 cursor-pointer"
+                        >
+                          {isEn ? 'Remove' : 'حذف'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {staffPinList.length === 0 && (
+                  <p className="text-xs text-stone-500 dark:text-stone-400">{isEn ? 'No staff accounts found.' : 'کوئی اسٹاف اکاؤنٹ نہیں ملا۔'}</p>
+                )}
               </div>
             </div>
 
