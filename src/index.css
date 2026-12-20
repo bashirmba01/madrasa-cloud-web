@@ -572,11 +572,18 @@ html:not(.dark) .tokari-wallet-card {
    z-index 1 puts it ABOVE the ::after glass overlay (z-0) — at z-0 the
    ::after (painted after children) buried the 0.16-opacity watermark
    under its dark gradient + backdrop blur, making it invisible on the
-   real sidebar. Nav content sits at z-10, above the watermark. */
+   real sidebar. Nav content sits at z-10, above the watermark.
+   Positioning: components render it inside .sidebar-nav-zone (the
+   flex-1 nav area), so bottom:12px anchors it just above the footer
+   card — anchoring to the aside bottom hid it behind the Campus
+   Cloud card + footer controls (live defect: only letter tops
+   peeked out). The Settings preview renders it in its mini box the
+   same way, so preview and real sidebar now match. */
 .sidebar-bg-watermark {
   position: absolute;
   inset-inline: 0;
   bottom: 12px;
+  max-height: calc(100% - 24px);
   z-index: 1;
   pointer-events: none;
   overflow: hidden;
