@@ -187,7 +187,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   };
 
   return (
-    <header className="no-print sticky top-0 z-20 w-full bg-white/95 dark:bg-[#061412]/95 border-b border-stone-200/80 dark:border-emerald-950/80 backdrop-blur-sm px-3 sm:px-4 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-4 transition-colors shadow-2xs">
+    <header className="no-print sticky top-0 z-20 w-full bg-white/95 dark:bg-[#061412]/95 border-b border-stone-200/80 dark:border-emerald-950/80 backdrop-blur-sm px-3 sm:px-4 lg:px-8 py-3 flex flex-nowrap sm:flex-wrap items-center justify-between gap-2 sm:gap-4 transition-colors shadow-2xs">
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
           onClick={onOpenMobileMenu}
@@ -229,8 +229,9 @@ export const Topbar: React.FC<TopbarProps> = ({
         )}
 
         <div className="min-w-0">
-          {/* D20: header titles wrap instead of truncating; mobile width caps kept */}
-          <h1 className="text-sm sm:text-lg xl:text-xl font-black tracking-tight text-stone-900 dark:text-[#9CFFE3] font-serif drop-shadow-xs leading-snug break-words max-w-[118px] sm:max-w-[260px] lg:max-w-[320px] xl:max-w-none">
+          {/* Mobile: single-line truncated title so the header stays one
+              row tall; wrapping allowed from sm up (D20 intent kept). */}
+          <h1 className="text-sm sm:text-lg xl:text-xl font-black tracking-tight text-stone-900 dark:text-[#9CFFE3] font-serif drop-shadow-xs leading-snug truncate sm:whitespace-normal sm:break-words max-w-[150px] sm:max-w-[260px] lg:max-w-[320px] xl:max-w-none">
             {title}
           </h1>
           {subtitle && (

@@ -354,8 +354,8 @@ export const StorePosView: React.FC = () => {
                           </h3>
                         </div>
                       </div>
-                      <div className="text-end">
-                        <div className="text-base font-black text-emerald-600 dark:text-emerald-400 font-mono">
+                      <div className="text-end shrink-0">
+                        <div className="text-base font-black text-emerald-600 dark:text-emerald-400 font-mono whitespace-nowrap">
                           {formatCurrency(p.salePrice)}
                         </div>
                         <div className="text-[10px] text-slate-400 font-mono">

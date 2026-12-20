@@ -57,7 +57,9 @@ describe('mobile layout shell', () => {
     expect(topbar).toContain('mobileSearchOpen');
     expect(topbar).toContain('order-3 w-full');
     expect(topbar).toContain('hidden sm:flex p-2 min-h-[40px]');
-    expect(topbar).toContain('flex flex-wrap items-center justify-between');
+    // Mobile QA 2026-12-20: header stays one row on phones (title
+    // truncates); wrapping returns from sm up.
+    expect(topbar).toContain('flex flex-nowrap sm:flex-wrap items-center justify-between');
   });
 
   it('bottom mobile nav respects the safe-area inset and 48px targets', () => {
