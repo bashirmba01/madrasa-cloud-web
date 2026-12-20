@@ -62,7 +62,7 @@ const AppContent: React.FC = () => {
     'dashboard', 'students', 'teachers', 'classes', 'attendance', 'hifz', 'fees',
     'accounts', 'salaries', 'exams', 'reports', 'settings', 'store', 'timetable',
     'certificates', 'family_accounts', 'transport', 'communications',
-    'enterprise_services', 'teacher_portal', 'student_portal',
+    'enterprise_services', 'teacher_portal', 'student_portal', 'advanced',
   ];
   const tabFromHash = (): string | null => {
     if (typeof window === 'undefined') return null;
