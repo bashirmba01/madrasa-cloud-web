@@ -35,6 +35,7 @@ import {
 import { CLOUD_BACKEND_URL, apiUrl, authHeaders, captureTenantToken, clearTenantToken, getTenantDomain, getTenantSlug, getTenantToken, isCloudSaasMode } from '../utils/apiConfig';
 import { getLocalTodayIso, toLocalIsoDate } from '../utils/formatters';
 import { evaluateFinancePinReset, financeSessionStamp, lockFinance, mergeSettingsSecrets, type FinancePinResetError } from './financeLock';
+import { findAdminCredentialRecord, mergeRecordSecrets, mergeTableRecordSecrets } from './recordSecrets';
 import {
   INITIAL_SETTINGS,
   INITIAL_USERS,
@@ -496,10 +497,21 @@ class DataService {
             // (financial PIN hash, sync PIN, 2FA) — a copy stored
             // before the PIN was set would otherwise wipe it on
             // every login pull.
+            // Record tables: the backend strips credential fields
+            // (password, …) from every sync payload, so the cloud
+            // users/teachers copy never carries a password hash.
+            // Applying it wholesale wiped the local admin hash on
+            // every login pull — sign-in still worked (cloud login
+            // re-writes the hash, then the pull wiped it again),
+            // but the Finance PIN reset's admin-password check
+            // then rejected the valid password. Preserve local
+            // record secrets the cloud copy lacks.
             const appliedValue =
               k === 'settings'
                 ? mergeSettingsSecrets(remoteTables[k], this.dataCache.get('settings'))
-                : remoteTables[k];
+                : ['users', 'teachers', 'students'].includes(k)
+                  ? mergeTableRecordSecrets(remoteTables[k], this.dataCache.get(k))
+                  : remoteTables[k];
             this.dataCache.set(k, appliedValue);
             idb.set(k, appliedValue).catch(() => {});
             const v = Math.max(this.tableVersions[k] || 0, remoteV);
@@ -1318,10 +1330,13 @@ class DataService {
   ): { ok: boolean; error?: FinancePinResetError } {
     const current = this.getCurrentUser();
     const users = this.getUsers();
-    const adminRecord =
-      users.find((u) => current && u.id === current.id && u.role === 'admin') ||
-      users.find((u) => current && u.username.toLowerCase() === String(current.username || '').toLowerCase() && u.role === 'admin') ||
-      null;
+    // Verify against exactly the credential admin login verifies:
+    // the users-table admin record matched by username (login's
+    // lookup), tolerant of session/record id drift after a cloud
+    // re-seed or restore. The stored value may be a salted hash
+    // (s256i) or legacy plaintext — verifySecret handles both,
+    // same as authenticate().
+    const adminRecord = findAdminCredentialRecord(users, current);
     const verdict = evaluateFinancePinReset({
       role: current?.role,
       storedAdminPassword: adminRecord?.password,
@@ -1330,6 +1345,15 @@ class DataService {
       confirmPin,
     });
     if (!verdict.ok) return verdict;
+    // Same legacy migration as login: a plaintext stored admin
+    // password that just verified is upgraded to a salted hash.
+    if (adminRecord && needsRehash(adminRecord.password)) {
+      const idx = users.findIndex((u) => u.id === adminRecord.id);
+      if (idx >= 0) {
+        users[idx].password = hashSecret((adminPassword || '').trim());
+        this.setStorage('users', users);
+      }
+    }
     this.updateSettings({ financialPin: hashSecret((newPin || '').trim()) });
     lockFinance();
     this.addAuditLog(
@@ -3732,18 +3756,11 @@ class DataService {
   restoreFullBackup(backupData: any): boolean {
     if (!backupData || typeof backupData !== 'object') return false;
     const isRedacted = (v: any) => v === '***REDACTED***';
-    const mergeRecordSecrets = (incoming: any, existing: any) => {
-      if (!incoming || typeof incoming !== 'object' || !existing || typeof existing !== 'object') return incoming;
-      const out = { ...incoming };
-      for (const [k, v] of Object.entries(out)) {
-        if (isRedacted(v) && existing[k] !== undefined) {
-          out[k] = existing[k];
-        } else if (v && typeof v === 'object' && !Array.isArray(v) && existing[k] && typeof existing[k] === 'object') {
-          out[k] = mergeRecordSecrets(v, existing[k]);
-        }
-      }
-      return out;
-    };
+    // Shared with the cloud-pull path: redacted values merge back
+    // to local ones, and blank/missing secret fields (older
+    // backups, backend-stripped payloads) keep the local secret
+    // instead of wiping a usable credential hash.
+
     // Group C: a backup with no recognized keys used to "restore"
     // successfully (return true) while changing nothing.
     let appliedKeys = 0;
@@ -3759,9 +3776,7 @@ class DataService {
         this.setStorage(key, mergeSettingsSecrets(mergeRecordSecrets(incoming, cur), cur));
       } else if (['users', 'teachers', 'students'].includes(key) && Array.isArray(incoming)) {
         const curArr = this.getStorage<any[]>(key, []);
-        const byId = new Map(curArr.map((r) => [r.id, r]));
-        const merged = incoming.map((r) => {
-          const rec = mergeRecordSecrets(r, byId.get(r.id));
+        const merged = mergeTableRecordSecrets(incoming, curArr).map((rec: any) => {
           // Fresh-device restore: a redacted secret with nothing to merge
           // must never become a usable literal password. Replace it with
           // a random hash and force a password reset / PIN re-issue.
