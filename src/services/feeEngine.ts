@@ -116,6 +116,189 @@ export function applyPayment(comp: FeeComputation, paidNowRaw: number): PaymentA
   return { creditUsed, advanceDepositedNow, tuitionAppliedNow, remainingBalance, nextWalletBalance, netDue };
 }
 
+export interface TransportEnrollmentLike {
+  studentId: number;
+  monthlyFee?: number;
+  startDate?: string;
+  isActive?: boolean;
+  status?: string;
+}
+
+/**
+ * Monthly transport fee billed for a period (Remaining-fixes item 1).
+ * Only ACTIVE enrollments bill, and only for periods on/after the
+ * enrollment start month — a student who joins transport in March is
+ * never billed transport for January. When several enrollments match,
+ * the latest startDate wins (route change).
+ */
+export function transportFeeForPeriod(
+  enrollments: TransportEnrollmentLike[] | undefined | null,
+  studentId: number,
+  periodMonth: number,
+  periodYear: number
+): number {
+  if (!enrollments || enrollments.length === 0) return 0;
+  const targetIdx = periodYear * 12 + (periodMonth - 1);
+  let best: { startIdx: number; fee: number } | null = null;
+  for (const e of enrollments) {
+    if (Number(e.studentId) !== Number(studentId)) continue;
+    if (e.isActive === false) continue;
+    const st = String(e.status || '').toLowerCase();
+    if (st === 'inactive' || st === 'cancelled' || st === 'canceled') continue;
+    let startIdx = -Infinity;
+    const m = String(e.startDate || '').match(/^(\d{4})-(\d{2})/);
+    if (m) startIdx = Number(m[1]) * 12 + (Number(m[2]) - 1);
+    if (startIdx > targetIdx) continue;
+    const fee = Math.max(0, Number(e.monthlyFee) || 0);
+    if (!best || startIdx >= best.startIdx) best = { startIdx, fee };
+  }
+  return best ? best.fee : 0;
+}
+
+export interface TransportEnrollmentRecord {
+  id: string;
+  studentId: number;
+  routeId: string;
+  stopName: string;
+  monthlyFee: number;
+  startDate: string;
+  isActive: boolean;
+  status?: string;
+}
+
+/**
+ * Student-Edit transport sync (single source = fleet enrollment).
+ * Builds the enrollment to persist from the Edit form: enabled with a
+ * fee creates/updates the student's enrollment (start month preserved
+ * on update); disabled deactivates it. Returns null when nothing
+ * should change (disabled and no enrollment exists).
+ */
+export function buildTransportEnrollment(
+  existing: TransportEnrollmentRecord | undefined,
+  studentId: number,
+  input: { enabled: boolean; routeId?: string; monthlyFee?: number; stopName?: string },
+  todayIso: string,
+  newId: string
+): TransportEnrollmentRecord | null {
+  if (!input.enabled) {
+    if (!existing) return null;
+    return { ...existing, isActive: false };
+  }
+  const fee = Math.max(0, Number(input.monthlyFee) || 0);
+  if (existing) {
+    return {
+      ...existing,
+      routeId: input.routeId || existing.routeId,
+      stopName: input.stopName ?? existing.stopName,
+      monthlyFee: fee,
+      isActive: true,
+    };
+  }
+  return {
+    id: newId,
+    studentId,
+    routeId: input.routeId || '',
+    stopName: input.stopName || '',
+    monthlyFee: fee,
+    startDate: todayIso,
+    isActive: true,
+  };
+}
+
+export interface ComponentSettlement {
+  tuition: number;
+  transport: number;
+  fine: number;
+}
+
+export interface ComponentAllocation {
+  /** Portions of THIS payment (cash + credit) settling each component. */
+  tuitionNow: number;
+  transportNow: number;
+  fineNow: number;
+  settledAfter: ComponentSettlement;
+  remaining: ComponentSettlement;
+}
+
+/**
+ * Settlement order for a period payment (Remaining-fixes item 1):
+ * tuition first, then transport, then late fine. Wallet credit and
+ * cash settle in the same order, so a partial payment can never mark
+ * transport/fine settled while tuition is still open (the old ledger
+ * split settled transport first). `settledBefore` is what earlier
+ * payments + recorded credit already settled per component.
+ */
+export function allocateComponents(input: {
+  discountedTuition: number;
+  transportFee: number;
+  lateFine: number;
+  settledBefore: ComponentSettlement;
+  /** Cash + wallet credit applied by this payment toward the period. */
+  appliedNow: number;
+}): ComponentAllocation {
+  const due: ComponentSettlement = {
+    tuition: Math.max(0, Number(input.discountedTuition) || 0),
+    transport: Math.max(0, Number(input.transportFee) || 0),
+    fine: Math.max(0, Number(input.lateFine) || 0),
+  };
+  const before: ComponentSettlement = {
+    tuition: Math.min(due.tuition, Math.max(0, Number(input.settledBefore.tuition) || 0)),
+    transport: Math.min(due.transport, Math.max(0, Number(input.settledBefore.transport) || 0)),
+    fine: Math.min(due.fine, Math.max(0, Number(input.settledBefore.fine) || 0)),
+  };
+  let left = Math.max(0, Number(input.appliedNow) || 0);
+  const take = (need: number) => {
+    const got = Math.min(need, left);
+    left -= got;
+    return got;
+  };
+  const tuitionNow = take(due.tuition - before.tuition);
+  const transportNow = take(due.transport - before.transport);
+  const fineNow = take(due.fine - before.fine);
+  const settledAfter: ComponentSettlement = {
+    tuition: before.tuition + tuitionNow,
+    transport: before.transport + transportNow,
+    fine: before.fine + fineNow,
+  };
+  return {
+    tuitionNow,
+    transportNow,
+    fineNow,
+    settledAfter,
+    remaining: {
+      tuition: due.tuition - settledAfter.tuition,
+      transport: due.transport - settledAfter.transport,
+      fine: due.fine - settledAfter.fine,
+    },
+  };
+}
+
+/**
+ * Replay earlier period settlements in tuition→transport→fine order
+ * from record totals (legacy records without component snapshots).
+ * Fine cash is tracked separately via lateFinePaid.
+ */
+export function settledBeforeFromRecords(
+  records: (FeeRecordLike & { lateFinePaid?: number; transportPaid?: number })[],
+  discountedTuition: number,
+  transportFee: number
+): ComponentSettlement {
+  const fine = records.reduce((s, f) => s + (Number(f.lateFinePaid) || 0), 0);
+  const recordedTransport = records.reduce((s, f) => s + (Number(f.transportPaid) || 0), 0);
+  const cashAndCredit = records.reduce(
+    (s, f) => s + Math.max(0, (Number(f.amountPaid) || 0) - (Number(f.lateFinePaid) || 0)) + (Number(f.creditApplied) || 0),
+    0
+  );
+  if (recordedTransport > 0) {
+    const transport = Math.min(Math.max(0, transportFee), recordedTransport);
+    const tuition = Math.min(Math.max(0, discountedTuition), Math.max(0, cashAndCredit - transport));
+    return { tuition, transport, fine };
+  }
+  const tuition = Math.min(Math.max(0, discountedTuition), cashAndCredit);
+  const transport = Math.min(Math.max(0, transportFee), Math.max(0, cashAndCredit - tuition));
+  return { tuition, transport, fine };
+}
+
 export interface PeriodCreditState {
   periodMonth: number;
   periodYear: number;
@@ -310,6 +493,8 @@ export function synthesizeBilledPeriods(
   opts: {
     /** Billed net for synthesized months (gross − concession + transport). */
     billedNet: number;
+    /** Period-varying billed net (transport starts mid-year); wins over billedNet. */
+    billedNetForPeriod?: (periodMonth: number, periodYear: number) => number;
     /** Student admission month (walk start when earlier than records). */
     admissionPeriod?: { periodMonth: number; periodYear: number } | null;
     /** Period being viewed/computed — always covered by the walk. */
@@ -350,10 +535,12 @@ export function synthesizeBilledPeriods(
   // Cap the walk at 60 months so a stray legacy period cannot blow up.
   for (let i = startIdx; i <= endIdx && i - startIdx < 60; i++) {
     if (have.has(i)) continue;
+    const pm = (i % 12) + 1;
+    const py = Math.floor(i / 12);
     synthesized.push({
-      periodMonth: (i % 12) + 1,
-      periodYear: Math.floor(i / 12),
-      net: Math.max(0, Number(opts.billedNet) || 0),
+      periodMonth: pm,
+      periodYear: py,
+      net: Math.max(0, Number(opts.billedNetForPeriod ? opts.billedNetForPeriod(pm, py) : opts.billedNet) || 0),
       paid: 0,
       creditRecorded: 0,
       depositedRecorded: 0,
