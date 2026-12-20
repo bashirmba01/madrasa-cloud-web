@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   GraduationCap,
   Plus,
@@ -30,6 +30,7 @@ import { dataService } from '../../services/dataService';
 import { formatCurrency, getLocalTodayIso, isValidPhone } from '../../utils/formatters';
 import { formatSecretForDisplay, getOtpAuthUrl, generateQrDataUrl } from '../../utils/totp';
 import { useLanguage } from '../../context/LanguageContext';
+import { EmptyState } from '../common/EmptyState';
 
 interface TeachersViewProps {
   teachers: Teacher[];
@@ -60,6 +61,17 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
   const [search, setSearch] = useState('');
+
+  const filteredTeachers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return teachers;
+    return teachers.filter(
+      (t) =>
+        t.fullName.toLowerCase().includes(q) ||
+        (t.username || '').toLowerCase().includes(q) ||
+        (t.employeeNo || '').toLowerCase().includes(q)
+    );
+  }, [teachers, search]);
   const [highlightId, setHighlightId] = useState<number | null>(null);
 
   // Detail / Activity Modal
@@ -261,6 +273,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
         <input
           type="search"
+          autoFocus
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={isEn ? 'Search teacher…' : 'استاد تلاش کریں…'}
@@ -276,16 +289,29 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       </div>
 
       {/* Teachers Grid */}
+      {filteredTeachers.length === 0 ? (
+        <div className="rounded-3xl bg-white dark:bg-stone-900 border border-dashed border-stone-300 dark:border-stone-700">
+          <EmptyState
+            icon={GraduationCap}
+            title={teachers.length === 0 ? (isEn ? 'No teachers yet' : 'ابھی کوئی استاد نہیں') : (isEn ? 'No matching teachers' : 'کوئی استاد نہیں ملا')}
+            description={
+              teachers.length === 0
+                ? isEn
+                  ? 'Add your first teacher to assign classes, attendance and payroll.'
+                  : 'کلاس، حاضری اور تنخواہ کے لیے پہلا استاد شامل کریں۔'
+                : isEn
+                  ? 'Try a different name, username or employee number.'
+                  : 'مختلف نام، یوزرنیم یا ملازم نمبر آزمائیں۔'
+            }
+            actionLabel={teachers.length === 0 ? (isEn ? 'Add New Teacher' : 'نیا استاد شامل کریں') : undefined}
+            onAction={teachers.length === 0 ? handleOpenAdd : undefined}
+            secondaryLabel={teachers.length > 0 ? (isEn ? 'Clear search' : 'تلاش صاف کریں') : undefined}
+            onSecondary={teachers.length > 0 ? () => setSearch('') : undefined}
+          />
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {teachers
-          .filter(
-            (t) =>
-              !search.trim() ||
-              t.fullName.toLowerCase().includes(search.trim().toLowerCase()) ||
-              (t.username || '').toLowerCase().includes(search.trim().toLowerCase()) ||
-              (t.employeeNo || '').toLowerCase().includes(search.trim().toLowerCase())
-          )
-          .map((teacher) => {
+        {filteredTeachers.map((teacher) => {
           const teacherClasses = classes.filter((c) => c.teacherId === teacher.id);
           const teacherAnalytics = dataService.getTeacherAnalytics(teacher.id);
 
@@ -433,6 +459,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
           );
         })}
       </div>
+      )}
 
       {/* ===================== TEACHER DETAIL / ACTIVITY MODAL ===================== */}
       {selectedTeacherForDetail && detailAnalytics && (
