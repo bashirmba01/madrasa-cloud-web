@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Transaction } from '../../types';
 import { formatCurrency, generateReceiptNo, getLocalTodayIso } from '../../utils/formatters';
+import { summarizeTransactions, validateTransactionForm } from '../../utils/financialSummary';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 
@@ -65,27 +66,33 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const [formParty, setFormParty] = useState<string>('');
   const [formDesc, setFormDesc] = useState<string>('');
 
+  const [formErrors, setFormErrors] = useState<string[]>([]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formParty) {
-      alert(isEn ? 'Please enter party or recipient name.' : 'براہ کرم پارٹی / وصول کنندہ کا نام درج کریں۔');
+    // Group C: whitespace-only party used to pass, and amounts were stored
+    // as raw floats (100.999). Validation trims and rounds to 2dp.
+    const result = validateTransactionForm({
+      type: formType,
+      category: formCategory,
+      party: formParty,
+      amount: formAmount,
+      description: formDesc,
+    });
+    if (!result.ok || !result.value) {
+      setFormErrors(result.errors);
       return;
     }
-
-    const amountValue = Number(formAmount);
-    if (!Number.isFinite(amountValue) || amountValue <= 0) {
-      alert(isEn ? 'Please enter a valid amount greater than 0.' : 'براہ کرم 0 سے بڑی درست رقم درج کریں۔');
-      return;
-    }
+    setFormErrors([]);
 
     const receiptNo = generateReceiptNo('RCT');
     onAddTransaction({
-      type: formType,
-      category: formCategory,
-      amount: amountValue,
+      type: result.value.type,
+      category: result.value.category,
+      amount: result.value.amount,
       date: getLocalTodayIso(),
-      partyName: formParty,
-      description: formDesc || `${formType}: ${formCategory}`,
+      partyName: result.value.party,
+      description: result.value.description || `${result.value.type}: ${result.value.category}`,
       receiptNo,
     });
 
@@ -95,15 +102,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     setFormAmount('');
   };
 
-  const totalIncome = transactions
-    .filter((t) => t.type === 'Income')
-    .reduce((sum, t) => sum + t.amount, 0);
-
-  const totalExpense = transactions
-    .filter((t) => t.type === 'Expense')
-    .reduce((sum, t) => sum + t.amount, 0);
-
-  const netBalance = totalIncome - totalExpense;
+  // NaN-safe totals from the shared summarizer.
+  const summary = summarizeTransactions(transactions);
+  const totalIncome = summary.income;
+  const totalExpense = summary.expense;
+  const netBalance = summary.net;
 
   const filtered = transactions.filter((t) => {
     const matchesType = filterType === 'All' || t.type === filterType;
@@ -133,7 +136,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         </div>
 
         <button
-          onClick={() => { setFormAmount(''); setFormParty(''); setFormDesc(''); setIsModalOpen(true); }}
+          onClick={() => { setFormAmount(''); setFormParty(''); setFormDesc(''); setFormType('Income'); setFormCategory(incomeCategories[0]); setFormErrors([]); setIsModalOpen(true); }}
           className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition-all shadow-sm active:scale-95 cursor-pointer"
         >
           <Plus className="h-4 w-4" />
@@ -300,6 +303,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
             <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
               <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4">
+              {formErrors.length > 0 && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold space-y-1">
+                  {formErrors.map((err, i) => <p key={i}>• {err}</p>)}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
