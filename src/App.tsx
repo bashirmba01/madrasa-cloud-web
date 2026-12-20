@@ -410,6 +410,7 @@ const AppContent: React.FC = () => {
       lanSyncPin: settings.lanSyncPin ? '***REDACTED***' : '',
       twoFactorAdminSecret: settings.twoFactorAdminSecret ? '***REDACTED***' : '',
       twoFactorAdminBackupCode: settings.twoFactorAdminBackupCode ? '***REDACTED***' : '',
+      waAccessToken: settings.waAccessToken ? '***REDACTED***' : '',
     };
     const safeTeachers = teachers.map((tc) => ({
       ...tc,
