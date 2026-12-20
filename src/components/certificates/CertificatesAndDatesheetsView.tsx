@@ -840,7 +840,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
         <div className="space-y-6">
           {/* Quick Launch Cards Grid */}
           <div>
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-3">
               <h3 className="text-sm font-black text-stone-800 dark:text-stone-200 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-amber-500" />
                 <span>{isEn ? 'Create Official Document / Certificate' : 'نیا سرٹیفکیٹ یا دستاویز بنائیں'}</span>
