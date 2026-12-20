@@ -904,7 +904,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       {/* Students Table & Card List */}
       <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
         <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-          <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col table-sticky-head table-row-hover">
+          <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col sticky-last-col table-sticky-head table-row-hover">
             <thead>
               <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50 text-stone-600 dark:text-stone-400 font-bold">
                 <SortableTh label={t('PhotoAndStudent')} active={sort.key === 'name'} direction={sort.dir} onSort={() => setSort((s) => nextSort(s, 'name'))} className="px-4" />
@@ -1063,11 +1063,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       })()}
                     </td>
                     <td className="py-3 px-4 text-end">
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <div className="grid grid-cols-2 gap-1.5 w-[92px] ms-auto">
                         <button
                           onClick={() => onPrintAdmission(student)}
                           title={t('AdmissionCardTitle')}
-                          className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer"
+                          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer"
                         >
                           <Printer className="h-4 w-4" />
                         </button>
@@ -1078,7 +1078,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             target="_blank"
                             rel="noreferrer"
                             title={t('SendWhatsApp')}
-                            className="p-1.5 rounded-lg bg-green-50 hover:bg-green-100 dark:bg-green-950/60 dark:hover:bg-green-900 text-green-700 dark:text-green-300 transition-colors"
+                            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-green-50 hover:bg-green-100 dark:bg-green-950/60 dark:hover:bg-green-900 text-green-700 dark:text-green-300 transition-colors"
                           >
                             <MessageCircle className="h-4 w-4" />
                           </a>
@@ -1087,7 +1087,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                         <button
                           onClick={() => handleOpenEdit(student)}
                           title={t('Edit')}
-                          className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-300 transition-colors cursor-pointer"
+                          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-300 transition-colors cursor-pointer"
                         >
                           <Edit2 className="h-4 w-4" />
                         </button>
@@ -1097,7 +1097,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                             type="button"
                             onClick={() => setDeleteTargetStudent(student)}
                             title={t('Delete')}
-                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 transition-colors cursor-pointer"
+                            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 transition-colors cursor-pointer"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
