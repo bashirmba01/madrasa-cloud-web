@@ -736,10 +736,10 @@ const AppContent: React.FC = () => {
           onClick={() => setMobileMenuOpen(false)}
         >
           <div
-            className="w-[85vw] max-w-72 bg-white dark:bg-stone-900 h-full p-4 flex flex-col shadow-2xl border-e border-stone-200 dark:border-stone-800 overflow-y-auto"
+            className="dark awais-sidebar-art relative w-[85vw] max-w-72 h-full p-4 flex flex-col shadow-2xl overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-4 border-b border-stone-100 dark:border-stone-800">
+            <div className="relative z-10 flex items-center justify-between pb-4 border-b border-stone-100 dark:border-stone-800">
               <span className="font-bold text-sm text-stone-900 dark:text-stone-100">
                 {isEn ? 'Campus Navigation Menu' : 'اسکول و یونیورسٹی مینیو'}
               </span>
@@ -751,7 +751,7 @@ const AppContent: React.FC = () => {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto py-3 space-y-1">
+            <div className="relative z-10 flex-1 overflow-y-auto py-3 space-y-1">
               {mobileNavItems.map((item) => (
                 <button
                   key={item.id}
@@ -771,7 +771,7 @@ const AppContent: React.FC = () => {
             </div>
 
             {/* Mobile drawer footer: theme + logout (topbar hides logout on phones) */}
-            <div className="pt-3 border-t border-stone-100 dark:border-stone-800 mt-auto space-y-2">
+            <div className="relative z-10 pt-3 border-t border-stone-100 dark:border-stone-800 mt-auto space-y-2">
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -797,7 +797,7 @@ const AppContent: React.FC = () => {
 
             {/* Mobile Switch Role Button (Password Protected) */}
             {currentUser.role !== 'student' && (
-              <div className="pt-3">
+              <div className="relative z-10 pt-3">
                 <button
                   type="button"
                   onClick={() => {
