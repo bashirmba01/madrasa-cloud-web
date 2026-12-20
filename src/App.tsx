@@ -4,6 +4,7 @@ import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { dataService } from './services/dataService';
 import { classesForTeacher } from './services/attendanceEngine';
 import { getLocalTodayIso } from './utils/formatters';
+import { resolveSidebarBg, sidebarWatermarkOpacity } from './utils/sidebarBg';
 import { Sidebar } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
 import { MobileNav } from './components/layout/MobileNav';
@@ -712,6 +713,10 @@ const AppContent: React.FC = () => {
         { id: 'exams', label: t('MarksEntry') },
       ];
 
+  // Customizable sidebar background for the mobile drawer (same
+  // setting the desktop Sidebar reads).
+  const mobileSidebarBg = resolveSidebarBg(settings, settings.schoolNameEn || settings.madrasaNameEn);
+
   return (
     <div className="flex min-h-screen bg-stone-50 dark:bg-stone-950 text-stone-900 dark:text-stone-100 transition-colors">
       {/* Desktop Sticky Sidebar */}
@@ -736,9 +741,20 @@ const AppContent: React.FC = () => {
           onClick={() => setMobileMenuOpen(false)}
         >
           <div
+            data-sb-bg={mobileSidebarBg.effectiveMode}
+            style={mobileSidebarBg.cssVars as React.CSSProperties}
             className="dark awais-sidebar-art relative w-[85vw] max-w-72 h-full p-4 flex flex-col shadow-2xl overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
+            {mobileSidebarBg.watermark && (
+              <div
+                aria-hidden="true"
+                className="sidebar-bg-watermark"
+                style={{ opacity: sidebarWatermarkOpacity(mobileSidebarBg.visibility) }}
+              >
+                {mobileSidebarBg.watermark}
+              </div>
+            )}
             <div className="relative z-10 flex items-center justify-between pb-4 border-b border-stone-100 dark:border-stone-800">
               <span className="font-bold text-sm text-stone-900 dark:text-stone-100">
                 {isEn ? 'Campus Navigation Menu' : 'اسکول و یونیورسٹی مینیو'}
