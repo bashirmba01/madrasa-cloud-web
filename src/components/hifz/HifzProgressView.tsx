@@ -1,6 +1,7 @@
 import { getLocalTodayIso } from '../../utils/formatters';
 import React, { useState, useEffect } from 'react';
 import { BookOpenCheck, Star, Calendar, User, Check, History } from 'lucide-react';
+import { EmptyState } from '../common/EmptyState';
 import { Student, StudentProgress, User as UserType } from '../../types';
 
 interface HifzProgressViewProps {
@@ -88,12 +89,12 @@ export const HifzProgressView: React.FC<HifzProgressViewProps> = ({
 
       {/* Main Grid: Entry Form (Left) & Student Progress History (Right) */}
       {students.length === 0 ? (
-        <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 p-10 text-center text-xs text-stone-500">
-          <BookOpenCheck className="h-8 w-8 mx-auto mb-2 text-emerald-500/60" />
-          <p className="font-bold text-stone-700 dark:text-stone-300">
-            ابھی کوئی طالب علم داخل نہیں ہے۔ (No students admitted yet)
-          </p>
-          <p className="mt-1">روزانہ سبق اور ڈائری درج کرنے کے لیے پہلے Students Hub میں طلباء کا داخلہ کریں۔</p>
+        <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800">
+          <EmptyState
+            icon={BookOpenCheck}
+            title="ابھی کوئی طالب علم داخل نہیں ہے۔ (No students admitted yet)"
+            description="روزانہ سبق اور ڈائری درج کرنے کے لیے پہلے Students Hub میں طلباء کا داخلہ کریں۔"
+          />
         </div>
       ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
