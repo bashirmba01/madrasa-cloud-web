@@ -40,6 +40,7 @@ import { buildTenantLanUrl } from '../settings/settingsValidation';
 import { getTenantDomain } from '../../utils/apiConfig';
 import { TrendLine, MiniBars, SkeletonCard, SkeletonTable, BarSparkline } from '../common/Charts';
 import { useFinanceLock } from '../common/FinancePinGate';
+import { duesEmptyLabel } from '../../services/financeLock';
 import { unlockFinance, lockFinance } from '../../services/financeLock';
 import { Badge } from '../common/Badge';
 import { useLanguage } from '../../context/LanguageContext';
@@ -385,7 +386,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return [...byClass.entries()]
       .map(([classId, value]) => ({
         label: classes.find((c) => c.id === classId)?.name || `Class ${classId}`,
-        value: isAmountsVisible ? value : 0,
+        // While locked every bar is a uniform placeholder: value 0
+        // made MiniBars fall into its empty state and claim
+        // "No dues this month" next to a locked arrears card.
+        value: isAmountsVisible ? value : 1,
         display: isAmountsVisible ? formatCurrency(value) : 'Rs ••••',
       }))
       .sort((a, b) => b.value - a.value)
@@ -1007,7 +1011,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <MiniBars
                 rows={classDues}
-                emptyLabel={isUrdu ? 'اس ماہ کوئی بقایا نہیں — تمام فیس وصول' : 'No dues this month — all fees collected'}
+                emptyLabel={duesEmptyLabel(!isAmountsVisible, isUrdu)}
               />
             </div>
           </div>
