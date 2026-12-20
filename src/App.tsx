@@ -746,15 +746,6 @@ const AppContent: React.FC = () => {
             className="dark awais-sidebar-art relative w-[85vw] max-w-72 h-full p-4 flex flex-col shadow-2xl overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            {mobileSidebarBg.watermark && (
-              <div
-                aria-hidden="true"
-                className="sidebar-bg-watermark"
-                style={{ opacity: sidebarWatermarkOpacity(mobileSidebarBg.visibility) }}
-              >
-                {mobileSidebarBg.watermark}
-              </div>
-            )}
             <div className="relative z-10 flex items-center justify-between pb-4 border-b border-stone-100 dark:border-stone-800">
               <span className="font-bold text-sm text-stone-900 dark:text-stone-100">
                 {isEn ? 'Campus Navigation Menu' : 'اسکول و یونیورسٹی مینیو'}
@@ -767,7 +758,19 @@ const AppContent: React.FC = () => {
               </button>
             </div>
 
-            <div className="relative z-10 flex-1 overflow-y-auto py-3 space-y-1">
+            {/* Nav zone: watermark anchors here (above the drawer
+                footer), mirroring the desktop sidebar fix. */}
+            <div className="sidebar-nav-zone relative z-10 flex-1 min-h-0">
+              {mobileSidebarBg.watermark && (
+                <div
+                  aria-hidden="true"
+                  className="sidebar-bg-watermark"
+                  style={{ opacity: sidebarWatermarkOpacity(mobileSidebarBg.visibility) }}
+                >
+                  {mobileSidebarBg.watermark}
+                </div>
+              )}
+              <div className="absolute inset-0 overflow-y-auto py-3 space-y-1 z-10">
               {mobileNavItems.map((item) => (
                 <button
                   key={item.id}
@@ -784,6 +787,10 @@ const AppContent: React.FC = () => {
                   {item.label}
                 </button>
               ))}
+              {mobileSidebarBg.watermark && (
+                <div aria-hidden="true" className="sidebar-watermark-spacer h-48 shrink-0" />
+              )}
+              </div>
             </div>
 
             {/* Mobile drawer footer: theme + logout (topbar hides logout on phones) */}
