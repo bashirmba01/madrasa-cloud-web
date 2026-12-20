@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Search,
   Plus,
@@ -18,6 +18,9 @@ import {
   Upload,
 } from 'lucide-react';
 import { Badge } from '../common/Badge';
+import { EmptyState } from '../common/EmptyState';
+import { PageHeader } from '../common/PageHeader';
+import { SortableTh, nextSort, SortDirection } from '../common/SortableTh';
 import { Student, ClassItem, ConcessionReason, Role, AcademicPromotionHistory } from '../../types';
 import { dataService } from '../../services/dataService';
 import { formatCurrency, createWhatsAppLink, getLocalTodayIso, isValidPhone } from '../../utils/formatters';
@@ -63,6 +66,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [deleteTargetStudent, setDeleteTargetStudent] = useState<Student | null>(null);
   const [studentFormErr, setStudentFormErr] = useState('');
+  // Field-level inline errors (shown under the offending input)
+  const [fieldErrors, setFieldErrors] = useState<{ fullName?: string; fatherName?: string; phone?: string }>({});
   const [studentToast, setStudentToast] = useState('');
 
   // Form State (clean empty defaults for optional DOB/Blood/Gender so cards never fabricate values)
@@ -160,13 +165,21 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setStudentFormErr('');
+    setFieldErrors({});
     if (!formData.fullName.trim() || !formData.fatherName.trim()) {
+      setFieldErrors({
+        fullName: !formData.fullName.trim() ? (language === 'en' ? 'Student name is required.' : 'طالب علم کا نام ضروری ہے۔') : undefined,
+        fatherName: !formData.fatherName.trim() ? (language === 'en' ? 'Father name is required.' : 'والد کا نام ضروری ہے۔') : undefined,
+      });
       setStudentFormErr(language === 'en' ? 'Please enter Student Name and Father Name.' : 'براہ کرم طالب علم اور والد کا نام درج کریں۔');
+      document.getElementById(!formData.fullName.trim() ? 'student-fullName' : 'student-fatherName')?.focus();
       return;
     }
     const phoneToCheck = (formData.whatsapp || formData.guardianPhone || formData.phone || '').trim();
     if (phoneToCheck && !isValidPhone(phoneToCheck)) {
+      setFieldErrors({ phone: language === 'en' ? 'Enter a valid 7–15 digit number (digits only).' : 'درست 7 تا 15 ہندسوں کا نمبر درج کریں۔' });
       setStudentFormErr(language === 'en' ? 'Please enter a valid 7–15 digit phone/WhatsApp number (digits only).' : 'براہ کرم درست فون / واٹس ایپ نمبر (صرف ہندسے) درج کریں۔');
+      document.getElementById('student-whatsapp')?.focus();
       return;
     }
 
@@ -623,17 +636,45 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
 
-  // Filter students
-  const filtered = students.filter((s) => {
-    const matchSearch =
-      s.fullName.toLowerCase().includes(search.toLowerCase()) ||
-      (s.fullNameUrdu && s.fullNameUrdu.includes(search)) ||
-      s.admissionNo.toLowerCase().includes(search.toLowerCase()) ||
-      s.fatherName.toLowerCase().includes(search.toLowerCase());
-    const matchClass = classFilter === 'all' || s.classId === Number(classFilter);
-    const matchStatus = statusFilter === 'all' || dataService.getEffectiveStudentStatus(s) === statusFilter;
-    return matchSearch && matchClass && matchStatus;
-  });
+  // Sort state (default: admission order, matching historical list)
+  type StudentSortKey = 'name' | 'admissionNo' | 'fatherName' | 'class' | 'fee';
+  const [sort, setSort] = useState<{ key: StudentSortKey; dir: SortDirection }>({ key: 'admissionNo', dir: 'asc' });
+
+  // Filter + sort students (memoized: directory can hold thousands)
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase();
+    const rows = students.filter((s) => {
+      const matchSearch =
+        s.fullName.toLowerCase().includes(q) ||
+        (s.fullNameUrdu && s.fullNameUrdu.includes(search)) ||
+        s.admissionNo.toLowerCase().includes(q) ||
+        s.fatherName.toLowerCase().includes(q);
+      const matchClass = classFilter === 'all' || s.classId === Number(classFilter);
+      const matchStatus = statusFilter === 'all' || dataService.getEffectiveStudentStatus(s) === statusFilter;
+      return matchSearch && matchClass && matchStatus;
+    });
+    const className = (id: number) => classes.find((c) => c.id === id)?.name ?? '';
+    const value = (s: Student): string | number => {
+      switch (sort.key) {
+        case 'name':
+          return s.fullName.toLowerCase();
+        case 'fatherName':
+          return s.fatherName.toLowerCase();
+        case 'class':
+          return className(s.classId ?? -1).toLowerCase();
+        case 'fee':
+          return s.monthlyFee ?? 0;
+        default:
+          return s.admissionNo.toLowerCase();
+      }
+    };
+    return [...rows].sort((a, b) => {
+      const va = value(a);
+      const vb = value(b);
+      const cmp = typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb));
+      return sort.dir === 'asc' ? cmp : -cmp;
+    });
+  }, [students, search, classFilter, statusFilter, sort, classes]);
 
   // Ctrl+K focus: apply the search filter, highlight + scroll to the
   // student, and open their record.
@@ -664,21 +705,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   return (
     <div className="space-y-6 pb-20 lg:pb-8">
       {/* Header & Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
-            <Users className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
-            {role === 'teacher' ? t('MyStudents') : t('StudentsTitle')}
-          </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            {role === 'teacher'
-              ? t('TeacherSubtitle')
-              : t('StudentsSubtitle')}
-          </p>
-        </div>
-
+      <PageHeader
+        icon={Users}
+        title={role === 'teacher' ? t('MyStudents') : t('StudentsTitle')}
+        subtitle={role === 'teacher' ? t('TeacherSubtitle') : t('StudentsSubtitle')}
+      >
         {role !== 'teacher' && (
-          <div className="flex flex-wrap items-center gap-2">
+          <>
             <button
               onClick={handleExportCsv}
               className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 font-bold text-xs transition-all cursor-pointer"
@@ -713,9 +746,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <Plus className="h-4 w-4" />
               {t('NewAdmissionBtn')}
             </button>
-          </div>
+          </>
         )}
-      </div>
+      </PageHeader>
 
       {/* Filter Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs">
@@ -723,12 +756,27 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         <div className="relative">
           <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
           <input
-            type="text"
+            type="search"
+            autoFocus
+            aria-label={t('Search')}
             placeholder={t('Search')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-3 py-2.5 text-stone-800 dark:text-stone-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && search) setSearch('');
+            }}
+            className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-8 py-2.5 text-stone-800 dark:text-stone-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
+          {search && (
+            <button
+              type="button"
+              aria-label={language === 'en' ? 'Clear search' : 'تلاش صاف کریں'}
+              onClick={() => setSearch('')}
+              className="btn-press absolute end-2 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/70 dark:hover:bg-stone-700"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Class Filter */}
@@ -763,15 +811,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       {/* Students Table & Card List */}
       <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col">
+        <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
+          <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col table-sticky-head table-row-hover">
             <thead>
               <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50 text-stone-600 dark:text-stone-400 font-bold">
-                <th className="py-3.5 px-4 text-start">{t('PhotoAndStudent')}</th>
-                <th className="py-3.5 px-3 text-start">{t('AdmissionNo')}</th>
-                <th className="py-3.5 px-3 text-start">{t('FatherName')}</th>
-                <th className="py-3.5 px-3 text-start">{t('ClassName')}</th>
-                <th className="py-3.5 px-3 text-start">{t('OriginalFee')}</th>
+                <SortableTh label={t('PhotoAndStudent')} active={sort.key === 'name'} direction={sort.dir} onSort={() => setSort((s) => nextSort(s, 'name'))} className="px-4" />
+                <SortableTh label={t('AdmissionNo')} active={sort.key === 'admissionNo'} direction={sort.dir} onSort={() => setSort((s) => nextSort(s, 'admissionNo'))} />
+                <SortableTh label={t('FatherName')} active={sort.key === 'fatherName'} direction={sort.dir} onSort={() => setSort((s) => nextSort(s, 'fatherName'))} />
+                <SortableTh label={t('ClassName')} active={sort.key === 'class'} direction={sort.dir} onSort={() => setSort((s) => nextSort(s, 'class'))} />
+                <SortableTh label={t('OriginalFee')} active={sort.key === 'fee'} direction={sort.dir} onSort={() => setSort((s) => nextSort(s, 'fee'))} />
                 <th className="py-3.5 px-3 text-start">{t('ConcessionScholarship')}</th>
                 <th className="py-3.5 px-3 text-start">{t('Status')}</th>
                 <th className="py-3.5 px-4 text-end">{t('Actions')}</th>
@@ -780,14 +828,37 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-stone-400 text-xs">
-                    {students.length === 0
-                      ? (language === 'en'
-                          ? 'No students enrolled yet. Click "+ New Admission" to enroll your first student.'
-                          : 'ابھی کوئی طالب علم شامل نہیں ہے۔ نیا داخلہ درج کریں۔')
-                      : (language === 'en'
-                          ? 'No students match your current search or class filter.'
-                          : 'تلاش یا کلاس فلٹر کے مطابق کوئی طالب علم نہیں ملا۔')}
+                  <td colSpan={8} className="p-0">
+                    {students.length === 0 ? (
+                      <EmptyState
+                        icon={GraduationCap}
+                        title={language === 'en' ? 'No students enrolled yet' : 'ابھی کوئی طالب علم شامل نہیں ہے'}
+                        description={
+                          language === 'en'
+                            ? 'Enroll your first student to start attendance, fees and report cards.'
+                            : 'حاضری، فیس اور رپورٹ کارڈ شروع کرنے کے لیے پہلا داخلہ درج کریں۔'
+                        }
+                        actionLabel={role !== 'teacher' ? t('NewAdmissionBtn') : undefined}
+                        onAction={role !== 'teacher' ? handleOpenAdd : undefined}
+                      />
+                    ) : (
+                      <EmptyState
+                        icon={Search}
+                        compact
+                        title={language === 'en' ? 'No matching students' : 'کوئی طالب علم نہیں ملا'}
+                        description={
+                          language === 'en'
+                            ? 'No students match your current search or filters.'
+                            : 'تلاش یا فلٹر کے مطابق کوئی طالب علم نہیں ملا۔'
+                        }
+                        secondaryLabel={language === 'en' ? 'Clear search & filters' : 'تلاش اور فلٹر صاف کریں'}
+                        onSecondary={() => {
+                          setSearch('');
+                          setClassFilter('all');
+                          setStatusFilter('all');
+                        }}
+                      />
+                    )}
                   </td>
                 </tr>
               ) : filtered.map((student) => {
@@ -814,6 +885,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           <img
                             src={toAssetUrl(student.photoPath)}
                             alt={student.fullName}
+                            loading="lazy"
+                            decoding="async"
                             className="h-full w-full object-cover"
                             onError={(e) => {
                               (e.target as HTMLImageElement).src = './assets/app.ico';
@@ -1079,8 +1152,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 max-h-[92dvh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs fade-in">
+          <div className="modal-enter bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 max-h-[92dvh] flex flex-col">
             <div className="shrink-0 flex items-center justify-between p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
               <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100">
                 {editingStudent
@@ -1140,6 +1213,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   <input
                     type="text"
                     required
+                    autoFocus
                     value={formData.fullNameUrdu}
                     onChange={(e) => setFormData({ ...formData, fullNameUrdu: e.target.value })}
                     placeholder="مثلاً: فاطمہ بی بی"
@@ -1151,13 +1225,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     نام (انگلش) *
                   </label>
                   <input
+                    id="student-fullName"
                     type="text"
                     required
+                    aria-invalid={!!fieldErrors.fullName}
                     value={formData.fullName}
-                    onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                    onChange={(e) => {
+                      setFormData({ ...formData, fullName: e.target.value });
+                      if (fieldErrors.fullName) setFieldErrors((f) => ({ ...f, fullName: undefined }));
+                    }}
                     placeholder="e.g. Fatima Bibi"
-                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                    className={`w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 ${fieldErrors.fullName ? 'input-error' : ''}`}
                   />
+                  {fieldErrors.fullName && <p className="field-error" role="alert">{fieldErrors.fullName}</p>}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
@@ -1177,13 +1257,19 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     ولدیت (انگلش) *
                   </label>
                   <input
+                    id="student-fatherName"
                     type="text"
                     required
+                    aria-invalid={!!fieldErrors.fatherName}
                     value={formData.fatherName}
-                    onChange={(e) => setFormData({ ...formData, fatherName: e.target.value })}
+                    onChange={(e) => {
+                      setFormData({ ...formData, fatherName: e.target.value });
+                      if (fieldErrors.fatherName) setFieldErrors((f) => ({ ...f, fatherName: undefined }));
+                    }}
                     placeholder="e.g. Muhammad Ishaq"
-                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                    className={`w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 ${fieldErrors.fatherName ? 'input-error' : ''}`}
                   />
+                  {fieldErrors.fatherName && <p className="field-error" role="alert">{fieldErrors.fatherName}</p>}
                 </div>
               </div>
 
@@ -1298,12 +1384,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     والدین کا WhatsApp نمبر *
                   </label>
                   <input
-                    type="text"
+                    id="student-whatsapp"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    aria-invalid={!!fieldErrors.phone}
                     value={formData.whatsapp}
-                    onChange={(e) => setFormData({ ...formData, whatsapp: e.target.value })}
+                    onChange={(e) => {
+                      setFormData({ ...formData, whatsapp: e.target.value });
+                      if (fieldErrors.phone) setFieldErrors((f) => ({ ...f, phone: undefined }));
+                    }}
                     placeholder="مثلاً: 03331234567"
-                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                    className={`w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 ${fieldErrors.phone ? 'input-error' : ''}`}
                   />
+                  {fieldErrors.phone && <p className="field-error" role="alert">{fieldErrors.phone}</p>}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
@@ -1468,8 +1562,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       {/* Annual Academic Promotion Wizard Modal */}
       {isPromotionModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 max-h-[92dvh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs fade-in">
+          <div className="modal-enter bg-white dark:bg-stone-900 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-stone-200 dark:border-stone-800 max-h-[92dvh] flex flex-col">
             {/* Modal Header */}
             <div className="flex items-center justify-between p-5 border-b border-stone-100 dark:border-stone-800 bg-amber-500/10 dark:bg-amber-500/5">
               <div className="flex items-center gap-3">
