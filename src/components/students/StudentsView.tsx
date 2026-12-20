@@ -94,6 +94,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     status: 'Regular' as Student['status'],
     notes: '',
     photoPath: '',
+    transportEnabled: false,
+    transportRouteId: '',
+    transportMonthlyFee: 0,
+    transportStop: '',
+    campusId: 'main',
   });
 
   const handleOpenAdd = () => {
@@ -122,6 +127,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       status: 'Regular',
       notes: '',
       photoPath: '',
+      transportEnabled: false,
+      transportRouteId: '',
+      transportMonthlyFee: 0,
+      transportStop: '',
+      campusId: 'main',
     });
     setIsModalOpen(true);
   };
@@ -158,6 +168,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       status: student.status,
       notes: student.notes || '',
       photoPath: student.photoPath || '',
+      campusId: student.campusId || 'main',
+      ...(() => {
+        const enr = dataService.getTransportEnrollments().find((e) => Number(e.studentId) === Number(student.id));
+        return {
+          transportEnabled: !!enr && enr.isActive !== false,
+          transportRouteId: enr?.routeId || '',
+          transportMonthlyFee: enr?.monthlyFee || 0,
+          transportStop: enr?.stopName || '',
+        };
+      })(),
     });
     setIsModalOpen(true);
   };
@@ -209,9 +229,24 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     try {
       if (editingStudent) {
         onUpdateStudent(editingStudent.id, cleanPayload);
+        dataService.syncStudentTransport(editingStudent.id, {
+          enabled: !!formData.transportEnabled,
+          routeId: formData.transportRouteId,
+          monthlyFee: Number(formData.transportMonthlyFee) || 0,
+          stopName: formData.transportStop,
+        });
         setStudentToast(language === 'en' ? `Updated ${formData.fullName}` : `${formData.fullName} کا ریکارڈ اپ ڈیٹ ہو گیا`);
       } else {
         onAddStudent(cleanPayload);
+        const created = dataService.getStudents().find((st) => st.admissionNo.trim().toLowerCase() === cleanAdm.toLowerCase());
+        if (created) {
+          dataService.syncStudentTransport(created.id, {
+            enabled: !!formData.transportEnabled,
+            routeId: formData.transportRouteId,
+            monthlyFee: Number(formData.transportMonthlyFee) || 0,
+            stopName: formData.transportStop,
+          });
+        }
         setStudentToast(language === 'en' ? `Admitted ${formData.fullName}` : `${formData.fullName} کا داخلہ محفوظ ہو گیا`);
       }
     } catch (err: any) {
@@ -1273,6 +1308,24 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </div>
               </div>
 
+              {/* Campus (multi-branch; hidden for single-campus schools) */}
+              {dataService.getCampuses().filter((c) => c.isActive !== false).length > 1 && (
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    {language === 'en' ? 'Campus / Branch' : 'کیمپس / برانچ'}
+                  </label>
+                  <select
+                    value={formData.campusId}
+                    onChange={(e) => setFormData({ ...formData, campusId: e.target.value })}
+                    className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+                  >
+                    {dataService.getCampuses().filter((c) => c.isActive !== false).map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               {/* Class, Fee, Concessions */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
@@ -1340,12 +1393,67 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 </div>
               </div>
 
+              {/* Transport (fleet enrollment is the single source — this form syncs it) */}
+              <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 text-xs space-y-2">
+                <label className="flex items-center gap-2 font-bold text-sky-900 dark:text-sky-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={!!formData.transportEnabled}
+                    onChange={(e) => setFormData({ ...formData, transportEnabled: e.target.checked })}
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                  {language === 'en' ? 'School Transport (billed monthly with fee)' : 'اسکول ٹرانسپورٹ (فیس کے ساتھ ماہانہ بل)'}
+                </label>
+                {formData.transportEnabled && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="block font-semibold text-stone-600 dark:text-stone-300 mb-1">{language === 'en' ? 'Route' : 'روٹ'}</label>
+                      <select
+                        value={formData.transportRouteId}
+                        onChange={(e) => {
+                          const route = dataService.getTransportRoutes().find((r) => r.id === e.target.value);
+                          setFormData({ ...formData, transportRouteId: e.target.value, transportMonthlyFee: route ? route.monthlyFee : formData.transportMonthlyFee });
+                        }}
+                        className="w-full bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2 py-2"
+                      >
+                        <option value="">{language === 'en' ? '— Custom / no route —' : '— کسٹم —'}</option>
+                        {dataService.getTransportRoutes().filter((r) => r.isActive).map((r) => (
+                          <option key={r.id} value={r.id}>{r.routeName} (Rs {r.monthlyFee}/mo)</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-stone-600 dark:text-stone-300 mb-1">{language === 'en' ? 'Transport Fee / month (Rs)' : 'ٹرانسپورٹ فیس / ماہ (روپے)'}</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.transportMonthlyFee}
+                        onChange={(e) => setFormData({ ...formData, transportMonthlyFee: Number(e.target.value) || 0 })}
+                        className="w-full bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-stone-600 dark:text-stone-300 mb-1">{language === 'en' ? 'Stop' : 'اسٹاپ'}</label>
+                      <input
+                        type="text"
+                        value={formData.transportStop}
+                        onChange={(e) => setFormData({ ...formData, transportStop: e.target.value })}
+                        className="w-full bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-2 py-2"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Effective fee breakdown: explains gross → net (discount source) */}
               {(() => {
                 const base: Student = editingStudent
                   ? { ...editingStudent, monthlyFee: formData.monthlyFee, feeConcessionPct: formData.feeConcessionPct, feeConcessionReason: formData.feeConcessionReason || undefined, guardianPhone: formData.guardianPhone, phone: formData.phone, whatsapp: formData.whatsapp, fatherName: formData.fatherName }
                   : ({ id: -1, monthlyFee: formData.monthlyFee, feeConcessionPct: formData.feeConcessionPct, feeConcessionReason: formData.feeConcessionReason || undefined, guardianPhone: formData.guardianPhone, phone: formData.phone, whatsapp: formData.whatsapp, fatherName: formData.fatherName, status: 'Regular' } as Student);
-                const eff = dataService.getStudentEffectiveFeeDetails(base, undefined, undefined, students);
+                const effRaw = dataService.getStudentEffectiveFeeDetails(base, undefined, undefined, students);
+                // Preview reflects the form's transport choice (enrollment syncs on save).
+                const formTransport = formData.transportEnabled ? Math.max(0, Number(formData.transportMonthlyFee) || 0) : 0;
+                const eff = { ...effRaw, transportFee: formTransport, netDue: Math.max(0, effRaw.netDue - effRaw.transportFee + formTransport) };
                 const discountAmt = eff.grossFee - eff.discountedTuition;
                 return (
                   <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 space-y-1">
