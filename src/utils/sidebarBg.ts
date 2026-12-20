@@ -117,6 +117,12 @@ export function resolveSidebarBg(
   if (artImage) {
     // Escape quotes/backslashes so a data URL can never break out of url("…").
     cssVars['--sb-art-image'] = `url("${artImage.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`;
+  } else if (effectiveMode === 'brand' || effectiveMode === 'none') {
+    // Brand/none modes must NOT fall back to the bundled artwork: the
+    // watermark (or plain glass) is the background. Without this the
+    // CSS var(--sb-art-image, url(default)) fallback paints the
+    // default art and brand mode looks identical to Default Art.
+    cssVars['--sb-art-image'] = 'none';
   }
 
   return { effectiveMode, requestedMode, fellBack, artImage, watermark, visibility, cssVars };
