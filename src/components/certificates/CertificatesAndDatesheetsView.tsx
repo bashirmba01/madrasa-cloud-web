@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { percentageFor, clampMark } from '../../services/examEngine';
 import { StudentCertificate, ExamDatesheetItem, Student, Teacher } from '../../types';
 import { createWhatsAppLink, getLocalTodayIso, toLocalIsoDate } from '../../utils/formatters';
 import {
@@ -38,15 +39,28 @@ import {
   Share2,
 } from 'lucide-react';
 import { DocumentPrintEngine, DocumentPrintData } from './DocumentPrintEngine';
+import {
+  computeDmcTotals,
+  withComputedGrades,
+  validateDocument,
+  nextCertificateNo,
+  certificateQrPayload,
+  validateDatesheetItem,
+  dayOfWeekForDate,
+} from './certificateLogic';
 
-const DEFAULT_DMC_SUBJECTS = [
-  { subject: 'Holy Quran & Tajweed', subjectUrdu: 'قرآن کریم و تجوید', totalMarks: 100, obtainedMarks: 95, grade: 'A+' },
-  { subject: 'Islamic Studies / Fiqh', subjectUrdu: 'اسلامیات و دینیات', totalMarks: 100, obtainedMarks: 90, grade: 'A+' },
-  { subject: 'Urdu Literature', subjectUrdu: 'اردو زبان و ادب', totalMarks: 100, obtainedMarks: 86, grade: 'A' },
-  { subject: 'English Language', subjectUrdu: 'انگریزی زبان و گرامر', totalMarks: 100, obtainedMarks: 82, grade: 'A' },
-  { subject: 'Mathematics', subjectUrdu: 'ریاضی / حساب', totalMarks: 100, obtainedMarks: 94, grade: 'A+' },
-  { subject: 'General Science', subjectUrdu: 'جنرل سائنس', totalMarks: 100, obtainedMarks: 88, grade: 'A' },
-  { subject: 'Social Studies & Pak Studies', subjectUrdu: 'مطالعہ پاکستان و معاشرتی علوم', totalMarks: 100, obtainedMarks: 85, grade: 'A' },
+// Group C: subject NAMES only as a blank template — the old defaults
+// prefilled marks (95/90/86...) and a 1st position, so saving without
+// edits issued a fabricated DMC. Obtained marks start at 0 and saving
+// is blocked until real marks are entered or loaded from Results.
+const BLANK_DMC_SUBJECTS = [
+  { subject: 'Holy Quran & Tajweed', subjectUrdu: 'قرآن کریم و تجوید', totalMarks: 100, obtainedMarks: 0 },
+  { subject: 'Islamic Studies / Fiqh', subjectUrdu: 'اسلامیات و دینیات', totalMarks: 100, obtainedMarks: 0 },
+  { subject: 'Urdu Literature', subjectUrdu: 'اردو زبان و ادب', totalMarks: 100, obtainedMarks: 0 },
+  { subject: 'English Language', subjectUrdu: 'انگریزی زبان و گرامر', totalMarks: 100, obtainedMarks: 0 },
+  { subject: 'Mathematics', subjectUrdu: 'ریاضی / حساب', totalMarks: 100, obtainedMarks: 0 },
+  { subject: 'General Science', subjectUrdu: 'جنرل سائنس', totalMarks: 100, obtainedMarks: 0 },
+  { subject: 'Social Studies & Pak Studies', subjectUrdu: 'مطالعہ پاکستان و معاشرتی علوم', totalMarks: 100, obtainedMarks: 0 },
 ];
 
 export const CertificatesAndDatesheetsView: React.FC = () => {
@@ -86,16 +100,16 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
   const defaultStudent = students[0];
   const [formData, setFormData] = useState<DocumentPrintData>({
     type: 'DMC',
-    certificateNo: `DMC-${new Date().getFullYear()}-001`,
-    studentId: defaultStudent?.id || 1,
-    studentName: defaultStudent?.fullName || 'Muhammad Talha',
-    studentNameUrdu: defaultStudent?.fullNameUrdu || 'محمد طلحہ خان',
-    fatherName: defaultStudent?.fatherName || 'Muhammad Ishaq',
-    fatherNameUrdu: defaultStudent?.fatherNameUrdu || 'محمد اسحاق',
-    admissionNo: defaultStudent?.admissionNo || 'STD-0042',
-    className: classes.find((c) => c.id === defaultStudent?.classId)?.name || 'Class 10',
+    certificateNo: `DMC-${new Date().getFullYear()}-0001`,
+    studentId: defaultStudent?.id,
+    studentName: defaultStudent?.fullName || '',
+    studentNameUrdu: defaultStudent?.fullNameUrdu || '',
+    fatherName: defaultStudent?.fatherName || '',
+    fatherNameUrdu: defaultStudent?.fatherNameUrdu || '',
+    admissionNo: defaultStudent?.admissionNo || '',
+    className: classes.find((c) => c.id === defaultStudent?.classId)?.name || '',
     issueDate: getLocalTodayIso(),
-    conduct: 'Exemplary',
+    conduct: '',
     remarks: '',
     remarksUrdu: '',
     docLanguage: 'auto',
@@ -104,11 +118,11 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     fontFamily: 'nastaliq',
     paperOrientation: 'portrait',
     watermarkOpacity: 5,
-    instituteName: settings.schoolNameEn || settings.madrasaNameEn || 'Oxford Public High School',
-    instituteNameUrdu: settings.schoolNameUr || settings.madrasaNameUr || 'آکسفورڈ پبلک ہائی اسکول و یونیورسٹی',
-    instituteAddress: settings.address || 'کوئٹہ، بلوچستان، پاکستان',
+    instituteName: settings.schoolNameEn || settings.madrasaNameEn || '',
+    instituteNameUrdu: settings.schoolNameUr || settings.madrasaNameUr || '',
+    instituteAddress: settings.address || '',
     institutePhone: settings.phonePrimary || '',
-    logoUrl: settings.logoUrl || './assets/logo.jpg',
+    logoUrl: settings.logoUrl || '',
     showLogo: true,
     showWatermark: true,
     showSeal: true,
@@ -117,29 +131,87 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     signatory1: 'کلاس انچارج استاد',
     signatory2: 'ناظمِ امتحانات / کنٹرولر',
     signatory3: 'پرنسپل / مہتمم ادارہ',
-    // Gate pass specifics
-    departureTime: '11:15 AM',
-    leaveReason: 'Sudden Illness / Health Issue',
-    leaveReasonUrdu: 'طبیعت ناساز ہے / علالت',
-    authorizedPerson: 'والد صاحب / بذریعہ فون تصدیق',
-    guardianPhone: defaultStudent?.guardianPhone || defaultStudent?.phone || '0300-1234567',
+    // Gate pass specifics (blank until the real pass details are entered)
+    departureTime: '',
+    leaveReason: '',
+    leaveReasonUrdu: '',
+    authorizedPerson: '',
+    guardianPhone: defaultStudent?.guardianPhone || defaultStudent?.phone || '',
     gateExitStatus: 'واپسی متوقع نہیں (گھر روانگی)',
     // Experience specifics
-    designation: 'سینئر مدرس / سبجیکٹ اسپیشلسٹ',
-    department: 'شعبہ علومِ اسلامیہ و عصریہ',
-    periodFrom: '2022-03-01',
+    designation: '',
+    department: '',
+    periodFrom: '',
     periodTo: getLocalTodayIso(),
     // DMC specifics
-    examTitle: 'سالانہ امتحانات تعلیمی سیشن 2026',
-    marksData: DEFAULT_DMC_SUBJECTS,
-    position: 'اول پوزیشن',
+    examTitle: '',
+    marksData: BLANK_DMC_SUBJECTS,
+    position: '',
     // Student ID specifics
     bloodGroup: defaultStudent?.bloodGroup || '',
     emergencyContact: defaultStudent?.guardianPhone || '',
     dob: defaultStudent?.dob || '',
-    validUntil: '2027-12-31',
+    validUntil: '',
     photoUrl: defaultStudent?.photoPath || '',
   });
+  const [docErrors, setDocErrors] = useState<string[]>([]);
+  const [logoError, setLogoError] = useState('');
+
+  // Load a student's latest real result into the DMC form (subjectMarks
+  // when present, else the oral/written split with the exam's maximums).
+  const loadResultIntoDmc = (studentId: number): Partial<DocumentPrintData> => {
+    const results = dataService.getResults().filter((r) => r.studentId === studentId);
+    if (results.length === 0) return { marksData: BLANK_DMC_SUBJECTS, position: '', examTitle: '' };
+    const latest = results[results.length - 1];
+    const exam = exams.find((e) => e.id === latest.examId);
+    let marksData: DocumentPrintData['marksData'];
+    if (latest.subjectMarks && latest.subjectMarks.length > 0) {
+      marksData = latest.subjectMarks.map((sm) => ({
+        subject: sm.subject,
+        totalMarks: Number(sm.maxMarks) || 0,
+        obtainedMarks: Number(sm.obtained) || 0,
+      }));
+    } else if (exam && (Number((exam as any).oralMax) > 0 || Number((exam as any).writtenMax) > 0)) {
+      marksData = [];
+      if (Number((exam as any).oralMax) > 0) {
+        marksData.push({ subject: 'Oral Exam', subjectUrdu: 'زبانی امتحان', totalMarks: Number((exam as any).oralMax), obtainedMarks: Number(latest.oralMarks) || 0 });
+      }
+      if (Number((exam as any).writtenMax) > 0) {
+        marksData.push({ subject: 'Written Exam', subjectUrdu: 'تحریری امتحان', totalMarks: Number((exam as any).writtenMax), obtainedMarks: Number(latest.writtenMarks) || 0 });
+      }
+    } else {
+      marksData = BLANK_DMC_SUBJECTS;
+    }
+    const positionText = latest.position
+      ? (isEn ? `Position ${latest.position}` : `پوزیشن نمبر ${latest.position}`)
+      : '';
+    return {
+      marksData: withComputedGrades(marksData || []),
+      position: positionText,
+      examTitle: exam ? (isEn ? exam.name : exam.nameUrdu || exam.name) : '',
+    };
+  };
+
+  // SLC dues: total outstanding across every billed period + current one.
+  const computeStudentDues = (studentId: number): { duesCleared: boolean; duesAmount: number } => {
+    const st = students.find((s) => s.id === studentId);
+    if (!st) return { duesCleared: false, duesAmount: 0 };
+    const today = getLocalTodayIso();
+    const [cy, cm] = today.split('-').map(Number);
+    const periods = new Map<string, { month: number; year: number }>();
+    periods.set(`${cm}/${cy}`, { month: cm, year: cy });
+    for (const f of dataService.getFees()) {
+      if (f.studentId === studentId && f.periodMonth && f.periodYear) {
+        periods.set(`${f.periodMonth}/${f.periodYear}`, { month: f.periodMonth, year: f.periodYear });
+      }
+    }
+    let outstanding = 0;
+    for (const p of periods.values()) {
+      outstanding += Math.max(0, dataService.getStudentEffectiveFeeDetails(st, p.month, p.year).remainingWithFine || 0);
+    }
+    const duesAmount = Math.round(outstanding * 100) / 100;
+    return { duesCleared: duesAmount <= 0, duesAmount };
+  };
 
   // Filtered Certificates
   const filteredCerts = useMemo(() => {
@@ -157,8 +229,9 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
 
   // Open Studio with Preset Document Type
   const handleOpenStudio = (type: string) => {
-    const certNo = `${type}-${new Date().getFullYear()}-${String(certificates.length + 1).padStart(4, '0')}`;
+    const certNo = nextCertificateNo(type, new Date().getFullYear(), certificates.map((c) => c.certificateNo));
     setEditingCertId(null);
+    setDocErrors([]);
 
     let signatory1 = isUrdu ? 'کلاس انچارج' : 'Class Incharge';
     let signatory2 = isUrdu ? 'ناظمِ امتحانات' : 'Exam Controller';
@@ -176,16 +249,24 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
       signatory2 = isUrdu ? 'صدر مدرس / مہتمم' : 'Principal / President';
     }
 
-    setFormData((prev) => ({
-      ...prev,
-      type,
-      certificateNo: certNo,
-      signatory1,
-      signatory2,
-      signatory3,
-      leaveReason: type === 'GatePass' ? 'Sudden Illness' : prev.leaveReason,
-      leaveReasonUrdu: type === 'GatePass' ? 'طبیعت ناسازگی / علالت' : prev.leaveReasonUrdu,
-    }));
+    setFormData((prev) => {
+      const dmc = type === 'DMC' && prev.studentId ? loadResultIntoDmc(prev.studentId) : {};
+      const dues = type === 'SLC' && prev.studentId ? computeStudentDues(prev.studentId) : {};
+      return {
+        ...prev,
+        type,
+        certificateNo: certNo,
+        signatory1,
+        signatory2,
+        signatory3,
+        // Gate passes start blank — no prefilled illness/time/escort.
+        ...(type === 'GatePass'
+          ? { departureTime: '', leaveReason: '', leaveReasonUrdu: '', authorizedPerson: '' }
+          : {}),
+        ...dmc,
+        ...dues,
+      };
+    });
     setIsStudioOpen(true);
     setStudioActiveTab('controls');
   };
@@ -194,22 +275,32 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
   const handleSelectStudent = (stId: number) => {
     const st = students.find((s) => s.id === stId);
     if (!st) return;
-    const stClass = classes.find((c) => c.id === st.classId)?.name || 'Class 1';
+    const stClass = classes.find((c) => c.id === st.classId)?.name || '';
 
-    setFormData((prev) => ({
-      ...prev,
-      studentId: st.id,
-      studentName: st.fullName,
-      studentNameUrdu: st.fullNameUrdu || st.fullName,
-      fatherName: st.fatherName,
-      fatherNameUrdu: st.fatherNameUrdu || st.fatherName,
-      admissionNo: st.admissionNo,
-      className: stClass,
-      guardianPhone: st.guardianPhone || st.phone || prev.guardianPhone,
-      bloodGroup: st.bloodGroup || '',
-      dob: st.dob || prev.dob,
-      photoUrl: st.photoPath || '',
-    }));
+    // Group C: NEVER fall back to prev.* here — the previous student's
+    // phone/blood group/DOB/photo used to leak onto the next student's
+    // gate pass / ID card.
+    setFormData((prev) => {
+      const dmc = prev.type === 'DMC' ? loadResultIntoDmc(st.id) : {};
+      const dues = prev.type === 'SLC' ? computeStudentDues(st.id) : {};
+      return {
+        ...prev,
+        studentId: st.id,
+        studentName: st.fullName,
+        studentNameUrdu: st.fullNameUrdu || '',
+        fatherName: st.fatherName,
+        fatherNameUrdu: st.fatherNameUrdu || '',
+        admissionNo: st.admissionNo,
+        className: stClass,
+        guardianPhone: st.guardianPhone || st.phone || '',
+        emergencyContact: st.guardianPhone || st.phone || '',
+        bloodGroup: st.bloodGroup || '',
+        dob: st.dob || '',
+        photoUrl: st.photoPath || '',
+        ...dmc,
+        ...dues,
+      };
+    });
   };
 
   // Populate form from Teacher selection (for Experience Certificate)
@@ -219,39 +310,70 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
 
     setFormData((prev) => ({
       ...prev,
+      // Group C: an Experience certificate is not a student document —
+      // clear the student link and student-specific fields, and never
+      // fabricate a joining date.
+      studentId: undefined,
       studentName: tch.fullName,
-      studentNameUrdu: tch.fullNameUrdu || tch.fullName,
+      studentNameUrdu: tch.fullNameUrdu || '',
       admissionNo: tch.employeeNo || `EMP-${tch.id}`,
-      designation: tch.designation || 'سینئر مدرس',
-      department: tch.subjectSpecialty || 'شعبہ تدریس',
-      periodFrom: tch.joiningDate || '2022-01-01',
+      designation: tch.designation || '',
+      department: tch.subjectSpecialty || '',
+      periodFrom: tch.joiningDate || '',
       periodTo: getLocalTodayIso(),
-      fatherName: '—',
-      fatherNameUrdu: '—',
-      className: tch.subjectSpecialty || 'Faculty',
+      fatherName: '',
+      fatherNameUrdu: '',
+      className: tch.subjectSpecialty || '',
+      guardianPhone: '',
+      emergencyContact: '',
+      bloodGroup: '',
+      dob: '',
+      photoUrl: '',
+      duesCleared: undefined,
+      duesAmount: undefined,
     }));
   };
 
-  // Handle Logo File Upload (reads local image as base64 Data URL)
+  // Handle Logo File Upload (validated + downscaled, mirrors Settings)
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setLogoError('');
+    if (!file.type.startsWith('image/')) {
+      setLogoError(isEn ? 'Please choose an image file for the logo.' : 'لوگو کے لیے تصویر منتخب کریں۔');
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => setLogoError(isEn ? 'Could not read that file.' : 'فائل پڑھی نہیں جا سکی۔');
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setFormData((prev) => ({ ...prev, logoUrl: reader.result as string, showLogo: true }));
-      }
+      const img = new Image();
+      img.onerror = () => setLogoError(isEn ? 'That file is not a valid image.' : 'یہ درست تصویر نہیں ہے۔');
+      img.onload = () => {
+        const maxDim = 1024;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setLogoError(isEn ? 'Image processing failed.' : 'تصویر پراسیس نہیں ہوئی۔');
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setFormData((prev) => ({ ...prev, logoUrl: canvas.toDataURL('image/png'), showLogo: true }));
+      };
+      img.src = reader.result as string;
     };
     reader.readAsDataURL(file);
   };
 
-  // DMC: Add Subject Row
+  // DMC: Add Subject Row (blank — no prefilled marks)
   const handleAddDmcSubject = () => {
     setFormData((prev) => ({
       ...prev,
       marksData: [
         ...(prev.marksData || []),
-        { subject: 'New Subject', subjectUrdu: 'نیا مضمون', totalMarks: 100, obtainedMarks: 80, grade: 'A' },
+        { subject: '', subjectUrdu: '', totalMarks: 100, obtainedMarks: 0 },
       ],
     }));
   };
@@ -277,22 +399,65 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
 
   // Save Certificate Record to DataService
   const handleSaveDocument = () => {
+    // Group C: full validation before anything is saved/printed, grades
+    // recomputed from marks, SLC dues recomputed from fee records.
+    const errors = validateDocument({
+      type: formData.type,
+      studentName: formData.studentName,
+      admissionNo: formData.admissionNo,
+      className: formData.type === 'Experience' ? (formData.department || formData.className) : formData.className,
+      issueDate: formData.issueDate,
+      marksData: formData.marksData,
+      periodFrom: formData.periodFrom,
+      periodTo: formData.periodTo,
+      validUntil: formData.validUntil,
+      departureTime: formData.departureTime,
+      leaveReason: formData.leaveReason,
+      leaveReasonUrdu: formData.leaveReasonUrdu,
+      authorizedPerson: formData.authorizedPerson,
+      guardianPhone: formData.guardianPhone,
+    });
+    if (errors.length > 0) {
+      setDocErrors(errors);
+      setStudioActiveTab('controls');
+      return;
+    }
+    setDocErrors([]);
+
+    const marksData = formData.type === 'DMC' ? withComputedGrades(formData.marksData || []) : formData.marksData;
+    const totals = formData.type === 'DMC' ? computeDmcTotals(marksData || []) : null;
+    const dues = formData.type === 'SLC' && formData.studentId
+      ? computeStudentDues(formData.studentId)
+      : { duesCleared: formData.duesCleared, duesAmount: formData.duesAmount };
+    const instituteName = formData.instituteName || settings.schoolNameEn || settings.madrasaNameEn || '';
+
     const newCert: StudentCertificate = {
       id: editingCertId || `cert_${Date.now()}`,
       certificateNo: formData.certificateNo,
       type: formData.type,
       studentId: formData.studentId,
-      studentName: formData.studentName,
+      studentName: formData.studentName.trim(),
       studentNameUrdu: formData.studentNameUrdu,
       fatherName: formData.fatherName,
       fatherNameUrdu: formData.fatherNameUrdu,
-      admissionNo: formData.admissionNo,
+      admissionNo: formData.admissionNo.trim(),
       className: formData.className,
       issueDate: formData.issueDate,
       conduct: formData.conduct,
       remarks: formData.remarks || '',
       remarksUrdu: formData.remarksUrdu || '',
-      qrCodeText: `${typeof window !== 'undefined' ? window.location.origin : 'https://school.mbasofthub.com'}/verify/${formData.certificateNo}`,
+      // Verifiable text payload — the old /verify/<no> URL has no route.
+      qrCodeText: certificateQrPayload({
+        type: formData.type,
+        certificateNo: formData.certificateNo,
+        studentName: formData.studentName.trim(),
+        admissionNo: formData.admissionNo.trim(),
+        className: formData.className,
+        issueDate: formData.issueDate,
+        instituteName,
+      }),
+      duesCleared: dues.duesCleared,
+      duesAmount: dues.duesAmount,
       // Extended fields
       docLanguage: formData.docLanguage,
       themeColor: formData.themeColor,
@@ -319,7 +484,11 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
       periodFrom: formData.periodFrom,
       periodTo: formData.periodTo,
       examTitle: formData.examTitle,
-      marksData: formData.marksData,
+      marksData,
+      totalMarks: totals ? totals.total : formData.totalMarks,
+      obtainedMarks: totals ? totals.obtained : formData.obtainedMarks,
+      percentage: totals ? Math.round(totals.percentage * 10) / 10 : formData.percentage,
+      grade: totals ? totals.grade : formData.grade,
       position: formData.position,
       bloodGroup: formData.bloodGroup,
       emergencyContact: formData.emergencyContact,
@@ -332,7 +501,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     setCertificates(dataService.getCertificates());
     alert(isEn ? 'Official document record saved successfully!' : 'دستاویز کا ریکارڈ کامیابی کے ساتھ محفوظ کر لیا گیا ہے!');
     setIsStudioOpen(false);
-    setQuickPrintDoc(formData);
+    setQuickPrintDoc({ ...formData, marksData, ...dues, qrCodeText: newCert.qrCodeText });
   };
 
   // Delete Certificate Record
@@ -346,14 +515,15 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
   // Re-open existing record in Studio
   const handleEditCert = (cert: StudentCertificate) => {
     setEditingCertId(cert.id);
+    setDocErrors([]);
     setFormData({
       ...cert,
       docLanguage: cert.docLanguage || 'auto',
       themeColor: cert.themeColor || 'gold',
       borderStyle: cert.borderStyle || 'luxury',
-      marksData: cert.marksData || DEFAULT_DMC_SUBJECTS,
-      instituteName: cert.instituteName || settings.schoolNameEn,
-      instituteNameUrdu: cert.instituteNameUrdu || settings.schoolNameUr,
+      marksData: cert.marksData || [],
+      instituteName: cert.instituteName || settings.schoolNameEn || settings.madrasaNameEn || '',
+      instituteNameUrdu: cert.instituteNameUrdu || settings.schoolNameUr || settings.madrasaNameUr || '',
     });
     setIsStudioOpen(true);
     setStudioActiveTab('controls');
@@ -384,26 +554,25 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
     let message = '';
     if (doc.type === 'GatePass') {
       message = `السلام علیکم ورحمۃ اللہ!
-معزز سرپرست، طالب علم *${sName}* ولد *${fName}*، کلاس *${doc.className}* (داخلہ نمبر: ${doc.admissionNo}) کو دورانِ کلاس وقت *${doc.departureTime || '11:15 AM'}* بجے *${doc.leaveReasonUrdu || doc.leaveReason || 'علالت / طبیعت ناسازگی'}* کی بنا پر کلاس چھوڑنے اور گھر جانے کا باضابطہ ایمرجنسی گیٹ پاس جاری کیا گیا ہے۔
-ہمراہ سرپرست: ${doc.authorizedPerson || 'والد صاحب'}
+معزز سرپرست، طالب علم *${sName}* ولد *${fName}*، کلاس *${doc.className}* (داخلہ نمبر: ${doc.admissionNo}) کو دورانِ کلاس وقت *${doc.departureTime || '—'}* بجے *${doc.leaveReasonUrdu || doc.leaveReason || '—'}* کی بنا پر کلاس چھوڑنے اور گھر جانے کا باضابطہ ایمرجنسی گیٹ پاس جاری کیا گیا ہے۔
+ہمراہ سرپرست: ${doc.authorizedPerson || '—'}
 پاس نمبر: ${doc.certificateNo}
 شکریہ۔
 *${schoolName}*`;
     } else if (doc.type === 'DMC') {
-      const marks = doc.marksData || [];
-      const total = marks.reduce((sum, m) => sum + (m.totalMarks || 100), 0);
-      const obt = marks.reduce((sum, m) => sum + (m.obtainedMarks || 0), 0);
-      const pct = total > 0 ? Math.round((obt / total) * 100) : 0;
-      message = `السلام علیکم ورحمۃ اللہ!
-معزز والدین، طالب علم *${sName}* ولد *${fName}*، کلاس *${doc.className}* کا تفصیلی امتحانی رزلٹ کارڈ (DMC) جاری ہو چکا ہے۔
-• سیشن: ${doc.examTitle || 'سالانہ امتحانات'}
-• مجموعی حاصل کردہ نمبر: *${obt} / ${total}*
-• فیصد: *${pct}%*
-• پوزیشن: *${doc.position || 'اول پوزیشن'}*
-• اخلاق و کردار: *${doc.conduct || 'مثالی'}*
-ادارے کی جانب سے شاندار کامیابی پر دلی مبارکباد!
-شکریہ۔
-*${schoolName}*`;
+      // Same totals as the printed DMC (real totals, one-decimal %).
+      const t = computeDmcTotals(doc.marksData || []);
+      const lines = [
+        'السلام علیکم ورحمۃ اللہ!',
+        `معزز والدین، طالب علم *${sName}* ولد *${fName}*، کلاس *${doc.className}* کا تفصیلی امتحانی رزلٹ کارڈ (DMC) جاری ہو چکا ہے۔`,
+        `• سیشن: ${doc.examTitle || '—'}`,
+        `• مجموعی حاصل کردہ نمبر: *${t.obtained} / ${t.total}*`,
+        `• فیصد: *${t.percentageDisplay}%* (گریڈ: ${t.grade})`,
+      ];
+      if (doc.position) lines.push(`• پوزیشن: *${doc.position}*`);
+      if (doc.conduct) lines.push(`• اخلاق و کردار: *${doc.conduct}*`);
+      lines.push('شکریہ۔', `*${schoolName}*`);
+      message = lines.join('\n');
     } else {
       message = `السلام علیکم ورحمۃ اللہ!
 معزز سرپرست، طالب علم *${sName}* ولد *${fName}*، کلاس *${doc.className}* (داخلہ نمبر: ${doc.admissionNo}) کا باضابطہ دستاویز/سرٹیفکیٹ *${doc.type}* بمطابق ریفرنس نمبر *${doc.certificateNo}* بتاریخ *${doc.issueDate}* کامیابی کے ساتھ جاری کر دیا گیا ہے۔
@@ -448,13 +617,13 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
   const [dsForm, setDsForm] = useState({
     examId: exams[0]?.id || 0,
     classId: classes[0]?.id || 0,
-    subject: 'General Science',
+    subject: '',
     examDate: defaultDsDate,
-    dayOfWeek: dayOfWeekFromIso(defaultDsDate),
+    dayOfWeek: dayOfWeekForDate(defaultDsDate),
     startTime: '08:30 AM',
     endTime: '11:00 AM',
-    roomNo: 'Exam Hall A',
-    invigilatorName: teachers[0]?.fullName || 'Faculty Member',
+    roomNo: '',
+    invigilatorName: teachers[0]?.fullName || '',
   });
 
   const filteredDatesheet = useMemo(() => {
@@ -484,6 +653,25 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
       setDsError(isEn ? 'Subject name is required.' : 'مضمون کا نام ضروری ہے۔');
       return;
     }
+    // Group C: clash detection (class/room/invigilator overlaps, duplicate
+    // subject) + valid times. The day is always derived from the date.
+    const clashErrors = validateDatesheetItem(
+      {
+        examId: ex.id,
+        classId: cls.id,
+        subject: dsForm.subject.trim(),
+        examDate: dsForm.examDate,
+        startTime: dsForm.startTime,
+        endTime: dsForm.endTime,
+        roomNo: dsForm.roomNo,
+        invigilatorName: dsForm.invigilatorName,
+      },
+      datesheetItems
+    );
+    if (clashErrors.length > 0) {
+      setDsError(clashErrors.join(' '));
+      return;
+    }
     const newItem: ExamDatesheetItem & { subjectName?: string } = {
       id: `ds_${Date.now()}`,
       examId: ex.id,
@@ -492,11 +680,11 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
       subject: dsForm.subject.trim(),
       subjectName: dsForm.subject.trim(),
       examDate: dsForm.examDate,
-      dayOfWeek: dsForm.dayOfWeek,
-      startTime: dsForm.startTime,
-      endTime: dsForm.endTime,
-      roomNo: dsForm.roomNo,
-      invigilatorName: dsForm.invigilatorName,
+      dayOfWeek: dayOfWeekForDate(dsForm.examDate),
+      startTime: dsForm.startTime.trim(),
+      endTime: dsForm.endTime.trim(),
+      roomNo: dsForm.roomNo.trim(),
+      invigilatorName: dsForm.invigilatorName.trim(),
     };
 
     dataService.saveDatesheetItem(newItem);
@@ -793,12 +981,12 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                         <>
                           <div className="flex justify-between">
                             <span className="text-stone-400">{isEn ? 'Departure:' : 'وقت رخصت:'}</span>
-                            <strong className="text-rose-600 font-mono">{cert.departureTime || '11:15 AM'}</strong>
+                            <strong className="text-rose-600 font-mono">{cert.departureTime || '—'}</strong>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-stone-400">{isEn ? 'Reason:' : 'وجہ:'}</span>
                             <span className="font-bold text-stone-700 dark:text-stone-200 truncate max-w-[150px]">
-                              {cert.leaveReasonUrdu || cert.leaveReason || 'علالت'}
+                              {cert.leaveReasonUrdu || cert.leaveReason || '—'}
                             </span>
                           </div>
                         </>
@@ -806,7 +994,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                         <>
                           <div className="flex justify-between">
                             <span className="text-stone-400">{isEn ? 'Conduct / Grade:' : 'کردار / گریڈ:'}</span>
-                            <strong className="text-emerald-600">{cert.conduct || 'Exemplary'}</strong>
+                            <strong className="text-emerald-600">{cert.conduct || cert.grade || '—'}</strong>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-stone-400">{isEn ? 'Issue Date:' : 'تاریخ اجرا:'}</span>
@@ -1079,6 +1267,20 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                   studioActiveTab === 'preview' ? 'hidden lg:block' : 'block'
                 }`}
               >
+                {docErrors.length > 0 && (
+                  <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold space-y-1">
+                    <p>{isEn ? 'Fix these before saving/printing:' : 'محفوظ/پرنٹ سے پہلے یہ درست کریں:'}</p>
+                    {docErrors.map((err, i) => <p key={i}>• {err}</p>)}
+                  </div>
+                )}
+                {formData.type === 'SLC' && formData.studentId && (
+                  <div className={`p-3 rounded-2xl border text-xs font-bold ${formData.duesCleared ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300' : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'}`}>
+                    {formData.duesCleared
+                      ? (isEn ? 'Fee records show all dues cleared — the SLC will state clearance.' : 'فیس ریکارڈ کے مطابق تمام واجبات ادا ہیں — سند میں کلیئرنس لکھی جائے گی۔')
+                      : (isEn ? `Outstanding dues: Rs. ${(formData.duesAmount || 0).toLocaleString()} — the SLC will state this amount instead of claiming clearance.` : `بقایا واجبات: Rs. ${(formData.duesAmount || 0).toLocaleString()} — سند میں کلیئرنس کے بجائے یہ رقم لکھی جائے گی۔`)}
+                  </div>
+                )}
+
                 {/* Section 1: Template Type & Language Engine */}
                 <div className="p-4 bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 space-y-3 shadow-xs">
                   <h4 className="font-black text-xs uppercase tracking-wider text-amber-600 flex items-center gap-1.5">
@@ -1351,7 +1553,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                         </label>
                         <input
                           type="text"
-                          value={formData.departureTime || '11:15 AM'}
+                          value={formData.departureTime || ''}
                           onChange={(e) => setFormData({ ...formData, departureTime: e.target.value })}
                           placeholder="e.g. 11:15 AM"
                           className="w-full p-2 rounded-xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-mono font-bold"
@@ -1447,6 +1649,48 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                       />
                     </div>
 
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <label className="block font-bold text-stone-600 dark:text-stone-400 mb-0.5">
+                          {isEn ? 'Class Position (from result):' : 'کلاس پوزیشن (رزلٹ سے):'}
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.position || ''}
+                          onChange={(e) => setFormData({ ...formData, position: e.target.value })}
+                          placeholder={isEn ? 'e.g. Position 3 (blank = none)' : 'مثلاً: پوزیشن نمبر 3'}
+                          className="w-full p-2 rounded-xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-bold"
+                        />
+                      </div>
+                      <div className="flex items-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!formData.studentId) {
+                              setDocErrors([isEn ? 'Select a student first, then load their result.' : 'پہلے طالب علم منتخب کریں۔']);
+                              return;
+                            }
+                            setFormData((prev) => ({ ...prev, ...loadResultIntoDmc(prev.studentId!) }));
+                          }}
+                          className="w-full px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-[11px] cursor-pointer"
+                        >
+                          {isEn ? 'Load Latest Result Marks' : 'تازہ رزلٹ کے نمبر لوڈ کریں'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const t = computeDmcTotals(formData.marksData || []);
+                      return (
+                        <div className="p-2.5 rounded-xl bg-white dark:bg-stone-800 border border-amber-200 dark:border-amber-800/50 text-[11px] font-bold text-stone-700 dark:text-stone-200 flex flex-wrap gap-x-4 gap-y-1">
+                          <span>{isEn ? 'Total:' : 'کل:'} {t.obtained} / {t.total}</span>
+                          <span>{isEn ? 'Percentage:' : 'فیصد:'} {t.percentageDisplay}%</span>
+                          <span>{isEn ? 'Grade:' : 'گریڈ:'} {t.grade}</span>
+                          <span className={t.passed ? 'text-emerald-600' : 'text-rose-600'}>{t.passed ? (isEn ? 'PASSED' : 'کامیاب') : (isEn ? 'FAILED' : 'ناکام')}</span>
+                        </div>
+                      );
+                    })()}
+
                     {/* Subject list */}
                     <div className="space-y-2 max-h-56 overflow-y-auto pe-1">
                       {(formData.marksData || []).map((m, idx) => (
@@ -1531,7 +1775,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                         </label>
                         <input
                           type="date"
-                          value={formData.validUntil || '2027-12-31'}
+                          value={formData.validUntil || ''}
                           onChange={(e) => setFormData({ ...formData, validUntil: e.target.value })}
                           className="w-full p-2 rounded-xl bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-mono font-bold"
                         />
@@ -1553,10 +1797,11 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                         {isEn ? 'Conduct / Moral Grade:' : 'کردار و چال چلن:'}
                       </label>
                       <select
-                        value={formData.conduct || 'Exemplary'}
+                        value={formData.conduct || ''}
                         onChange={(e) => setFormData({ ...formData, conduct: e.target.value })}
                         className="w-full p-2 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-bold"
                       >
+                        <option value="">{isEn ? '— Not specified —' : '— منتخب نہیں —'}</option>
                         <option value="Exemplary">Exemplary (نمایاں و ممتاز)</option>
                         <option value="Very Good">Very Good (بہت اچھا / جید جداً)</option>
                         <option value="Good">Good (اچھا / جید)</option>
@@ -1636,6 +1881,9 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                         <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
                       </label>
                     </div>
+                    {logoError && (
+                      <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400">{logoError}</p>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <label className="flex items-center gap-2 p-2 rounded-xl bg-stone-100 dark:bg-stone-800 cursor-pointer font-bold">
@@ -1764,7 +2012,36 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                   </span>
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => setQuickPrintDoc(formData)}
+                      onClick={() => {
+                        const errs = validateDocument({
+                          type: formData.type,
+                          studentName: formData.studentName,
+                          admissionNo: formData.admissionNo,
+                          className: formData.type === 'Experience' ? (formData.department || formData.className) : formData.className,
+                          issueDate: formData.issueDate,
+                          marksData: formData.marksData,
+                          periodFrom: formData.periodFrom,
+                          periodTo: formData.periodTo,
+                          validUntil: formData.validUntil,
+                          departureTime: formData.departureTime,
+                          leaveReason: formData.leaveReason,
+                          leaveReasonUrdu: formData.leaveReasonUrdu,
+                          authorizedPerson: formData.authorizedPerson,
+                          guardianPhone: formData.guardianPhone,
+                        });
+                        if (errs.length > 0) {
+                          setDocErrors(errs);
+                          setStudioActiveTab('controls');
+                          return;
+                        }
+                        setDocErrors([]);
+                        const dues = formData.type === 'SLC' && formData.studentId ? computeStudentDues(formData.studentId) : {};
+                        setQuickPrintDoc({
+                          ...formData,
+                          marksData: formData.type === 'DMC' ? withComputedGrades(formData.marksData || []) : formData.marksData,
+                          ...dues,
+                        });
+                      }}
                       className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center gap-1.5 shadow-sm cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5" />
@@ -1928,18 +2205,13 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">{isEn ? 'Day of Week' : 'دن'}</label>
-                  <select
-                    value={dsForm.dayOfWeek}
-                    onChange={(e) => setDsForm({ ...dsForm, dayOfWeek: e.target.value })}
-                    className="w-full p-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-bold"
-                  >
-                    {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
+                  <label className="block font-bold mb-1">{isEn ? 'Day of Week (from date)' : 'دن (تاریخ سے خودکار)'}</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={dayOfWeekForDate(dsForm.examDate)}
+                    className="w-full p-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-bold opacity-80"
+                  />
                 </div>
               </div>
 
@@ -1976,12 +2248,16 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block font-bold mb-1">{isEn ? 'Invigilator' : 'نگران استاد'}</label>
-                  <input
-                    type="text"
+                  <select
                     value={dsForm.invigilatorName}
                     onChange={(e) => setDsForm({ ...dsForm, invigilatorName: e.target.value })}
                     className="w-full p-2.5 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-bold"
-                  />
+                  >
+                    <option value="">{isEn ? '— Select teacher —' : '— استاد منتخب کریں —'}</option>
+                    {teachers.map((t) => (
+                      <option key={t.id} value={t.fullName}>{t.fullName}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 

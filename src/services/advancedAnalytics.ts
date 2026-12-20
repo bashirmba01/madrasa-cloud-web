@@ -19,6 +19,7 @@ import type {
   TimetablePeriod,
   AttendanceRecord,
 } from '../types';
+import { gradeForPercentage } from './examEngine';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -519,13 +520,11 @@ export function resultPct(r: Result): number {
   return r.totalMarks > 0 ? Math.min(100, r.totalMarks) : 0;
 }
 
+/** Grades come from the exam engine's one scale (85/75/65/50).
+ * The local copy used B>=60 and a D band, grading 62% as B while
+ * the DMC said C. */
 export function gradeForPct(pct: number): string {
-  if (pct >= 85) return 'A+';
-  if (pct >= 75) return 'A';
-  if (pct >= 60) return 'B';
-  if (pct >= 50) return 'C';
-  if (pct >= 40) return 'D';
-  return 'F';
+  return gradeForPercentage(pct);
 }
 
 export function buildExamAnalytics(input: {
@@ -1223,9 +1222,9 @@ export function buildReportCard(input: {
     result.remarks ||
     (percentage >= 85
       ? 'Outstanding performance. Keep it up!'
-      : percentage >= 60
+      : percentage >= 65
       ? 'Good progress. Continue the hard work.'
-      : percentage >= 40
+      : percentage >= 50
       ? 'Satisfactory. More focus needed in weak subjects.'
       : 'Needs serious improvement. Parents are requested to meet the class teacher.');
 

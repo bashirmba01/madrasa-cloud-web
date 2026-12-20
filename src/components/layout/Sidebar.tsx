@@ -123,6 +123,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: pick('Cloud & Enterprise Services', 'کلاؤڈ ہوسٹنگ و سروسز', 'Cloud Hosting o Services'),
       items: [
         { id: 'reports', label: pick('Academic Reports & Gazette', 'تعلیمی و مالیاتی رپورٹس', 'Taleemi o Mali Reports'), icon: BarChart3 },
+        { id: 'advanced', label: pick('Advanced Center', 'ایڈوانسڈ سینٹر', 'Advanced Center'), icon: Sparkles },
         { id: 'enterprise_services', label: pick('Cloud Server & 24/7 Support', 'کلاؤڈ ہوسٹنگ و 24/7 سپورٹ', 'Cloud Hosting o 24/7 Support'), icon: Server },
         { id: 'settings', label: pick('ID Card Studios & Settings', 'شناختی کارڈز و سیٹنگز', 'ID Cards o Settings'), icon: Settings },
       ],

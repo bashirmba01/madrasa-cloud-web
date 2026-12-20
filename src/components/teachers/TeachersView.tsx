@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import { Teacher, ClassItem, Student, SyllabusTopic } from '../../types';
 import { dataService } from '../../services/dataService';
+import { classesForTeacher } from '../../services/attendanceEngine';
+import { nextEmployeeNo, validateTeacherInput, topicSyllabusPct, teacherStatusBadgeClass, teacherInitial, teacherDisplayName } from '../../services/teacherEngine';
 import { formatCurrency, getLocalTodayIso, isValidPhone } from '../../utils/formatters';
 import { formatSecretForDisplay, getOtpAuthUrl, generateQrDataUrl } from '../../utils/totp';
 import { useLanguage } from '../../context/LanguageContext';
@@ -109,7 +111,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   const [deleteTargetTeacher, setDeleteTargetTeacher] = useState<Teacher | null>(null);
 
   const [formData, setFormData] = useState({
-    employeeNo: `TCH-${String(teachers.length + 1).padStart(3, '0')}`,
+    employeeNo: nextEmployeeNo(teachers),
     fullName: '',
     fullNameUrdu: '',
     cnic: '',
@@ -135,9 +137,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
   const handleOpenAdd = () => {
     setEditingTeacher(null);
-    const nextNum = teachers.length + 1;
+    setTeacherFormError('');
     setFormData({
-      employeeNo: `TCH-${String(nextNum).padStart(3, '0')}`,
+      employeeNo: nextEmployeeNo(teachers),
       fullName: '',
       fullNameUrdu: '',
       cnic: '',
@@ -165,7 +167,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
   const handleOpenEdit = (teacher: Teacher) => {
     setEditingTeacher(teacher);
-    const assignedList = classes.filter((c) => c.teacherId === teacher.id || teacher.assignedClassIds?.includes(c.id));
+    setTeacherFormError('');
+    const assignedList = classesForTeacher(teacher, classes);
     const firstAssigned = assignedList[0];
     setFormData({
       employeeNo: teacher.employeeNo,
@@ -201,56 +204,80 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       setTeacherFormError(isEn ? 'Please enter a valid 10-15 digit contact number.' : 'براہ کرم درست فون نمبر (10 تا 15 ہندسے) درج کریں۔');
       return;
     }
-    if (editingTeacher) {
-      onUpdateTeacher(editingTeacher.id, {
-        fullName: formData.fullName || formData.fullNameUrdu,
-        fullNameUrdu: formData.fullNameUrdu || formData.fullName,
-        cnic: formData.cnic,
-        designation: formData.designation,
-        subjectSpecialty: formData.subjectSpecialty,
-        qualification: formData.qualification,
-        joiningDate: formData.joiningDate,
-        monthlySalary: formData.monthlySalary,
-        phone: formData.phone,
-        bankAccount: formData.bankAccount,
-        status: formData.status,
+    // Sweep B: trimmed non-empty name/username, unique username,
+    // finite salary >= 0 (0 is savable).
+    const validation = validateTeacherInput(
+      {
+        fullName: formData.fullName,
+        fullNameUrdu: formData.fullNameUrdu,
         username: formData.username,
-        ...(formData.password.trim() ? { password: formData.password.trim() } : {}),
-        assignedClassId: formData.assignedClassIds[0] || formData.assignedClassId || undefined,
-        assignedClassIds: formData.assignedClassIds,
-        twoFactorEnabled: formData.twoFactorEnabled,
-        twoFactorSecret: formData.twoFactorSecret,
-        twoFactorBackupCode: formData.twoFactorBackupCode,
-        bloodGroup: formData.bloodGroup || undefined,
-        photoPath: formData.photoPath || undefined,
-        campusId: formData.campusId || 'main',
-      });
-    } else {
-      onAddTeacher({
-        userId: 0,
-        employeeNo: formData.employeeNo,
-        fullName: formData.fullName || formData.fullNameUrdu,
-        fullNameUrdu: formData.fullNameUrdu || formData.fullName,
-        cnic: formData.cnic,
-        designation: formData.designation,
-        subjectSpecialty: formData.subjectSpecialty,
-        qualification: formData.qualification,
-        joiningDate: formData.joiningDate,
         monthlySalary: formData.monthlySalary,
-        phone: formData.phone,
-        bankAccount: formData.bankAccount,
-        status: formData.status,
-        username: formData.username,
-        ...(formData.password.trim() ? { password: formData.password.trim() } : {}),
-        assignedClassId: formData.assignedClassIds[0] || formData.assignedClassId || undefined,
-        assignedClassIds: formData.assignedClassIds,
-        twoFactorEnabled: formData.twoFactorEnabled,
-        twoFactorSecret: formData.twoFactorSecret,
-        twoFactorBackupCode: formData.twoFactorBackupCode,
-        bloodGroup: formData.bloodGroup || undefined,
-        photoPath: formData.photoPath || undefined,
-        campusId: formData.campusId || 'main',
-      });
+      },
+      teachers,
+      dataService.getUsers(),
+      editingTeacher?.id
+    );
+    if (!validation.ok) {
+      setTeacherFormError(validation.errors[0]);
+      return;
+    }
+    const fullName = formData.fullName.trim() || formData.fullNameUrdu.trim();
+    const fullNameUrdu = formData.fullNameUrdu.trim() || formData.fullName.trim();
+    try {
+      if (editingTeacher) {
+        onUpdateTeacher(editingTeacher.id, {
+          fullName,
+          fullNameUrdu,
+          cnic: formData.cnic,
+          designation: formData.designation,
+          subjectSpecialty: formData.subjectSpecialty,
+          qualification: formData.qualification,
+          joiningDate: formData.joiningDate,
+          monthlySalary: formData.monthlySalary,
+          phone: formData.phone,
+          bankAccount: formData.bankAccount,
+          status: formData.status,
+          username: formData.username.trim(),
+          ...(formData.password.trim() ? { password: formData.password.trim() } : {}),
+          assignedClassId: formData.assignedClassIds[0] || formData.assignedClassId || undefined,
+          assignedClassIds: formData.assignedClassIds,
+          twoFactorEnabled: formData.twoFactorEnabled,
+          twoFactorSecret: formData.twoFactorSecret,
+          twoFactorBackupCode: formData.twoFactorBackupCode,
+          bloodGroup: formData.bloodGroup || undefined,
+          photoPath: formData.photoPath || undefined,
+          campusId: formData.campusId || 'main',
+        });
+      } else {
+        onAddTeacher({
+          userId: 0,
+          employeeNo: formData.employeeNo,
+          fullName,
+          fullNameUrdu,
+          cnic: formData.cnic,
+          designation: formData.designation,
+          subjectSpecialty: formData.subjectSpecialty,
+          qualification: formData.qualification,
+          joiningDate: formData.joiningDate,
+          monthlySalary: formData.monthlySalary,
+          phone: formData.phone,
+          bankAccount: formData.bankAccount,
+          status: formData.status,
+          username: formData.username.trim(),
+          ...(formData.password.trim() ? { password: formData.password.trim() } : {}),
+          assignedClassId: formData.assignedClassIds[0] || formData.assignedClassId || undefined,
+          assignedClassIds: formData.assignedClassIds,
+          twoFactorEnabled: formData.twoFactorEnabled,
+          twoFactorSecret: formData.twoFactorSecret,
+          twoFactorBackupCode: formData.twoFactorBackupCode,
+          bloodGroup: formData.bloodGroup || undefined,
+          photoPath: formData.photoPath || undefined,
+          campusId: formData.campusId || 'main',
+        });
+      }
+    } catch (err) {
+      setTeacherFormError(err instanceof Error ? err.message : (isEn ? 'Could not save teacher.' : 'استاد محفوظ نہیں ہو سکا۔'));
+      return;
     }
     setIsModalOpen(false);
   };
@@ -327,7 +354,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filteredTeachers.map((teacher) => {
-          const teacherClasses = classes.filter((c) => c.teacherId === teacher.id);
+          const teacherClasses = classesForTeacher(teacher, classes);
           const teacherAnalytics = dataService.getTeacherAnalytics(teacher.id);
 
           return (
@@ -341,11 +368,11 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-3">
                     <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#0A6B63] to-teal-500 text-white flex items-center justify-center font-bold text-base shadow-sm shrink-0 border border-emerald-400/30">
-                      {teacher.fullName.charAt(0)}
+                      {teacherInitial(teacher.fullName)}
                     </div>
                     <div>
                       <h3 className="font-bold text-stone-900 dark:text-stone-100 text-sm group-hover:text-emerald-600 transition-colors">
-                        {isEn ? teacher.fullName : (teacher.fullNameUrdu || teacher.fullName)}
+                        {teacherDisplayName(teacher, isEn)}
                       </h3>
                       <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                         {teacher.subjectSpecialty || teacher.designation || (isEn ? 'Faculty' : 'استاد')}
@@ -465,7 +492,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                       <Trash2 className="h-4 w-4" />
                     </button>
                   )}
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${teacherStatusBadgeClass(teacher.status)}`}>
                     {teacher.status}
                   </span>
                 </div>
@@ -484,11 +511,11 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             <div className="shrink-0 p-6 border-b border-stone-100 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/60 flex items-center justify-between">
               <div className="flex items-center gap-3.5">
                 <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-[#0A6B63] to-teal-500 text-white flex items-center justify-center font-bold text-xl shadow-md shrink-0">
-                  {selectedTeacherForDetail.fullName.charAt(0)}
+                  {teacherInitial(selectedTeacherForDetail.fullName)}
                 </div>
                 <div>
                   <h3 className="text-lg font-black text-stone-900 dark:text-stone-100">
-                    {selectedTeacherForDetail.fullNameUrdu || selectedTeacherForDetail.fullName} ({selectedTeacherForDetail.fullName})
+                    {teacherDisplayName(selectedTeacherForDetail, false)} ({selectedTeacherForDetail.fullName || ''})
                   </h3>
                   <p className="text-xs text-stone-500">
                     {selectedTeacherForDetail.designation} • {selectedTeacherForDetail.subjectSpecialty} • Tel: {selectedTeacherForDetail.phone}
@@ -648,9 +675,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {detailSyllabus.map((topic) => {
-                        const total = topic.totalLectures || 10;
-                        const comp = topic.completedLectures || 0;
-                        const pct = Math.round((comp / total) * 100);
+                        const total = topic.totalLectures || 0;
+                        const comp = Math.min(topic.completedLectures || 0, total || topic.completedLectures || 0);
+                        const pct = topicSyllabusPct(topic);
 
                         return (
                           <div
@@ -846,11 +873,10 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   </label>
                   <input
                     type="number"
-                    required
                     min="0"
-                    value={formData.monthlySalary === 0 ? '' : formData.monthlySalary}
+                    value={formData.monthlySalary}
                     placeholder={isEn ? 'e.g. 45000' : 'مثلاً 45000'}
-                    onChange={(e) => setFormData({ ...formData, monthlySalary: Number(e.target.value) })}
+                    onChange={(e) => setFormData({ ...formData, monthlySalary: e.target.value === '' ? 0 : Number(e.target.value) })}
                     className="w-full font-bold money bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
@@ -1057,8 +1083,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
               </h3>
               <p className="text-xs text-stone-600 dark:text-stone-300">
                 {isEn
-                  ? `Are you sure you want to remove ${deleteTargetTeacher.fullName} (${deleteTargetTeacher.employeeNo})? Their salary and timetable history will be unlinked.`
-                  : `کیا آپ واقعی ${deleteTargetTeacher.fullNameUrdu || deleteTargetTeacher.fullName} (${deleteTargetTeacher.employeeNo}) کو حذف کرنا چاہتے ہیں؟`}
+                  ? `Are you sure you want to remove ${deleteTargetTeacher.fullName || ''} (${deleteTargetTeacher.employeeNo})? Their timetable periods will be removed and syllabus topics unlinked. Salary history will be kept for audit.`
+                  : `کیا آپ واقعی ${deleteTargetTeacher.fullNameUrdu || deleteTargetTeacher.fullName || ''} (${deleteTargetTeacher.employeeNo}) کو حذف کرنا چاہتے ہیں؟ ان کے ٹائم ٹیبل پیریڈز حذف ہو جائیں گے، نصابی موضوعات کا لنک ختم ہو جائے گا، اور تنخواہ کا ریکارڈ آڈٹ کے لیے محفوظ رہے گا۔`}
               </p>
             </div>
             <div className="shrink-0 flex flex-wrap justify-end gap-2 px-6 py-4 border-t border-rose-100 dark:border-rose-900/50 bg-stone-50 dark:bg-stone-800/50">

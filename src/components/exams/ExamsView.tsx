@@ -5,6 +5,7 @@ import { dataService } from '../../services/dataService';
 import { useLanguage } from '../../context/LanguageContext';
 import { getLocalTodayIso } from '../../utils/formatters';
 import { Badge, gradeTone } from '../common/Badge';
+import { recomputeResult, rankResults, validateExamInput, gradeLabel, isPassing } from '../../services/examEngine';
 
 const DEFAULT_SUBJECTS: SubjectDefinition[] = [
   { name: 'English', maxMarks: 100 },
@@ -69,18 +70,23 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
   const selectedExam = visibleExams.find((e) => e.id === selectedExamId) || visibleExams[0];
   const examResults = results.filter((r) => r.examId === selectedExam?.id);
   const rankedResults = React.useMemo(() => {
-    const sorted = [...examResults].sort((a, b) => (b.totalMarks || 0) - (a.totalMarks || 0));
-    let pos = 0;
-    let prev: number | null = null;
-    return sorted.map((r, idx) => {
-      if (prev === null || r.totalMarks < prev) {
-        pos = idx + 1;
-        prev = r.totalMarks;
-      }
-      const totalMax = selectedExam?.totalMax || 100;
-      const pct = r.percentage !== undefined ? r.percentage : (totalMax > 0 ? Math.round((r.totalMarks / totalMax) * 1000) / 10 : 0);
-      return { ...r, computedPosition: r.position || pos, computedPct: pct };
+    // Sweep B: totals/percentage/grade recomputed from components
+    // clamped to the exam maxes; position is always the computed
+    // competition rank (1, 2, 2, 4) — stored values are never trusted.
+    const recomputed = examResults.map((r) => {
+      const rec = recomputeResult(r, selectedExam);
+      return {
+        ...r,
+        oralMarks: rec.oralMarks,
+        writtenMarks: rec.writtenMarks,
+        subjectMarks: rec.subjectMarks,
+        totalMarks: rec.totalMarks,
+        computedTotalMax: rec.totalMax,
+        computedPct: rec.percentage,
+        computedGrade: rec.grade,
+      };
     });
+    return rankResults(recomputed);
   }, [examResults, selectedExam]);
 
   // Students belonging to the exam's class OR who already appeared/have results in this exam (keeps promoted students editable)
@@ -127,20 +133,25 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
       return;
     }
 
-    const cleanSubs = examMode === 'subject_based'
-      ? subjectsList.filter((s) => s.name.trim() && s.maxMarks > 0)
-      : [];
-    if (examMode === 'subject_based' && cleanSubs.length === 0) {
-      showToast(false, language === 'en' ? 'Add at least one valid subject.' : 'کم از کم ایک مضمون شامل کریں۔');
+    // Sweep B: finite max > 0 per component, total > 0, unique
+    // trimmed case-insensitive subject names.
+    const validation = validateExamInput({
+      examMode,
+      subjects: subjectsList,
+      oralMax: Number(oralMax),
+      writtenMax: Number(writtenMax),
+    });
+    if (!validation.ok) {
+      showToast(false, validation.errors[0]);
       return;
     }
-
-    const totalMax = examMode === 'subject_based'
-      ? cleanSubs.reduce((sum, s) => sum + Number(s.maxMarks), 0)
-      : Number(oralMax) + Number(writtenMax);
+    const cleanSubs = validation.subjects;
+    const totalMax = validation.totalMax;
 
     const targetClass = classes.find((c) => c.id === examClassId);
-    const added = dataService.addExam({
+    let added;
+    try {
+      added = dataService.addExam({
       name: examName.trim() || examNameUrdu.trim(),
       nameUrdu: examNameUrdu.trim() || examName.trim(),
       classId: examClassId,
@@ -151,9 +162,13 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
       oralMax: examMode === 'subject_based' ? 0 : oralMax,
       writtenMax: examMode === 'subject_based' ? totalMax : writtenMax,
       totalMax,
-      examDate: getLocalTodayIso(),
-      status: 'Ongoing',
-    });
+        examDate: getLocalTodayIso(),
+        status: 'Ongoing',
+      });
+    } catch (err) {
+      showToast(false, err instanceof Error ? err.message : 'Could not create exam.');
+      return;
+    }
 
     setExams(dataService.getExams());
     setSelectedExamId(added.id);
@@ -200,8 +215,8 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
     } else {
       const oRaw = oralInput.trim();
       const wRaw = writtenInput.trim();
-      const oMax = selectedExam.oralMax || 70;
-      const wMax = selectedExam.writtenMax || 30;
+      const oMax = selectedExam.oralMax ?? 0;
+      const wMax = selectedExam.writtenMax ?? 0;
       if (!oRaw || !numRegex.test(oRaw) || !wRaw || !numRegex.test(wRaw)) {
         setMarksErr(language === 'en' ? 'Marks must be valid positive numbers (no letters or blanks).' : 'براہ کرم زبانی اور تحریری نمبرات میں صرف درست ہندسے درج کریں۔');
         return;
@@ -219,27 +234,26 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
       total = oralVal + writtenVal;
     }
 
-    const max = selectedExam.totalMax || 100;
-    const pct = max > 0 ? (total / max) * 100 : 0;
+    // Sweep B: one grade scale (85/75/65/50) via the exam engine;
+    // saveResult recomputes total/percentage/grade from components.
+    const rec = recomputeResult(
+      { oralMarks: oralVal, writtenMarks: writtenVal, totalMarks: total, subjectMarks: savedSubjects },
+      selectedExam
+    );
+    const pct = rec.percentage;
+    const grade = rec.grade;
 
-    let grade = 'جید (B)';
-    if (pct >= 85) grade = 'ممتاز (A+)';
-    else if (pct >= 75) grade = 'جید جداً (A)';
-    else if (pct >= 60) grade = 'جید (B)';
-    else if (pct >= 50) grade = 'مقبول (C)';
-    else grade = 'راسب (F)';
-
-    const finalRemark = remarks.trim() || (pct >= 50 ? (language === 'en' ? 'Passed' : 'کامیاب') : (language === 'en' ? 'Failed — Needs Improvement' : 'ناکام — محنت کی ضرورت ہے'));
+    const finalRemark = remarks.trim() || (isPassing(pct) ? (language === 'en' ? 'Passed' : 'کامیاب') : (language === 'en' ? 'Failed — Needs Improvement' : 'ناکام — محنت کی ضرورت ہے'));
 
     dataService.saveResult({
       examId: selectedExam.id,
       studentId: student.id,
       studentName: language === 'en' ? student.fullName : (student.fullNameUrdu || student.fullName),
       admissionNo: student.admissionNo,
-      oralMarks: oralVal,
-      writtenMarks: writtenVal,
-      totalMarks: total,
-      subjectMarks: savedSubjects,
+      oralMarks: rec.oralMarks,
+      writtenMarks: rec.writtenMarks,
+      totalMarks: rec.totalMarks,
+      subjectMarks: rec.subjectMarks,
       grade,
       remarks: finalRemark,
     });
@@ -374,10 +388,12 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                   </td>
                 </tr>
               ) : (
-                (viewModeTab === 'merit' ? rankedResults : examResults.map((r) => {
-                  const found = rankedResults.find((x) => x.studentId === r.studentId);
-                  return found || { ...r, computedPosition: r.position || 1, computedPct: r.percentage || 0 };
-                })).map((res) => (
+                (viewModeTab === 'merit'
+                  ? rankedResults
+                  : examResults
+                      .map((r) => rankedResults.find((x) => x.studentId === r.studentId))
+                      .filter((r): r is NonNullable<typeof r> => Boolean(r))
+                ).map((res) => (
                   <tr
                     key={res.id}
                     className="hover:bg-stone-50/80 dark:hover:bg-stone-800/40 transition-colors"
@@ -397,14 +413,14 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                         : `${res.oralMarks} / ${res.writtenMarks}`}
                     </td>
                     <td className="py-3 px-3 font-extrabold text-sm text-stone-900 dark:text-stone-100">
-                      {res.totalMarks} / {selectedExam?.totalMax || 100}
+                      {res.totalMarks} / {res.computedTotalMax}
                     </td>
                     <td className="py-3 px-3 font-mono font-bold text-stone-700 dark:text-stone-300">
                       {res.computedPct}%
                     </td>
                     <td className="py-3 px-3">
                       {/* D16: grade F renders red, not green */}
-                      <Badge tone={gradeTone(res.grade)}>{res.grade}</Badge>
+                      <Badge tone={gradeTone(res.computedGrade)}>{gradeLabel(res.computedGrade, language)}</Badge>
                     </td>
                     <td className="py-3 px-4 text-stone-700 dark:text-stone-200 font-semibold text-[11px]">
                       {res.remarks || '—'}
@@ -419,11 +435,16 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                               ...res,
                               fatherName: stu?.fatherNameUrdu || stu?.fatherName || '—',
                               className: selectedExam?.className || cls?.name || '—',
+                              totalMarks: res.totalMarks,
+                              totalMax: res.computedTotalMax,
                               percentage: res.computedPct,
+                              grade: res.computedGrade,
                               position: res.computedPosition,
                               examName: selectedExam?.name,
                               examNameUrdu: selectedExam?.nameUrdu,
                               examDate: selectedExam?.examDate,
+                              examMode: selectedExam?.examMode,
+                              subjects: selectedExam?.subjects,
                               oralMax: selectedExam?.oralMax,
                               writtenMax: selectedExam?.writtenMax,
                             });
@@ -677,28 +698,28 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                      زبانی نمبرات (Max: {selectedExam?.oralMax || 70}) *
+                      زبانی نمبرات (Max: {selectedExam?.oralMax ?? 0}) *
                     </label>
                     <input
                       type="text"
                       inputMode="decimal"
                       value={oralInput}
                       onChange={(e) => { const v = e.target.value; if (/^\d*\.?\d*$/.test(v)) setOralInput(v); }}
-                      placeholder={`0–${selectedExam?.oralMax || 70}`}
+                      placeholder={`0–${selectedExam?.oralMax ?? 0}`}
                       className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 font-mono"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                      تحریری نمبرات (Max: {selectedExam?.writtenMax || 30}) *
+                      تحریری نمبرات (Max: {selectedExam?.writtenMax ?? 0}) *
                     </label>
                     <input
                       type="text"
                       inputMode="decimal"
                       value={writtenInput}
                       onChange={(e) => { const v = e.target.value; if (/^\d*\.?\d*$/.test(v)) setWrittenInput(v); }}
-                      placeholder={`0–${selectedExam?.writtenMax || 30}`}
+                      placeholder={`0–${selectedExam?.writtenMax ?? 0}`}
                       className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 font-mono"
                     />
                   </div>

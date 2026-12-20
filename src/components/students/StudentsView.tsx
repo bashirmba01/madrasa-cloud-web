@@ -25,6 +25,7 @@ import { Student, ClassItem, ConcessionReason, Role, AcademicPromotionHistory } 
 import { dataService } from '../../services/dataService';
 import { formatCurrency, createWhatsAppLink, getLocalTodayIso, isValidPhone } from '../../utils/formatters';
 import { toAssetUrl } from '../../utils/assets';
+import { isHashedSecret } from '../../utils/secretHash';
 import { useLanguage } from '../../context/LanguageContext';
 
 interface StudentsViewProps {
@@ -182,8 +183,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setIsModalOpen(true);
   };
 
+  const studentSubmittingRef = React.useRef(false);
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (studentSubmittingRef.current) return; // double-click guard
     setStudentFormErr('');
     setFieldErrors({});
     if (!formData.fullName.trim() || !formData.fatherName.trim()) {
@@ -215,6 +218,26 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       setStudentFormErr(language === 'en' ? `Admission No "${cleanAdm}" is already assigned to another student.` : `داخلہ نمبر "${cleanAdm}" پہلے سے موجود ہے۔`);
       return;
     }
+    const feeVal = Number(formData.monthlyFee);
+    if (!Number.isFinite(feeVal) || feeVal < 0) {
+      setStudentFormErr(language === 'en' ? 'Monthly fee must be 0 or more.' : 'ماہانہ فیس صفر یا اس سے زیادہ ہونی چاہیے۔');
+      return;
+    }
+    if (formData.dob && formData.dob > getLocalTodayIso()) {
+      setStudentFormErr(language === 'en' ? 'Date of birth cannot be in the future.' : 'تاریخ پیدائش مستقبل میں نہیں ہو سکتی۔');
+      return;
+    }
+    const pinVal = (formData.portalPin || '').trim();
+    if (pinVal && !isHashedSecret(pinVal)) {
+      if (!/^\d{4,}$/.test(pinVal)) {
+        setStudentFormErr(language === 'en' ? 'Portal PIN must be at least 4 digits.' : 'پورٹل پن کم از کم 4 ہندسوں کا ہونا چاہیے۔');
+        return;
+      }
+      if (pinVal === '1234') {
+        setStudentFormErr(language === 'en' ? 'PIN 1234 is too weak — choose a different PIN.' : 'پن 1234 کمزور ہے — کوئی اور پن منتخب کریں۔');
+        return;
+      }
+    }
 
     const cleanPayload: any = {
       ...formData,
@@ -226,6 +249,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       guardianPhone: formData.guardianPhone || formData.whatsapp || formData.phone || undefined,
     };
 
+    studentSubmittingRef.current = true;
     try {
       if (editingStudent) {
         onUpdateStudent(editingStudent.id, cleanPayload);
@@ -250,10 +274,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         setStudentToast(language === 'en' ? `Admitted ${formData.fullName}` : `${formData.fullName} کا داخلہ محفوظ ہو گیا`);
       }
     } catch (err: any) {
+      studentSubmittingRef.current = false;
       setStudentFormErr(err?.message || 'Could not save student record.');
       return;
     }
     setTimeout(() => setStudentToast(''), 3500);
+    setTimeout(() => { studentSubmittingRef.current = false; }, 1200);
     setIsModalOpen(false);
   };
 
@@ -272,7 +298,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     const tgtId = classes[1]?.id || classes[0]?.id || 1;
     setPromoSourceClassId(srcId);
     setPromoTargetClassId(tgtId);
-    const srcStudents = students.filter(s => s.classId === srcId && s.status !== 'Graduated').map(s => s.id);
+    const srcStudents = students.filter(s => s.classId === srcId && s.status !== 'Graduated' && s.status !== 'LeftMadrasa').map(s => s.id);
     setSelectedPromoStudents(srcStudents);
     setPromotionHistory(dataService.getPromotionHistory());
     setIsPromotionModalOpen(true);
@@ -280,7 +306,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   const handleSourceClassChange = (newSrcId: number) => {
     setPromoSourceClassId(newSrcId);
-    const srcStudents = students.filter(s => s.classId === newSrcId && s.status !== 'Graduated').map(s => s.id);
+    const srcStudents = students.filter(s => s.classId === newSrcId && s.status !== 'Graduated' && s.status !== 'LeftMadrasa').map(s => s.id);
     setSelectedPromoStudents(srcStudents);
   };
 
@@ -295,11 +321,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       alert(language === 'en' ? 'Please select at least one student.' : 'براہ کرم کم از کم ایک طالب علم منتخب کریں۔');
       return;
     }
+    if (mode === 'Promoted' && promoSourceClassId === promoTargetClassId) {
+      alert(language === 'en' ? 'Source and target class are the same — choose a different target class.' : 'ماخذ اور منزل کلاس ایک ہی ہے — کوئی اور کلاس منتخب کریں۔');
+      return;
+    }
     const instructions = selectedPromoStudents.map(studentId => ({
       studentId,
       toClassId: mode === 'Graduated' ? promoSourceClassId : promoTargetClassId,
       status: mode,
       preserveFees: promoPreserveFees,
+      academicYear: promoAcademicYear,
       remarks: mode === 'Graduated'
         ? `Graduated from session ${promoAcademicYear}`
         : `Promoted to ${classes.find(c => c.id === promoTargetClassId)?.name || 'Next Class'} for session ${promoAcademicYear}`,
@@ -331,13 +362,24 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   // Photo upload handler
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData((prev) => ({ ...prev, photoPath: reader.result as string }));
-      };
-      reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setStudentFormErr(language === 'en' ? 'Please choose an image file (JPG/PNG/WebP).' : 'براہ کرم تصویر منتخب کریں۔');
+      return;
     }
+    if (file.size > 2 * 1024 * 1024) {
+      setStudentFormErr(language === 'en' ? 'Photo is larger than 2 MB — please choose a smaller image.' : 'تصویر 2 MB سے بڑی ہے — چھوٹی تصویر منتخب کریں۔');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setFormData((prev) => ({ ...prev, photoPath: reader.result as string }));
+    };
+    reader.onerror = () => {
+      setStudentFormErr(language === 'en' ? 'Could not read the photo file.' : 'تصویر پڑھی نہیں جا سکی۔');
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleExportCsv = () => {
@@ -446,6 +488,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         .map((s) => [identityKey(s.fullName, s.fatherName, s.guardianPhone || s.phone || ''), s])
     );
     const fileAdms = new Set<string>();
+    const fileIdentities = new Set<string>();
     // Sequential admission numbers for create rows (getNextAdmissionNo is
     // stateless, so track the sequence locally to avoid duplicate IDs).
     let nextSeq = (() => {
@@ -519,6 +562,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       const matched =
         (rawAdm ? byAdmissionNo.get(rawAdm.toLowerCase()) : undefined) ||
         (fatherName && rawPhone ? byIdentity.get(identityKey(fullName, fatherName, rawPhone)) : undefined);
+      // Same new student twice in one file must not create two records.
+      const idKey = fatherName && rawPhone ? identityKey(fullName, fatherName, rawPhone) : '';
+      if (!matched && idKey && fileIdentities.has(idKey)) {
+        rejected.push({ rowNum: i + 1, name: fullName || 'unnamed', reasons: ['duplicate student row in this file'], raw: lines[i] });
+        continue;
+      }
+      if (idKey) fileIdentities.add(idKey);
       const admToUse = matched ? matched.admissionNo : rawAdm || allocAdmissionNo();
       fileAdms.add(admToUse.toLowerCase());
 
@@ -582,24 +632,26 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         payload: {
           admissionNo: admToUse,
           fullName,
-          fullNameUrdu: row.fullnameurdu || '',
-          fatherName: fatherName || '—',
-          fatherNameUrdu: '',
-          dob: rawDob,
-          gender: parsedGender,
-          cnicFormB: row.b_form || row.cnicformb || '',
+          fullNameUrdu: row.fullnameurdu || matched?.fullNameUrdu || '',
+          fatherName: fatherName || matched?.fatherName || '—',
+          fatherNameUrdu: matched?.fatherNameUrdu || '',
+          // Update rows preserve existing values for fields the CSV
+          // leaves empty (never wipe photo/notes/DOB/address).
+          dob: rawDob || matched?.dob || '',
+          gender: parsedGender || matched?.gender,
+          cnicFormB: row.b_form || row.cnicformb || matched?.cnicFormB || '',
           classId: clsMatch!.id,
           admissionDate: matched?.admissionDate || getLocalTodayIso(),
-          address: row.address || '',
-          phone: rawPhone,
-          guardianPhone: String(row.guardianphone || row.guardian_phone || rawPhone).trim(),
-          whatsapp: String(row.whatsapp || row.guardianphone || rawPhone).trim(),
-          bloodGroup: row.bloodgroup || row.blood_group || '',
+          address: row.address || matched?.address || '',
+          phone: rawPhone || matched?.phone || '',
+          guardianPhone: String(row.guardianphone || row.guardian_phone || rawPhone).trim() || matched?.guardianPhone || '',
+          whatsapp: String(row.whatsapp || row.guardianphone || rawPhone).trim() || matched?.whatsapp || '',
+          bloodGroup: row.bloodgroup || row.blood_group || matched?.bloodGroup || '',
           monthlyFee: parsedFee,
           feeConcessionPct: matched?.feeConcessionPct ?? 0,
           status: matched?.status ?? 'Regular',
-          notes: '',
-          photoPath: '',
+          notes: matched?.notes || '',
+          photoPath: matched?.photoPath || '',
         },
       });
     }
@@ -739,6 +791,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   return (
     <div className="space-y-6 pb-20 lg:pb-8">
+      {studentToast && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-200">
+          <CheckCircle2 className="h-4 w-4" /> {studentToast}
+        </div>
+      )}
       {/* Header & Controls */}
       <PageHeader
         icon={Users}
@@ -1337,10 +1394,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     onChange={(e) => {
                       const cid = Number(e.target.value);
                       const selectedCls = classes.find((c) => c.id === cid);
+                      // Edit mode: never silently overwrite a custom fee.
+                      const keepFee =
+                        editingStudent &&
+                        Number(formData.monthlyFee) !== Number(classes.find((c) => c.id === formData.classId)?.feeAmount ?? NaN);
                       setFormData({
                         ...formData,
                         classId: cid,
-                        monthlyFee: selectedCls ? selectedCls.feeAmount : formData.monthlyFee,
+                        monthlyFee: keepFee ? formData.monthlyFee : selectedCls ? selectedCls.feeAmount : formData.monthlyFee,
                       });
                     }}
                     className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"

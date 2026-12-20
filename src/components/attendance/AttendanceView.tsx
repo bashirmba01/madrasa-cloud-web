@@ -152,7 +152,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   // Determine active classes & students for sheet view
   const activeClassList = isAdmin ? (allClasses.length > 0 ? allClasses : classes) : classes;
   const activeStudentsList = isAdmin ? (allStudents.length > 0 ? allStudents : students) : students;
-  const classStudents = activeStudentsList.filter((s) => s.classId === selectedClassId);
+  const classStudents = activeStudentsList.filter(
+    (s) => s.classId === selectedClassId && s.status !== 'Graduated' && s.status !== 'LeftMadrasa'
+  );
 
   // State map: studentId -> { status, lateMinutes }. 'Unmarked' is an explicit
   // state: students with no saved record are NOT counted as Present.
@@ -168,9 +170,12 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   useEffect(() => {
     const updated: Record<number, { status: AttendanceStatus | 'Unmarked'; lateMinutes?: number }> = {};
     for (const s of classStudents) {
-      const existing = attendanceRecords.find(
-        (a) => Number(a.studentId) === s.id && attendanceDateKey(a.date) === selectedDate
-      );
+      // Latest record wins (same rule as the aggregator) — first-match
+      // made the sheet disagree with the dashboard on duplicates.
+      let existing: (typeof attendanceRecords)[number] | undefined;
+      for (const a of attendanceRecords) {
+        if (Number(a.studentId) === s.id && attendanceDateKey(a.date) === selectedDate) existing = a;
+      }
       updated[s.id] = {
         status: existing ? existing.status : 'Unmarked',
         lateMinutes: existing?.lateMinutes || 0,
@@ -202,6 +207,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const unmarkedCount = classStudents.filter((s) => !attendanceState[s.id] || attendanceState[s.id].status === 'Unmarked').length;
 
   const doSave = () => {
+    const dateKey = attendanceDateKey(selectedDate);
+    if (!dateKey || dateKey > getLocalTodayIso()) {
+      setSaveWarning(true);
+      return;
+    }
     const markerId = currentUser?.teacherId || (role === 'teacher' ? 1 : undefined);
     const markerName =
       currentUserName ||
@@ -226,6 +236,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
         markedByName: markerName,
       }));
 
+    if (recordsToSave.length === 0) {
+      setSaveWarning(true);
+      return;
+    }
     onSaveAttendance(recordsToSave);
     setSaveWarning(false);
     setSavedSuccess(true);
@@ -263,7 +277,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       // Single source of truth: class.teacherId (classesForTeacher).
       const tClasses = classesForTeacher(t, allC);
       const tClassIds = tClasses.map((c) => c.id);
-      const tStudents = allS.filter((s) => s.classId && tClassIds.includes(s.classId));
+      const tStudents = allS.filter(
+        (s) => s.classId && tClassIds.includes(s.classId) && s.status !== 'Graduated' && s.status !== 'LeftMadrasa'
+      );
       const tStudentIds = new Set(tStudents.map((s) => s.id));
 
       const records = dayAttendance.filter((a) => tStudentIds.has(Number(a.studentId)));
@@ -274,7 +290,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
       // Tri-state: "Attendance Marked" only when every student has a
       // record; some records = partial; none = not marked yet.
       const markState: 'marked' | 'partial' | 'unmarked' =
-        markedCount === 0 ? 'unmarked' : markedCount >= tStudents.length ? 'marked' : 'partial';
+        tStudents.length === 0
+          ? 'marked'
+          : markedCount === 0
+            ? 'unmarked'
+            : markedCount >= tStudents.length
+              ? 'marked'
+              : 'partial';
       const isMarked = markState === 'marked';
 
       const presentCount = sum.present;
@@ -535,6 +557,7 @@ ${instName}`;
                 <input
                   type="date"
                   value={selectedDate}
+                  max={getLocalTodayIso()}
                   onChange={(e) => setSelectedDate(e.target.value)}
                   className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                 />
@@ -894,6 +917,7 @@ ${instName}`;
                 <input
                   type="date"
                   value={selectedDate}
+                  max={getLocalTodayIso()}
                   onChange={(e) => setSelectedDate(e.target.value)}
                   className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl ps-9 pe-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                 />
@@ -1019,6 +1043,27 @@ ${instName}`;
                       >
                         {t('Late')}
                       </button>
+
+                      {currentStatus === 'Late' && (
+                        <input
+                          type="number"
+                          min={0}
+                          max={600}
+                          value={attendanceState[student.id]?.lateMinutes || 0}
+                          onChange={(e) =>
+                            setAttendanceState((prev) => ({
+                              ...prev,
+                              [student.id]: {
+                                ...prev[student.id],
+                                status: 'Late',
+                                lateMinutes: Math.max(0, Math.min(600, Number(e.target.value) || 0)),
+                              },
+                            }))
+                          }
+                          title={language === 'en' ? 'Late minutes' : 'تاخیر کے منٹ'}
+                          className="w-16 px-2 py-2 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200"
+                        />
+                      )}
 
                       <button
                         type="button"

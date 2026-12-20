@@ -3,6 +3,8 @@ import { X, Printer } from 'lucide-react';
 import { MadrasaSettings } from '../../types';
 import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
 import { buildReceiptLines } from '../../services/feeEngine';
+import { recomputeResult, gradeLabel } from '../../services/examEngine';
+import { netForSalary } from '../../services/salaryEngine';
 import { toAssetUrl } from '../../utils/assets';
 import { useLanguage } from '../../context/LanguageContext';
 import { SlipHeader } from './SlipHeader';
@@ -147,9 +149,11 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                     <p className="font-bold text-stone-800">
                       {data.paymentMethod === 'Cash'
                         ? t('Cash')
-                        : data.paymentMethod === 'Bank'
+                        : data.paymentMethod === 'Bank Transfer' || data.paymentMethod === 'Bank'
                         ? t('BankTransfer')
-                        : t('EasyPaisaJazzCash')}
+                        : data.paymentMethod === 'Online'
+                        ? t('EasyPaisaJazzCash')
+                        : data.paymentMethod || '—'}
                     </p>
                   </div>
                 </div>
@@ -247,16 +251,22 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                 </div>
 
                 <div className={`flex gap-4 items-start py-2 border-b border-stone-200 ${cardHorizontal ? 'flex-row' : 'flex-col sm:flex-row'}`}>
-                  <div className={`${cardHorizontal ? 'h-28 w-24' : 'h-24 w-20'} rounded-lg border border-stone-300 overflow-hidden bg-stone-100 shrink-0`}>
-                    <img
-                      src={toAssetUrl(data.photoPath)}
-                      alt="Student"
-                      className="h-full w-full object-cover"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = './assets/app.ico';
-                      }}
-                    />
-                  </div>
+                  {settings.studentCardShowPhoto !== false && (
+                    <div className={`${cardHorizontal ? 'h-28 w-24' : 'h-24 w-20'} rounded-lg border border-stone-300 overflow-hidden bg-stone-100 shrink-0 flex items-center justify-center text-stone-400 font-bold text-xs`}>
+                      {data.photoPath ? (
+                        <img
+                          src={toAssetUrl(data.photoPath)}
+                          alt="Student"
+                          className="h-full w-full object-cover"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      ) : (
+                        <span>PHOTO</span>
+                      )}
+                    </div>
+                  )}
                   <div className={`grid ${cardHorizontal ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-xs flex-1`}>
                     <div>
                       <span className="text-stone-500">{t('StudentName')}:</span>
@@ -278,14 +288,24 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                       <span className="text-stone-500">{t('CNICFormB')}:</span>
                       <p className="font-bold text-stone-800">{data.cnicFormB || '—'}</p>
                     </div>
-                    <div>
-                      <span className="text-stone-500">{t('ContactPhone')}:</span>
-                      <p className="font-bold text-stone-800">{data.guardianPhone || data.phone || '—'}</p>
-                    </div>
-                    <div>
-                      <span className="text-stone-500">{t('BloodGroup')}:</span>
-                      <p className="font-bold text-stone-800">{data.bloodGroup || '—'}</p>
-                    </div>
+                    {settings.studentCardShowEmergencyPhone !== false && (
+                      <div>
+                        <span className="text-stone-500">{t('ContactPhone')}:</span>
+                        <p className="font-bold text-stone-800">{settings.studentCardEmergencyText || data.guardianPhone || data.phone || '—'}</p>
+                      </div>
+                    )}
+                    {settings.studentCardShowBloodGroup !== false && (
+                      <div>
+                        <span className="text-stone-500">{t('BloodGroup')}:</span>
+                        <p className="font-bold text-stone-800">{data.bloodGroup || '—'}</p>
+                      </div>
+                    )}
+                    {settings.studentCardValiditySession && (
+                      <div>
+                        <span className="text-stone-500">{isEnglish ? 'Valid Session:' : 'میعاد:'}</span>
+                        <p className="font-bold text-stone-800">{settings.studentCardValiditySession}</p>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -318,6 +338,14 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                     <span className="text-stone-500">{t('EmployeeID')}:</span>
                     <p className="font-bold text-stone-800">{data.employeeNo || '—'}</p>
                   </div>
+                  <div>
+                    <span className="text-stone-500">{t('PaymentMethod')}:</span>
+                    <p className="font-bold text-stone-800">{data.paymentMethod || '—'}</p>
+                  </div>
+                  <div>
+                    <span className="text-stone-500">{t('Date')}:</span>
+                    <p className="font-bold text-stone-800">{data.paymentDate || '—'}</p>
+                  </div>
                 </div>
 
                 <table className="w-full min-w-[300px] print:min-w-0 text-xs text-start border-collapse my-2">
@@ -334,9 +362,16 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                       <td className="py-1.5">{t('Deductions')}</td>
                       <td className="py-1.5 text-end font-semibold">-{formatCurrency(data.deductions || 0)}</td>
                     </tr>
+                    {(data.advanceDeduction || 0) > 0 && (
+                      <tr className="border-b border-stone-200 text-rose-700">
+                        <td className="py-1.5">{isEnglish ? 'Advance Recovery' : 'ایڈوانس وصولی'}</td>
+                        <td className="py-1.5 text-end font-semibold">-{formatCurrency(data.advanceDeduction)}</td>
+                      </tr>
+                    )}
                     <tr className="border-t-2 border-emerald-800 font-bold text-sm text-emerald-950 bg-emerald-50/50">
                       <td className="py-2 px-1">{t('NetAmountPaid')}</td>
-                      <td className="py-2 px-1 text-end text-base money">{formatCurrency(data.netAmount)}</td>
+                      {/* Sweep B: net recomputed from components, never the stored value */}
+                      <td className="py-2 px-1 text-end text-base money">{formatCurrency(netForSalary(data))}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -344,7 +379,19 @@ export const PrintModal: React.FC<PrintModalProps> = ({
             )}
 
             {/* 4. RESULT CARD */}
-            {type === 'result' && (
+            {type === 'result' && (() => {
+              // Sweep B: totals/percentage/grade recomputed from the
+              // components clamped to the exam maxes; maxes are the
+              // exam's real ones (never invented 50/50).
+              const rec = recomputeResult(data, {
+                examMode: data.examMode,
+                subjects: data.subjects,
+                oralMax: data.oralMax,
+                writtenMax: data.writtenMax,
+                totalMax: data.totalMax,
+              });
+              const resultGrade = gradeLabel(rec.grade, language);
+              return (
               <div className="space-y-4 text-sm">
                 <div className="flex justify-between items-center bg-stone-50 p-2.5 rounded-lg border border-stone-200 text-xs font-bold text-stone-800 font-sans">
                   <span>{t('ExamTitle')}: {data.examName || data.examNameUrdu || t('ExamTitle')}</span>
@@ -379,8 +426,8 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {Array.isArray(data.subjectMarks) && data.subjectMarks.length > 0 ? (
-                      data.subjectMarks.map((sm: any, i: number) => (
+                    {rec.subjectMarks && rec.subjectMarks.length > 0 ? (
+                      rec.subjectMarks.map((sm, i) => (
                         <tr key={i}>
                           <td className="p-2 border border-stone-300 font-semibold text-start">{sm.subject}</td>
                           <td className="p-2 border border-stone-300">{sm.maxMarks}</td>
@@ -389,34 +436,54 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                       ))
                     ) : (
                       <>
-                        <tr>
-                          <td className="p-2 border border-stone-300 font-semibold text-start">{t('OralExam')}</td>
-                          <td className="p-2 border border-stone-300">{data.oralMax || 50}</td>
-                          <td className="p-2 border border-stone-300 font-bold text-emerald-700">{data.oralMarks}</td>
-                        </tr>
-                        <tr>
-                          <td className="p-2 border border-stone-300 font-semibold text-start">{t('WrittenExam')}</td>
-                          <td className="p-2 border border-stone-300">{data.writtenMax || 50}</td>
-                          <td className="p-2 border border-stone-300 font-bold text-emerald-700">{data.writtenMarks}</td>
-                        </tr>
+                        {Number(data.oralMax) > 0 && (
+                          <tr>
+                            <td className="p-2 border border-stone-300 font-semibold text-start">{t('OralExam')}</td>
+                            <td className="p-2 border border-stone-300">{data.oralMax}</td>
+                            <td className="p-2 border border-stone-300 font-bold text-emerald-700">{data.oralMarks ?? '—'}</td>
+                          </tr>
+                        )}
+                        {Number(data.writtenMax) > 0 && (
+                          <tr>
+                            <td className="p-2 border border-stone-300 font-semibold text-start">{t('WrittenExam')}</td>
+                            <td className="p-2 border border-stone-300">{data.writtenMax}</td>
+                            <td className="p-2 border border-stone-300 font-bold text-emerald-700">{data.writtenMarks ?? '—'}</td>
+                          </tr>
+                        )}
+                        {!(Number(data.oralMax) > 0) && !(Number(data.writtenMax) > 0) && (
+                          <tr>
+                            <td colSpan={3} className="p-2 border border-stone-300 text-stone-400">{isEnglish ? 'No subject marks recorded for this result.' : 'اس رزلٹ کے مضامین کے نمبر درج نہیں۔'}</td>
+                          </tr>
+                        )}
                       </>
                     )}
-                    <tr className="bg-emerald-50/60 font-bold text-emerald-950">
-                      <td className="p-2.5 border border-stone-300 text-start">{t('CumulativeTotal')}</td>
-                      <td className="p-2.5 border border-stone-300">
-                        {Array.isArray(data.subjectMarks) && data.subjectMarks.length > 0
-                          ? data.subjectMarks.reduce((s: number, sm: any) => s + (Number(sm.maxMarks) || 0), 0)
-                          : (data.oralMax || 50) + (data.writtenMax || 50)}
-                      </td>
-                      <td className="p-2.5 border border-stone-300 text-base">{data.totalMarks} ({data.percentage !== undefined ? `${data.percentage}%` : '—'}{data.position ? ` • Pos #${data.position}` : ''})</td>
-                    </tr>
+                    {(() => {
+                      // Group C: footer is recomputed from the rows above —
+                      // the stored totalMarks/percentage used to be trusted
+                      // even when they disagreed with the subject rows.
+                      const hasSubjects = Array.isArray(data.subjectMarks) && data.subjectMarks.length > 0;
+                      const totalMax = hasSubjects
+                        ? data.subjectMarks.reduce((s: number, sm: any) => s + (Number(sm.maxMarks) || 0), 0)
+                        : (Number(data.oralMax) || 0) + (Number(data.writtenMax) || 0);
+                      const totalObt = hasSubjects
+                        ? data.subjectMarks.reduce((s: number, sm: any) => s + (Number(sm.obtained) || 0), 0)
+                        : (Number(data.oralMarks) || 0) + (Number(data.writtenMarks) || 0);
+                      const pct = totalMax > 0 ? Math.round((totalObt / totalMax) * 1000) / 10 : null;
+                      return (
+                        <tr className="bg-emerald-50/60 font-bold text-emerald-950">
+                          <td className="p-2.5 border border-stone-300 text-start">{t('CumulativeTotal')}</td>
+                          <td className="p-2.5 border border-stone-300">{totalMax > 0 ? totalMax : '—'}</td>
+                          <td className="p-2.5 border border-stone-300 text-base">{totalMax > 0 ? `${totalObt} (${pct}%${data.position ? ` • Pos #${data.position}` : ''})` : '—'}</td>
+                        </tr>
+                      );
+                    })()}
                   </tbody>
                 </table></div>
 
                 <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex justify-between items-center text-xs">
                   <div>
                     <span className="text-stone-500 block">{t('GradeResult')}</span>
-                    <span className={`font-bold text-sm ${/\(F\)|^F$|FAIL|راسب/i.test(String(data.grade || '')) ? 'text-rose-700' : 'text-emerald-800'}`}>{data.grade}</span>
+                    <span className={`font-bold text-sm ${rec.grade === 'F' ? 'text-rose-700' : 'text-emerald-800'}`}>{resultGrade}</span>
                   </div>
                   <div>
                     <span className="text-stone-500 block">{t('RemarksResult')}</span>
@@ -424,7 +491,8 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   </div>
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* Footer Signatures */}
             <div className="pt-8 mt-6 border-t border-dashed border-stone-300 grid grid-cols-2 text-center text-xs">

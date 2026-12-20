@@ -40,6 +40,7 @@ import { buildTenantLanUrl } from '../settings/settingsValidation';
 import { getTenantDomain } from '../../utils/apiConfig';
 import { TrendLine, MiniBars, SkeletonCard, SkeletonTable, BarSparkline } from '../common/Charts';
 import { useFinanceLock } from '../common/FinancePinGate';
+import { duesEmptyLabel } from '../../services/financeLock';
 import { unlockFinance, lockFinance } from '../../services/financeLock';
 import { Badge } from '../common/Badge';
 import { useLanguage } from '../../context/LanguageContext';
@@ -57,6 +58,8 @@ import {
 import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
 import { toAssetUrl } from '../../utils/assets';
 import { dataService } from '../../services/dataService';
+import { recomputeResult, gradeForPercentage } from '../../services/examEngine';
+import { netForSalary } from '../../services/salaryEngine';
 import { saasSubscriptionService } from '../../services/saasSubscriptionService';
 import { generateQrDataUrl } from '../../utils/totp';
 import {
@@ -308,7 +311,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // 2. Staff Salaries Due / Monthly Payroll (اساتذہ تنخواہیں و واجبات)
   const totalSalariesPayable = React.useMemo(() => {
-    const unpaid = allSalaries.reduce((sum, s) => sum + (Number(s.netAmount || 0)), 0);
+    // Sweep B: payroll total recomputed from salary components.
+    const unpaid = allSalaries.reduce((sum, s) => sum + netForSalary(s), 0);
     if (unpaid > 0) return unpaid;
     return teachers.reduce((sum, t) => sum + Number(t.monthlySalary || 0), 0);
   }, [allSalaries, teachers]);
@@ -382,7 +386,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return [...byClass.entries()]
       .map(([classId, value]) => ({
         label: classes.find((c) => c.id === classId)?.name || `Class ${classId}`,
-        value: isAmountsVisible ? value : 0,
+        // While locked every bar is a uniform placeholder: value 0
+        // made MiniBars fall into its empty state and claim
+        // "No dues this month" next to a locked arrears card.
+        value: isAmountsVisible ? value : 1,
         display: isAmountsVisible ? formatCurrency(value) : 'Rs ••••',
       }))
       .sort((a, b) => b.value - a.value)
@@ -471,12 +478,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       let bGrade = 0;
       let failCount = 0;
       allResults.forEach((r) => {
-        const obtained = (r.oralMarks || 0) + (r.writtenMarks || 0);
-        const total = r.totalMarks || 100;
-        const pct = typeof r.percentage === 'number' ? r.percentage : (total > 0 ? (obtained / total) * 100 : 0);
-        if (pct >= 80 || r.grade === 'A+' || r.grade === 'ممتاز') aPlus++;
-        else if (pct >= 70 || r.grade === 'A' || r.grade === 'جید جدا') aGrade++;
-        else if (pct >= 50 || r.grade === 'B' || r.grade === 'جید') bGrade++;
+        // Sweep B: buckets follow the one grade scale (85/75/65/50)
+        // on the recomputed percentage.
+        const exam = allExams.find((e) => e.id === r.examId);
+        const grade = gradeForPercentage(recomputeResult(r, exam).percentage);
+        if (grade === 'A+') aPlus++;
+        else if (grade === 'A') aGrade++;
+        else if (grade === 'B' || grade === 'C') bGrade++;
         else failCount++;
       });
       const total = Math.max(1, allResults.length);
@@ -1003,7 +1011,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <MiniBars
                 rows={classDues}
-                emptyLabel={isUrdu ? 'اس ماہ کوئی بقایا نہیں — تمام فیس وصول' : 'No dues this month — all fees collected'}
+                emptyLabel={duesEmptyLabel(!isAmountsVisible, isUrdu)}
               />
             </div>
           </div>

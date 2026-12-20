@@ -3,10 +3,20 @@ import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 import { portalAdvanceCreditLabel } from '../../services/feeEngine';
 import { buildReportCard, resultPct } from '../../services/advancedAnalytics';
+import { recomputeResult, rankForStudent, gradeLabel, gradeForPercentage } from '../../services/examEngine';
 import { Student, StudentFee, AttendanceRecord, Result, StudentProgress, ChallanConfig, Exam, SchoolNotice, TimetablePeriod, HomeworkDiaryEntry, ExamDatesheetItem, SyllabusTopic } from '../../types';
 import { DmcCertificateModal } from '../print/DmcCertificateModal';
 import { SlipHeader } from '../print/SlipHeader';
 import { formatCurrency } from '../../utils/formatters';
+import {
+  dedupedAttendanceStats,
+  filterNoticesForStudent,
+  computeClassRank,
+  latestResultForStudent,
+  dmcRowsForResult,
+  syllabusProgress,
+  feeDueStatus,
+} from './portalLogic';
 import { 
   GraduationCap, Calendar, CreditCard, Award, BookOpen, 
   Printer, CheckCircle2, Clock, Download, FileText, 
@@ -14,7 +24,15 @@ import {
   Bell, CheckSquare, CalendarDays, ShieldCheck, QrCode, MapPin
 } from 'lucide-react';
 
-const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+// Sunday included: a Sunday period must not silently vanish from the week.
+const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+
+/** Canonical grade scale — the exam engine's 85/75/65/50 bands.
+ * (This used to be a local copy with shifted letters: 85->A,
+ * 50->D, so the portal disagreed with the DMC.) */
+function gradeLetter(pct: number): string {
+  return gradeForPercentage(pct);
+}
 
 export const StudentParentPortalView: React.FC = () => {
   const { language, t } = useLanguage();
@@ -36,17 +54,20 @@ export const StudentParentPortalView: React.FC = () => {
   const currentUser = dataService.getCurrentUser();
   const isStudentRole = currentUser?.role === 'student';
 
-  // Active selected student: lock to logged-in student if student role
-  const [activeStudentId, setActiveStudentId] = useState<number>(() => {
-    if (isStudentRole && currentUser?.studentId) {
-      return currentUser.studentId;
-    }
-    return students[0]?.id || 1;
-  });
+  // Active selected student. SECURITY (Group C): a student login is hard
+  // locked to its own record, derived from the session on every render —
+  // never from switchable state — with NO fallback to another student.
+  // (Previously `students.find(...) || students[0]` could show the first
+  // student's fees/results to a different logged-in student.)
+  const lockedStudentId = isStudentRole ? currentUser?.studentId : undefined;
+  const [selectedStudentId, setSelectedStudentId] = useState<number>(() => students[0]?.id || 1);
+  const activeStudentId = lockedStudentId ?? selectedStudentId;
 
   const activeStudent = useMemo(() => {
-    return students.find(s => s.id === activeStudentId) || students[0];
-  }, [students, activeStudentId]);
+    const found = students.find(s => s.id === activeStudentId);
+    if (found) return found;
+    return isStudentRole ? undefined : students[0];
+  }, [students, activeStudentId, isStudentRole]);
 
   const studentClass = useMemo(() => {
     return classes.find(c => c.id === activeStudent?.classId);
@@ -60,15 +81,11 @@ export const StudentParentPortalView: React.FC = () => {
     return dataService.getAttendance().filter(a => a.studentId === activeStudent?.id);
   }, [activeStudent, refreshTick]);
 
-  const attendanceStats = useMemo(() => {
-    const total = studentAttendance.length;
-    const present = studentAttendance.filter(a => a.status === 'Present').length;
-    const absent = studentAttendance.filter(a => a.status === 'Absent').length;
-    const leave = studentAttendance.filter(a => a.status === 'Leave').length;
-    const late = studentAttendance.filter(a => a.status === 'Late').length;
-    const pct = total > 0 ? Math.round((present / total) * 100) : 0;
-    return { total, present, absent, leave, late, pct };
-  }, [studentAttendance]);
+  // Date-deduped: duplicate marks for one day count once (latest wins).
+  const attendanceStats = useMemo(
+    () => dedupedAttendanceStats(studentAttendance),
+    [studentAttendance]
+  );
 
   // Student Fees
   const studentFees = useMemo(() => {
@@ -87,14 +104,52 @@ export const StudentParentPortalView: React.FC = () => {
     return dataService.getResults().filter(r => r.studentId === activeStudent?.id);
   }, [activeStudent, refreshTick]);
 
+  // "Upcoming Tests" must not list Completed exams as upcoming.
   const scheduledExams = useMemo(() => {
-    return dataService.getExams().filter(e => !e.classId || e.classId === activeStudent?.classId);
+    return dataService.getExams()
+      .filter(e => (!e.classId || e.classId === activeStudent?.classId) && (e.status === 'Scheduled' || e.status === 'Ongoing'))
+      .sort((a, b) => (a.examDate || '').localeCompare(b.examDate || ''));
   }, [activeStudent, refreshTick]);
 
-  // School Notices
+  // Latest result + its exam + real class rank (for the DMC views).
+  const latestResult = useMemo(
+    () => latestResultForStudent(studentResults, activeStudent?.id ?? -1),
+    [studentResults, activeStudent]
+  );
+  const latestExam = useMemo(
+    () => (latestResult ? dataService.getExams().find(e => e.id === latestResult.examId) : undefined),
+    [latestResult, refreshTick]
+  );
+  const latestRank = useMemo(
+    () => (latestResult
+      ? computeClassRank(
+          dataService.getResults(),
+          latestResult.examId ?? -1,
+          latestResult.studentId,
+          students.filter(s => s.classId === activeStudent?.classId).map(s => s.id)
+        )
+      : undefined),
+    [latestResult, students, activeStudent, refreshTick]
+  );
+  const classSize = useMemo(
+    () => students.filter(s => s.classId === activeStudent?.classId).length,
+    [students, activeStudent]
+  );
+  const dmcRows = useMemo(
+    () => (latestResult ? dmcRowsForResult(latestResult, latestExam) : []),
+    [latestResult, latestExam]
+  );
+  const dmcTotals = useMemo(() => {
+    const total = dmcRows.reduce((s, r) => s + r.max, 0);
+    const obtained = dmcRows.reduce((s, r) => s + r.obtained, 0);
+    return { total, obtained, pct: total > 0 ? Math.round((obtained / total) * 1000) / 10 : 0 };
+  }, [dmcRows]);
+
+  // School Notices — audience-filtered (class/gender), never staff-only ones.
   const schoolNotices = useMemo(() => {
-    return dataService.getSchoolNotices();
-  }, [refreshTick]);
+    if (!activeStudent) return [];
+    return filterNoticesForStudent(dataService.getSchoolNotices());
+  }, [activeStudent, refreshTick]);
 
   // Class Timetable
   const timetablePeriods = useMemo(() => {
@@ -151,6 +206,24 @@ export const StudentParentPortalView: React.FC = () => {
     return idx >= 0 ? idx + 1 : undefined;
   }, [activeStudent, reportExam?.id, students, refreshTick]);
 
+  // Student login whose record no longer exists: show a plain no-record
+  // screen — never another student's portal.
+  if (isStudentRole && !activeStudent) {
+    return (
+      <div className="max-w-lg mx-auto mt-10 p-8 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-sm text-center space-y-3">
+        <AlertCircle className="h-10 w-10 text-amber-500 mx-auto" />
+        <h3 className="font-black text-stone-900 dark:text-stone-100 text-base">
+          {isEn ? 'Student Record Not Found' : 'طالب علم کا ریکارڈ نہیں ملا'}
+        </h3>
+        <p className="text-xs text-stone-500 dark:text-stone-400">
+          {isEn
+            ? 'Your login is not linked to an active student record. Please contact the school office to restore access.'
+            : 'آپ کا لاگ ان کسی فعال طالب علم ریکارڈ سے منسلک نہیں ہے۔ براہ کرم اسکول آفس سے رابطہ کریں۔'}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 w-full max-w-[1920px] mx-auto font-sans pb-16">
       {/* Student Top Profile Header */}
@@ -180,7 +253,7 @@ export const StudentParentPortalView: React.FC = () => {
                   {isEn ? 'Roll / Admission #' : 'رول نمبر #'} {activeStudent?.admissionNo}
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-bold border border-emerald-500/30">
-                  {studentClass?.name || 'Class 1'}
+                  {studentClass?.name || '—'}
                 </span>
               </div>
               <p className="text-xs text-teal-200/90 mt-1">
@@ -205,7 +278,7 @@ export const StudentParentPortalView: React.FC = () => {
                 <span className="text-stone-400 text-[11px]">{isEn ? 'Switch Student:' : 'طالب علم منتخب کریں:'}</span>
                 <select
                   value={activeStudentId}
-                  onChange={e => setActiveStudentId(Number(e.target.value))}
+                  onChange={e => setSelectedStudentId(Number(e.target.value))}
                   className="bg-stone-800 text-white text-xs font-bold focus:outline-none rounded-lg px-2 py-1 cursor-pointer"
                 >
                   {students.map(s => (
@@ -222,12 +295,12 @@ export const StudentParentPortalView: React.FC = () => {
           <div className="p-3 rounded-2xl bg-black/30 border border-teal-500/20 space-y-1">
             <div className="flex justify-between items-center text-[10px] uppercase font-bold text-teal-300">
               <span>{isEn ? 'Attendance Rate' : 'حاضری کا تناسب'}</span>
-              <span className="font-mono text-emerald-400">{attendanceStats.pct}%</span>
+              <span className="font-mono text-emerald-400">{attendanceStats.rate}%</span>
             </div>
             <div className="w-full h-2 rounded-full bg-stone-700 overflow-hidden">
               <div 
                 className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 rounded-full"
-                style={{ width: `${attendanceStats.pct}%` }}
+                style={{ width: `${attendanceStats.rate}%` }}
               />
             </div>
             <span className="text-[10px] text-stone-300 font-mono block">
@@ -268,9 +341,9 @@ export const StudentParentPortalView: React.FC = () => {
                 {isEn ? 'Remaining' : 'باقی'}: {settings.currency} {feeDetails.remainingBalance.toLocaleString()}
               </span>
             )}
-            {activeStudent?.feeConcessionPct > 0 && (
+            {(activeStudent?.feeConcessionPct ?? 0) > 0 && (
               <span className="text-[10px] text-emerald-400 font-bold block">
-                {activeStudent.feeConcessionPct}% {isEn ? 'Concession' : 'رعایت'}
+                {activeStudent?.feeConcessionPct ?? 0}% {isEn ? 'Concession' : 'رعایت'}
               </span>
             )}
           </div>
@@ -280,7 +353,11 @@ export const StudentParentPortalView: React.FC = () => {
             <span className="text-base font-black text-cyan-300 font-mono">
               {studentResults.length} {isEn ? 'Recorded' : 'درج شدہ'}
             </span>
-            <span className="text-[10px] text-stone-300 block">{isEn ? 'DMC Transcript Ready' : 'ڈی ایم سی تیار ہے'}</span>
+            <span className="text-[10px] text-stone-300 block">
+              {latestResult
+                ? (isEn ? 'DMC Transcript Ready' : 'ڈی ایم سی تیار ہے')
+                : (isEn ? 'No result recorded yet' : 'ابھی کوئی رزلٹ درج نہیں')}
+            </span>
           </div>
 
           <div className="p-3 rounded-2xl bg-black/30 border border-teal-500/20">
@@ -345,9 +422,9 @@ export const StudentParentPortalView: React.FC = () => {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {syllabusList.map((topic) => {
-                const total = topic.totalLectures || 10;
-                const comp = topic.completedLectures || 0;
-                const pct = Math.min(100, Math.round((comp / Math.max(1, total)) * 100));
+                // No invented denominator: 0 total lectures → 0% with a
+                // "not set" note instead of pretending there are 10.
+                const { completed: comp, total, pct } = syllabusProgress(topic);
                 return (
                   <div
                     key={topic.id}
@@ -375,7 +452,7 @@ export const StudentParentPortalView: React.FC = () => {
                     </div>
                     <div className="space-y-1.5">
                       <div className="flex justify-between text-[11px] text-stone-500 dark:text-stone-400 font-mono">
-                        <span>Lectures: {comp}/{total}</span>
+                        <span>{total > 0 ? `Lectures: ${comp}/${total}` : (isEn ? 'Lecture plan not set' : 'لیکچر پلان مقرر نہیں')}</span>
                         <span className="font-bold text-emerald-600 dark:text-emerald-400">{pct}%</span>
                       </div>
                       <div className="w-full bg-stone-200 dark:bg-stone-700 h-2 rounded-full overflow-hidden">
@@ -526,7 +603,7 @@ export const StudentParentPortalView: React.FC = () => {
                 <span>{isEn ? 'Monthly Attendance History' : 'ماہانہ حاضری ریکارڈ'}</span>
               </h3>
               <span className="text-xs font-mono font-bold text-emerald-600">
-                {attendanceStats.pct}% {isEn ? 'Overall Rate' : 'مجموعی حاضری'}
+                {attendanceStats.rate}% {isEn ? 'Overall Rate' : 'مجموعی حاضری'}
               </span>
             </div>
 
@@ -780,18 +857,59 @@ export const StudentParentPortalView: React.FC = () => {
             </div>
           </div>
 
+          {/* Current-period due banner: a parent must see an outstanding
+              balance even when no payment record exists yet. */}
+          {feeDetails && feeDetails.remainingWithFine > 0 && (
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                <AlertCircle className="h-4 w-4" />
+                {isEn ? 'Outstanding for the current period' : 'موجودہ مہینے کی بقایا رقم'}
+                {feeDetails.lateFine > 0 && <span className="font-mono">({isEn ? 'incl. late fine' : 'بشمول لیٹ فائن'} {formatCurrency(feeDetails.lateFine)})</span>}
+              </span>
+              <span className="font-black font-mono text-rose-700 dark:text-rose-300 text-base">
+                {formatCurrency(feeDetails.remainingWithFine)}
+              </span>
+            </div>
+          )}
+
           <div className="space-y-3">
-            {studentFees.map(fee => (
+            {studentFees.length === 0 && (
+              <p className="text-center py-6 text-stone-500 dark:text-stone-400 text-xs italic">
+                {isEn ? 'No fee payments recorded yet.' : 'ابھی کوئی فیس ادائیگی درج نہیں ہے۔'}
+              </p>
+            )}
+            {studentFees.map(fee => {
+              // Real per-period status (was: every fee labeled "Paid").
+              const pd = activeStudent
+                ? dataService.getStudentEffectiveFeeDetails(activeStudent, fee.periodMonth, fee.periodYear)
+                : null;
+              const status = pd ? feeDueStatus(pd).status : 'Paid';
+              const statusLabel = status === 'Paid'
+                ? (isEn ? 'Paid' : 'ادا شدہ')
+                : status === 'Partial'
+                  ? (isEn ? 'Partially Paid' : 'جزوی ادا')
+                  : (isEn ? 'Due' : 'بقایا');
+              const statusCls = status === 'Paid'
+                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                : status === 'Partial'
+                  ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                  : 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300';
+              return (
               <div
                 key={fee.id}
                 className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
               >
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono font-bold text-stone-900 dark:text-stone-100 text-sm">{fee.receiptNo}</span>
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
-                      {isEn ? 'Paid' : 'ادا شدہ'} ({fee.paymentMethod || 'Cash'})
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${statusCls}`}>
+                      {statusLabel} ({fee.paymentMethod || 'Cash'})
                     </span>
+                    {pd && pd.remainingWithFine > 0 && (
+                      <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 font-mono">
+                        {isEn ? 'Remaining' : 'باقی'}: {formatCurrency(pd.remainingWithFine)}
+                      </span>
+                    )}
                   </div>
                   <div className="text-stone-500 mt-0.5">
                     {isEn ? 'Billing Month' : 'مہینہ'}: {fee.periodMonth}/{fee.periodYear} • {isEn ? 'Date' : 'تاریخ'}: {fee.paymentDate}
@@ -812,7 +930,8 @@ export const StudentParentPortalView: React.FC = () => {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -868,7 +987,7 @@ export const StudentParentPortalView: React.FC = () => {
                 <h3 className="font-black text-stone-900 dark:text-stone-100 text-base flex items-center gap-2">
                   <span>{isEn ? 'Official Class Schedule & Period Timings' : 'کلاس ٹائم ٹیبل و شیڈول پیریڈز'}</span>
                   <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-teal-500/10 text-teal-700 dark:text-teal-300 font-bold border border-teal-500/20">
-                    {studentClass?.name || 'Class 1'}
+                    {studentClass?.name || '—'}
                   </span>
                 </h3>
                 <p className="text-xs text-stone-500 dark:text-stone-400">
@@ -1001,7 +1120,7 @@ export const StudentParentPortalView: React.FC = () => {
                     </div>
                     <div className="flex justify-between">
                       <span className="text-stone-500">Class:</span>
-                      <span>{studentClass?.name || 'Class 1'}</span>
+                      <span>{studentClass?.name || '—'}</span>
                     </div>
                     {(() => {
                       const pd = activeStudent
@@ -1040,10 +1159,19 @@ export const StudentParentPortalView: React.FC = () => {
                             <span>Total Payable:</span>
                             <span>{formatCurrency(pd.netDueWithFine)}</span>
                           </div>
+                          {/* Paid = period total paid (consistent with
+                              Remaining); this receipt's own amount shown
+                              separately when they differ. */}
                           <div className="flex justify-between">
-                            <span className="text-stone-500">Paid:</span>
-                            <span>{formatCurrency(activeChallan.amountPaid)}</span>
+                            <span className="text-stone-500">Paid (period total):</span>
+                            <span>{formatCurrency(pd.paidAmount)}</span>
                           </div>
+                          {Math.abs(pd.paidAmount - activeChallan.amountPaid) > 0.005 && (
+                            <div className="flex justify-between">
+                              <span className="text-stone-500">This receipt:</span>
+                              <span>{formatCurrency(activeChallan.amountPaid)}</span>
+                            </div>
+                          )}
                           {pd.remainingWithFine > 0 && (
                             <div className="flex justify-between font-bold text-rose-700">
                               <span>Remaining:</span>
@@ -1063,7 +1191,7 @@ export const StudentParentPortalView: React.FC = () => {
 
       {/* Advanced DMC Modal — selected exam only, real rank/class size.
           "Download PDF" = browser print dialog → Save as PDF. */}
-      {isDmcModalOpen && (
+      {isDmcModalOpen && activeStudent && (
         <DmcCertificateModal
           isOpen={isDmcModalOpen}
           onClose={() => setIsDmcModalOpen(false)}
@@ -1072,7 +1200,7 @@ export const StudentParentPortalView: React.FC = () => {
           exam={reportExam || scheduledExams[0]}
           settings={settings}
           className={studentClass?.name}
-          attendanceRate={reportCard?.attendance.ratePct ?? attendanceStats.pct}
+          attendanceRate={reportCard?.attendance.ratePct ?? attendanceStats.rate}
           classRank={reportRank}
           totalStudentsInClass={reportCard?.classSize}
         />

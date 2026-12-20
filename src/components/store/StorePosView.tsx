@@ -9,6 +9,20 @@ import {
 } from 'lucide-react';
 import { EmptyState } from '../common/EmptyState';
 import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
+import {
+  cartTotals,
+  clampDiscount,
+  addToCart,
+  setLineQty,
+  checkCartStock,
+  cartQtyForProduct,
+  uniqueReceiptNo,
+  validateProductForm,
+  uniqueBarcode,
+  variantLabel,
+  lineTotal,
+  unitPriceFor,
+} from './storeLogic';
 
 export const StorePosView: React.FC = () => {
   const { t, language } = useLanguage();
@@ -52,14 +66,14 @@ export const StorePosView: React.FC = () => {
     });
   }, [products, search, selectedCategory]);
 
-  const cartSubtotal = useMemo(() => {
-    return cart.reduce((sum, item) => {
-      const price = item.selectedVariant?.price ?? item.product.salePrice;
-      return sum + price * item.qty;
-    }, 0);
-  }, [cart]);
-
-  const cartTotal = Math.max(0, cartSubtotal - discountAmount);
+  // Group C: totals come from tested logic — discount is clamped into
+  // [0, subtotal] so negatives can't inflate the bill and the stored
+  // discount always reconciles with subtotal/total.
+  const totals = useMemo(() => cartTotals(cart, discountAmount), [cart, discountAmount]);
+  const cartSubtotal = totals.subtotal;
+  const cartTotal = totals.total;
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [productErrors, setProductErrors] = useState<string[]>([]);
 
   // Add / Restock Product Modal State
   const [productModalOpen, setProductModalOpen] = useState(false);
@@ -75,15 +89,21 @@ export const StorePosView: React.FC = () => {
 
   const handleSaveNewProduct = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProdForm.name.trim()) return;
+    const existingBarcodes = products.map(p => p.barcode);
+    const result = validateProductForm(newProdForm, existingBarcodes);
+    if (!result.ok || !result.value) {
+      setProductErrors(result.errors);
+      return;
+    }
+    setProductErrors([]);
     const prod: StoreProduct = {
       id: `stp_${Date.now()}`,
-      name: newProdForm.name.trim(),
+      name: result.value.name,
       category: newProdForm.category,
-      barcode: newProdForm.barcode.trim() || `ST-${Math.floor(1000 + Math.random() * 9000)}`,
-      salePrice: Number(newProdForm.salePrice) || 0,
-      costPrice: Number(newProdForm.costPrice) || 0,
-      stockQty: Math.max(0, Number(newProdForm.stockQty) || 0),
+      barcode: result.value.barcode || uniqueBarcode(existingBarcodes),
+      salePrice: result.value.salePrice,
+      costPrice: result.value.costPrice,
+      stockQty: result.value.stockQty,
     };
     dataService.saveStoreProduct(prod);
     if (prod.stockQty > 0 && prod.costPrice > 0) {
@@ -132,25 +152,16 @@ export const StorePosView: React.FC = () => {
     }
 
     setCart(prev => {
-      const variantKey = variant?.size || variant?.color || 'default';
-      const existingIdx = prev.findIndex(item => 
-        item.product.id === product.id && 
-        ((item.selectedVariant?.size || 'default') === variantKey)
-      );
-      const inCartTotalForProd = prev.filter(i => i.product.id === product.id).reduce((s, i) => s + i.qty, 0);
+      // Group C: composite size+color identity (color-only variants used
+      // to never merge; same-size different-color wrongly merged), and
+      // immutable updates (prev state objects were mutated in place).
+      const inCartTotalForProd = cartQtyForProduct(prev, product.id);
       if (inCartTotalForProd >= product.stockQty) {
         setStoreNotice(`Only ${product.stockQty} units of "${product.name}" available in stock.`);
         setTimeout(() => setStoreNotice(null), 2500);
         return prev;
       }
-
-      if (existingIdx >= 0) {
-        const updated = [...prev];
-        updated[existingIdx].qty += 1;
-        return updated;
-      } else {
-        return [...prev, { product, qty: 1, selectedVariant: variant }];
-      }
+      return addToCart(prev, { product, qty: 1, selectedVariant: variant });
     });
 
     if (selectedProductForVariant) {
@@ -160,20 +171,20 @@ export const StorePosView: React.FC = () => {
 
   const handleUpdateQty = (idx: number, delta: number) => {
     setCart(prev => {
-      const updated = [...prev];
-      const item = updated[idx];
+      const item = prev[idx];
       if (!item) return prev;
-      const newQty = item.qty + delta;
-      if (newQty <= 0) {
-        return updated.filter((_, i) => i !== idx);
-      }
-      if (newQty > (item.product.stockQty || 0)) {
-        setStoreNotice(`Max available stock for "${item.product.name}" is ${item.product.stockQty}.`);
+      // Group C: stock is checked across ALL lines of the product (two
+      // variant lines could each pass a per-line check and oversell 2x),
+      // against fresh stock rather than the stale cart snapshot.
+      const fresh = dataService.getStoreProducts().find(p => p.id === item.product.id);
+      const stock = fresh ? Number(fresh.stockQty) || 0 : 0;
+      const next = setLineQty(prev, idx, item.qty + delta, () => stock);
+      if (next === null) {
+        setStoreNotice(`Max available stock for "${item.product.name}" is ${stock} (all variants combined).`);
         setTimeout(() => setStoreNotice(null), 2500);
         return prev;
       }
-      updated[idx].qty = newQty;
-      return updated;
+      return next;
     });
   };
 
@@ -186,25 +197,49 @@ export const StorePosView: React.FC = () => {
 
     const studentObj = students.find(s => s.id === Number(selectedStudentId));
 
+    // Group C: a StudentAccount (ledger debit) sale with no student
+    // selected debited nobody while claiming a ledger entry.
+    if (paymentMethod === 'StudentAccount' && !studentObj) {
+      setCheckoutError(isUrdu
+        ? 'اسٹوڈنٹ لیجر کے لیے طالب علم منتخب کرنا لازمی ہے۔'
+        : 'Select the student whose ledger will be debited, or choose another payment method.');
+      return;
+    }
+
+    // Group C: revalidate against current stock — the cart snapshot can
+    // be stale (another sale/restock may have changed quantities).
+    const stockCheck = checkCartStock(cart, dataService.getStoreProducts());
+    if (!stockCheck.ok) {
+      const detail = stockCheck.shortfalls
+        .map(s => `${s.productName}: requested ${s.requested}, available ${s.available}`)
+        .join('; ');
+      setCheckoutError(isUrdu
+        ? `اسٹاک ناکافی ہے: ${detail}`
+        : `Not enough stock: ${detail}. Adjust the cart and try again.`);
+      setProducts(dataService.getStoreProducts());
+      return;
+    }
+    setCheckoutError(null);
+
     const saleRecord: Omit<StoreSale, 'id'> = {
-      receiptNo: `REC-${Date.now().toString().slice(-6)}`,
+      receiptNo: uniqueReceiptNo(dataService.getStoreSales()),
       items: cart.map(item => ({
         productId: item.product.id,
         productName: item.product.name,
         category: item.product.category,
         qty: item.qty,
-        unitPrice: item.selectedVariant?.price ?? item.product.salePrice,
-        total: (item.selectedVariant?.price ?? item.product.salePrice) * item.qty,
-        variant: item.selectedVariant ? `${item.selectedVariant.size || ''} ${item.selectedVariant.color || ''}`.trim() : undefined
+        unitPrice: unitPriceFor(item),
+        total: lineTotal(item),
+        variant: item.selectedVariant ? variantLabel(item.selectedVariant) || undefined : undefined
       })),
-      subtotal: cartSubtotal,
-      discount: discountAmount,
-      totalAmount: cartTotal,
+      subtotal: totals.subtotal,
+      discount: totals.discount,
+      totalAmount: totals.total,
       paymentMethod,
       studentId: studentObj ? studentObj.id : undefined,
       studentName: studentObj ? `${studentObj.fullName} (${studentObj.admissionNo})` : undefined,
       timestamp: new Date().toISOString(),
-      cashierName: 'Admin Cashier'
+      cashierName: dataService.getCurrentUser()?.fullName || 'Cashier'
     };
 
     const saved = dataService.addStoreSale(saleRecord);
@@ -461,12 +496,18 @@ export const StorePosView: React.FC = () => {
                 <input
                   type="number"
                   min="0"
+                  max={cartSubtotal}
                   value={discountAmount || ''}
-                  onChange={e => setDiscountAmount(Number(e.target.value) || 0)}
+                  onChange={e => setDiscountAmount(clampDiscount(Number(e.target.value) || 0, cartSubtotal))}
                   placeholder="0"
                   className="w-20 px-2 py-1 text-end rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-xs focus:outline-none focus:border-emerald-500"
                 />
               </div>
+              {discountAmount > 0 && totals.discount < discountAmount && (
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
+                  Discount capped at subtotal ({formatCurrency(totals.discount, settings)}).
+                </p>
+              )}
               <div className="flex justify-between font-black text-base text-slate-900 dark:text-white pt-2 border-t border-slate-100 dark:border-slate-800">
                 <span>Total Payable:</span>
                 <span className="font-mono text-emerald-600 dark:text-emerald-400">
@@ -512,6 +553,9 @@ export const StorePosView: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <Tag className="w-4 h-4 text-cyan-500" />
                     <span className="text-slate-900 dark:text-white">{v.size} {v.color ? `(${v.color})` : ''}</span>
+                    {v.stock !== undefined && (
+                      <span className="text-[10px] font-mono text-slate-400">Stock: {v.stock}</span>
+                    )}
                   </div>
                   <div className="font-mono text-emerald-600 dark:text-emerald-400">
                     {formatCurrency(v.price ?? selectedProductForVariant.salePrice, settings)}
@@ -538,6 +582,11 @@ export const StorePosView: React.FC = () => {
             </div>
 
             <div className="space-y-4 text-xs">
+              {checkoutError && (
+                <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-bold">
+                  {checkoutError}
+                </div>
+              )}
               {/* Payment Mode Selector */}
               <div>
                 <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">Payment Method *</label>
@@ -565,7 +614,7 @@ export const StorePosView: React.FC = () => {
               {/* Optional Student Account Selector */}
               <div>
                 <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
-                  Link to Student / طالب علم کا انتخاب (Optional)
+                  Link to Student / طالب علم کا انتخاب {paymentMethod === 'StudentAccount' ? '(Required for ledger debit *)' : '(Optional)'}
                 </label>
                 <select
                   value={selectedStudentId}
@@ -712,6 +761,11 @@ export const StorePosView: React.FC = () => {
               </button>
             </div>
             <form onSubmit={handleSaveNewProduct} className="space-y-3 text-xs">
+              {productErrors.length > 0 && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-bold space-y-1">
+                  {productErrors.map((err, i) => <p key={i}>• {err}</p>)}
+                </div>
+              )}
               <div>
                 <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Product Name *</label>
                 <input
@@ -773,6 +827,16 @@ export const StorePosView: React.FC = () => {
                     className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 font-mono font-bold"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Barcode (blank = auto-generate)</label>
+                <input
+                  type="text"
+                  value={newProdForm.barcode}
+                  onChange={e => setNewProdForm({ ...newProdForm, barcode: e.target.value })}
+                  placeholder="e.g. BC100001"
+                  className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
+                />
               </div>
               <div className="flex gap-2 pt-2">
                 <button type="button" onClick={() => setProductModalOpen(false)} className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-bold text-slate-600 dark:text-slate-300">Cancel</button>

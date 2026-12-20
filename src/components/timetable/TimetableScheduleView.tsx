@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { findClash, validatePeriodTimes, planBatchPeriods, classDisplayName } from '../../services/timetableEngine';
 import { TimetablePeriod } from '../../types';
 import { 
   Calendar, Clock, Plus, Trash2, Edit2, AlertTriangle, 
@@ -125,42 +126,20 @@ export const TimetableScheduleView: React.FC = () => {
     });
   }, [periods, selectedClassId, selectedTeacherId, isStudent, isTeacher, activeTeacherId, studentClass]);
 
-  // D15: detect real clashes across the whole timetable (not just the
-  // filtered view): same day + overlapping slot (same period number OR
-  // overlapping clock time) + shared teacher, class, or room.
+  // D15 + Sweep B: detect real clashes across the whole timetable
+  // (not just the filtered view) with the shared clash engine —
+  // same day + overlapping slot + shared teacher, class, or room.
   const periodClashes = useMemo(() => {
-    const parseMin = (tStr?: string): number | null => {
-      const m = String(tStr || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
-      if (!m) return null;
-      let hh = parseInt(m[1], 10);
-      const mm = parseInt(m[2], 10);
-      const ap = (m[3] || '').toUpperCase();
-      if (ap === 'PM' && hh < 12) hh += 12;
-      if (ap === 'AM' && hh === 12) hh = 0;
-      return hh * 60 + mm;
-    };
-    const slotsOverlap = (a: TimetablePeriod, b: TimetablePeriod): boolean => {
-      if (a.dayOfWeek !== b.dayOfWeek) return false;
-      if (a.periodNumber === b.periodNumber) return true;
-      const aStart = parseMin(a.startTime);
-      const aEnd = parseMin(a.endTime);
-      const bStart = parseMin(b.startTime);
-      const bEnd = parseMin(b.endTime);
-      if (aStart !== null && aEnd !== null && bStart !== null && bEnd !== null && aEnd > aStart && bEnd > bStart) {
-        return aStart < bEnd && bStart < aEnd;
-      }
-      return false;
-    };
     const map = new Map<string, string[]>();
     periods.forEach((p) => {
       const reasons: string[] = [];
       periods.forEach((other) => {
-        if (other.id === p.id || !slotsOverlap(p, other)) return;
-        if (other.teacherId === p.teacherId) reasons.push(isUrdu ? 'استاد کا تصادم' : 'Teacher clash');
-        if (other.classId === p.classId) reasons.push(isUrdu ? 'کلاس کا تصادم' : 'Class clash');
-        if (p.roomNo && other.roomNo && other.roomNo.trim().toLowerCase() === p.roomNo.trim().toLowerCase()) {
-          reasons.push(isUrdu ? 'کمرے کا تصادم' : 'Room clash');
-        }
+        if (other.id === p.id) return;
+        const clash = findClash(p, [other], p.id);
+        if (!clash.hasClash || clash.clashType === 'time') return;
+        if (clash.clashType === 'teacher') reasons.push(isUrdu ? 'استاد کا تصادم' : 'Teacher clash');
+        if (clash.clashType === 'class') reasons.push(isUrdu ? 'کلاس کا تصادم' : 'Class clash');
+        if (clash.clashType === 'room') reasons.push(isUrdu ? 'کمرے کا تصادم' : 'Room clash');
       });
       if (reasons.length > 0) map.set(p.id, Array.from(new Set(reasons)));
     });
@@ -233,10 +212,17 @@ export const TimetableScheduleView: React.FC = () => {
       return;
     }
 
+    // Sweep B: strict HH:MM times with end after start.
+    const timeCheck = validatePeriodTimes(formData.startTime, formData.endTime);
+    if (!timeCheck.ok) {
+      setClashError(timeCheck.error || 'Invalid period time.');
+      return;
+    }
+
     const normalizedForm = {
       ...formData,
       classId: cls.id,
-      className: cls.section ? `${cls.name} - ${cls.section}` : cls.name,
+      className: classDisplayName(cls),
       teacherId: tch.id,
       teacherName: tch.fullName,
       subjectName: formData.subjectName.trim(),
@@ -254,7 +240,12 @@ export const TimetableScheduleView: React.FC = () => {
       id: editingPeriodId || `tp_${Date.now()}`,
     };
 
-    dataService.saveTimetablePeriod(periodToSave);
+    try {
+      dataService.saveTimetablePeriod(periodToSave);
+    } catch (err) {
+      setClashError(err instanceof Error ? err.message : 'Could not save period.');
+      return;
+    }
     if (selectedClassId !== 'all' && selectedClassId !== periodToSave.classId) {
       setSelectedClassId('all');
     }
@@ -275,43 +266,59 @@ export const TimetableScheduleView: React.FC = () => {
     }
   };
 
-  // Multi-Class Batch Scheduler Execution
+  // Multi-Class Batch Scheduler Execution — Sweep B: plan and
+  // validate the whole batch first (against the existing timetable
+  // and within the batch itself); exact duplicates and clashes are
+  // skipped with reasons instead of being saved blindly.
   const handleSaveBatch = (e: React.FormEvent) => {
     e.preventDefault();
     const tch = teachers.find(t => t.id === batchTeacherId);
-    let createdCount = 0;
+    if (!tch) {
+      setBatchSuccessMsg(isEn ? 'Please select a teacher first.' : 'براہ کرم پہلے استاد منتخب کریں۔');
+      return;
+    }
 
+    const candidates: TimetablePeriod[] = [];
     DAYS_OF_WEEK.forEach(day => {
-      batchRows.forEach(row => {
+      batchRows.forEach((row, rowIdx) => {
         const cls = classes.find(c => c.id === row.classId);
-        const period: TimetablePeriod = {
-          id: `tp_batch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        candidates.push({
+          id: `tp_batch_${Date.now()}_${day}_${rowIdx}_${Math.random().toString(36).slice(2, 6)}`,
           classId: row.classId,
-          className: cls ? `${cls.name} - ${cls.section}` : 'Class',
-          subjectName: row.subjectName,
+          className: classDisplayName(cls) || 'Class',
+          subjectName: row.subjectName.trim(),
           teacherId: batchTeacherId,
-          teacherName: tch?.fullName || 'Faculty Member',
+          teacherName: tch.fullName,
           dayOfWeek: day,
           periodNumber: row.periodNumber,
           startTime: row.startTime,
           endTime: row.endTime,
           roomNo: row.roomNo,
-        };
-        dataService.saveTimetablePeriod(period);
-        createdCount++;
+        });
       });
     });
 
+    const plan = planBatchPeriods(candidates, dataService.getTimetablePeriods());
+    plan.toCreate.forEach((period) => dataService.saveTimetablePeriod(period));
     setPeriods(dataService.getTimetablePeriods());
+
+    const createdCount = plan.toCreate.length;
+    const skippedCount = plan.skipped.length;
+    const skipDetail = plan.skipped
+      .slice(0, 3)
+      .map((sk) => `${sk.period.dayOfWeek} P${sk.period.periodNumber} (${sk.period.className}): ${sk.reason}`)
+      .join(' ');
     setBatchSuccessMsg(
       isEn
-        ? `Successfully generated ${createdCount} periods across ${batchRows.length} classes for ${tch?.fullName || 'Teacher'}!`
-        : `${tch?.fullName || 'استاد'} کے لیے ${batchRows.length} کلاسز میں کامیابی سے ${createdCount} پیریڈز شیڈول ہو گئے!`
+        ? `Created ${createdCount} periods for ${tch.fullName}${skippedCount > 0 ? `; skipped ${skippedCount} (duplicates/clashes). ${skipDetail}` : ' — no clashes.'}`
+        : `${tch.fullName} کے لیے ${createdCount} پیریڈز بن گئے${skippedCount > 0 ? `؛ ${skippedCount} چھوڑے گئے (ڈپلیکیٹ/تصادم)۔ ${skipDetail}` : ' — کوئی تصادم نہیں۔'}`
     );
-    setTimeout(() => {
-      setBatchModalOpen(false);
-      setBatchSuccessMsg('');
-    }, 1200);
+    if (skippedCount === 0) {
+      setTimeout(() => {
+        setBatchModalOpen(false);
+        setBatchSuccessMsg('');
+      }, 1200);
+    }
   };
 
   return (
@@ -867,7 +874,7 @@ export const TimetableScheduleView: React.FC = () => {
                       >
                         {classes.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.name} - {c.section}
+                            {classDisplayName(c)}
                           </option>
                         ))}
                       </select>

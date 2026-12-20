@@ -158,7 +158,9 @@ describe('grids, forms, charts and touch targets', () => {
   });
 
   it('salary + certificate form grids stack on mobile', () => {
-    expect(read('components/salaries/SalariesView.tsx')).toContain('grid-cols-1 sm:grid-cols-3');
+    // Sweep B added a 4th salary field (advance recovery): the guard
+    // is the mobile stacking (grid-cols-1 base), not the column count.
+    expect(read('components/salaries/SalariesView.tsx')).toMatch(/grid-cols-1 sm:grid-cols-\d/);
     expect(read('components/certificates/CertificatesAndDatesheetsView.tsx')).toContain('grid-cols-1 sm:grid-cols-3');
   });
 
