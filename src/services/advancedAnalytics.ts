@@ -349,6 +349,10 @@ export interface FeeReminder {
   resolvedAt?: string;
   /** Period key (YYYY-MM) the reminder was generated for — dedupe anchor. */
   forPeriod: string;
+  /** Last WhatsApp send failure detail; cleared on a successful send. */
+  lastError?: string;
+  /** Meta message id of the successful WhatsApp send. */
+  waMessageId?: string;
 }
 
 export const DEFAULT_REMINDER_TEMPLATE =
@@ -450,6 +454,28 @@ export function updateReminderStatus(
     }
     if (status === 'pending') return { ...r, status, snoozeUntil: undefined, resolvedAt: undefined };
     return { ...r, status, resolvedAt: now };
+  });
+}
+
+/**
+ * Apply a real WhatsApp send outcome to the reminder queue: a
+ * successful send marks the reminder Sent (with Meta's message id);
+ * a failure keeps it queued and records the error so the admin sees
+ * why instead of a fake "sent".
+ */
+export function applyReminderSendResult(
+  queue: FeeReminder[],
+  id: string,
+  result: { ok: boolean; error?: string; messageId?: string | null },
+  nowIso?: string
+): FeeReminder[] {
+  const now = nowIso || new Date().toISOString();
+  return queue.map((r) => {
+    if (r.id !== id) return r;
+    if (result.ok) {
+      return { ...r, status: 'sent' as ReminderStatus, resolvedAt: now, lastError: undefined, waMessageId: result.messageId || undefined };
+    }
+    return { ...r, lastError: result.error || 'WhatsApp send failed' };
   });
 }
 

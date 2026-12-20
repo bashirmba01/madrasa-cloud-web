@@ -41,6 +41,8 @@ import {
   Mic,
   RefreshCw,
   ClipboardCheck,
+  MessageCircle,
+  Send,
 } from 'lucide-react';
 import { MadrasaSettings, User, ChallanConfig, InstituteMode } from '../../types';
 import { dataService } from '../../services/dataService';
@@ -415,6 +417,68 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const res = dataService.clearStaffPin(username);
     setPinMsg({ ok: res.success, text: res.message });
     if (res.success) refreshStaffPins();
+  };
+
+  // WhatsApp Cloud API alerts (Admin only; Settings is admin-gated).
+  // Own save path: the token field never echoes the saved value, and
+  // a blank token on save keeps the stored one (dataService rule).
+  const [waForm, setWaForm] = useState(() => {
+    const s = dataService.getSettings();
+    return {
+      waEnabled: !!s.waEnabled,
+      waPhoneNumberId: s.waPhoneNumberId || '',
+      waAccessToken: '',
+      waTemplateName: s.waTemplateName || '',
+      waTemplateLang: s.waTemplateLang || 'en_US',
+    };
+  });
+  const [waHasToken, setWaHasToken] = useState(() => !!String(dataService.getSettings().waAccessToken || '').trim());
+  const [waMsg, setWaMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [waTestPhone, setWaTestPhone] = useState('');
+  const [waSending, setWaSending] = useState(false);
+  const [waTestResult, setWaTestResult] = useState('');
+  const [waLog, setWaLog] = useState(() => dataService.getWhatsAppLog());
+  const handleSaveWhatsApp = () => {
+    const saved = dataService.updateSettings({
+      waEnabled: waForm.waEnabled,
+      waPhoneNumberId: waForm.waPhoneNumberId.trim(),
+      waAccessToken: waForm.waAccessToken,
+      waTemplateName: waForm.waTemplateName.trim(),
+      waTemplateLang: waForm.waTemplateLang.trim() || 'en_US',
+    });
+    setWaHasToken(!!String(saved.waAccessToken || '').trim());
+    setWaForm((prev) => ({ ...prev, waAccessToken: '' }));
+    // Keep the main settings form in sync so a later full-form save
+    // cannot write stale WhatsApp values back over these.
+    setFormData((prev) => ({
+      ...prev,
+      waEnabled: saved.waEnabled,
+      waPhoneNumberId: saved.waPhoneNumberId,
+      waAccessToken: saved.waAccessToken,
+      waTemplateName: saved.waTemplateName,
+      waTemplateLang: saved.waTemplateLang,
+    }));
+    setWaMsg({ ok: true, text: isEn ? 'WhatsApp alert settings saved.' : 'WhatsApp alert settings save ho gayin.' });
+  };
+  const handleWhatsAppTest = async () => {
+    const phone = waTestPhone.trim();
+    if (!phone) {
+      setWaTestResult(isEn ? 'Enter a recipient number first (e.g. 0300-1234567).' : 'Pehle recipient number likhein (masalan 0300-1234567).');
+      return;
+    }
+    setWaSending(true);
+    setWaTestResult('');
+    try {
+      const result = await dataService.sendWhatsAppAlert(phone, isEn ? 'Test message from your school software.' : 'Aapke school software se test message.', { kind: 'test' });
+      setWaLog(dataService.getWhatsAppLog());
+      setWaTestResult(
+        result.ok
+          ? `status: sent · provider: whatsapp-cloud · to: ${result.to || ''}${result.messageId ? ` · messageId: ${result.messageId}` : ''}`
+          : `status: failed · ${result.error || 'WhatsApp send failed'}`
+      );
+    } finally {
+      setWaSending(false);
+    }
   };
   const [credErrorMsg, setCredErrorMsg] = useState('');
   const [isUpdatingCreds, setIsUpdatingCreds] = useState(false);
@@ -3641,6 +3705,151 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 ))}
                 {staffPinList.length === 0 && (
                   <p className="text-xs text-stone-500 dark:text-stone-400">{isEn ? 'No staff accounts found.' : 'کوئی اسٹاف اکاؤنٹ نہیں ملا۔'}</p>
+                )}
+              </div>
+            </div>
+
+            {/* WhatsApp Cloud API Alerts Card */}
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-stone-50 to-emerald-50/40 dark:from-stone-800/80 dark:to-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/60 shadow-xs space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-emerald-200/60 dark:border-emerald-800/40">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                    <MessageCircle className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-sm text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                      {isEn ? 'WhatsApp Alerts' : 'WhatsApp Alerts (Paighamat)'}
+                      <span className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 font-mono font-bold">
+                        Meta Cloud API
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      {isEn
+                        ? 'Send fee reminders and alerts to parents on WhatsApp. Needs a Meta WhatsApp number, Phone Number ID and a permanent access token. Template messages deliver anytime; plain text only within 24h of the parent\u2019s reply.'
+                        : 'Parents ko WhatsApp par fee reminders aur alerts bhejein. Is ke liye Meta WhatsApp number, Phone Number ID aur permanent access token chahiye. Template message har waqt jata hai; aam text sirf parent ke reply ke 24 ghante ke andar.'}
+                    </p>
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs font-bold text-stone-700 dark:text-stone-200 cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={waForm.waEnabled}
+                    onChange={(e) => setWaForm((p) => ({ ...p, waEnabled: e.target.checked }))}
+                    className="h-4 w-4 accent-emerald-600"
+                  />
+                  {isEn ? 'Enabled' : 'On karein'}
+                </label>
+              </div>
+
+              {waMsg && (
+                <div className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${waMsg.ok ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200' : 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200'}`}>
+                  {waMsg.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
+                  {waMsg.text}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-stone-600 dark:text-stone-300 block mb-1">{isEn ? 'Phone Number ID' : 'Phone Number ID (Meta se)'}</label>
+                  <input
+                    type="text"
+                    value={waForm.waPhoneNumberId}
+                    onChange={(e) => setWaForm((p) => ({ ...p, waPhoneNumberId: e.target.value }))}
+                    placeholder="1556184207572600"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-xs font-mono text-stone-900 dark:text-stone-100"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-stone-600 dark:text-stone-300 block mb-1">{isEn ? 'Access Token' : 'Access Token (khufiya)'}</label>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={waForm.waAccessToken}
+                    onChange={(e) => setWaForm((p) => ({ ...p, waAccessToken: e.target.value }))}
+                    placeholder={waHasToken ? (isEn ? 'Token saved \u2713 — leave blank to keep' : 'Token save hai \u2713 — khali chhorein to wahi rahega') : 'EAA...'}
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-xs font-mono text-stone-900 dark:text-stone-100"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-stone-600 dark:text-stone-300 block mb-1">{isEn ? 'Template name' : 'Template ka naam'}</label>
+                  <input
+                    type="text"
+                    value={waForm.waTemplateName}
+                    onChange={(e) => setWaForm((p) => ({ ...p, waTemplateName: e.target.value }))}
+                    placeholder="hello_world"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-xs font-mono text-stone-900 dark:text-stone-100"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-stone-600 dark:text-stone-300 block mb-1">{isEn ? 'Template language' : 'Template ki zuban'}</label>
+                  <input
+                    type="text"
+                    value={waForm.waTemplateLang}
+                    onChange={(e) => setWaForm((p) => ({ ...p, waTemplateLang: e.target.value }))}
+                    placeholder="en_US"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-xs font-mono text-stone-900 dark:text-stone-100"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveWhatsApp}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer"
+                >
+                  <Save className="h-4 w-4" />
+                  {isEn ? 'Save WhatsApp Settings' : 'WhatsApp Settings Save Karein'}
+                </button>
+                <span className="text-[10px] text-stone-400">
+                  {waHasToken
+                    ? (isEn ? 'A token is saved. Saving with the token field blank keeps it.' : 'Token save hai. Token wala khana khali rakh kar save karne se wahi token rahega.')
+                    : (isEn ? 'No token saved yet.' : 'Abhi token save nahi hai.')}
+                </span>
+              </div>
+
+              <div className="pt-3 border-t border-emerald-200/60 dark:border-emerald-800/40 space-y-2">
+                <p className="text-[11px] font-bold text-stone-600 dark:text-stone-300">{isEn ? 'Send test message' : 'Test message bhejein'}</p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={waTestPhone}
+                    onChange={(e) => setWaTestPhone(e.target.value)}
+                    placeholder="0300-1234567"
+                    aria-label={isEn ? 'Test recipient phone' : 'Test number'}
+                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-xs font-mono text-stone-900 dark:text-stone-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleWhatsAppTest}
+                    disabled={waSending}
+                    className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                  >
+                    <Send className="h-4 w-4" />
+                    {waSending ? (isEn ? 'Sending…' : 'Bhej raha hai…') : (isEn ? 'Send Test' : 'Test Bhejein')}
+                  </button>
+                </div>
+                {waTestResult && (
+                  <p className="text-[11px] font-mono break-all text-stone-600 dark:text-stone-300">{waTestResult}</p>
+                )}
+              </div>
+
+              <div className="pt-3 border-t border-emerald-200/60 dark:border-emerald-800/40 space-y-2">
+                <p className="text-[11px] font-bold text-stone-600 dark:text-stone-300">{isEn ? `WhatsApp message log (${waLog.length})` : `WhatsApp message log (${waLog.length})`}</p>
+                {waLog.length === 0 ? (
+                  <p className="text-xs text-stone-500 dark:text-stone-400">{isEn ? 'No WhatsApp messages sent yet.' : 'Abhi koi WhatsApp message nahi bheja gaya.'}</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                    {waLog.slice(0, 20).map((entry) => (
+                      <div key={entry.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 p-2.5 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-[11px]">
+                        <span className={`px-2 py-0.5 rounded-full font-bold ${entry.status === 'sent' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200'}`}>{entry.status}</span>
+                        <span className="font-mono font-bold text-stone-800 dark:text-stone-200">{entry.to}</span>
+                        <span className="text-stone-400">{entry.provider} · {entry.template} · {entry.kind}</span>
+                        <span className="text-stone-400">{new Date(entry.at).toLocaleString()}</span>
+                        {entry.error && <span className="text-rose-600 dark:text-rose-400 break-all">{entry.error}</span>}
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             </div>

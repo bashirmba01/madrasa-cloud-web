@@ -394,6 +394,13 @@ export interface MadrasaSettings {
   setupCompleted?: boolean;
   lastAdmissionSeq?: number;
   legacyCleanupDone?: boolean;
+  // WhatsApp Cloud API alerts (Meta). The token is a secret: masked in
+  // Settings, redacted in backup exports, preserved across cloud pulls.
+  waEnabled?: boolean;
+  waPhoneNumberId?: string;
+  waAccessToken?: string;
+  waTemplateName?: string;
+  waTemplateLang?: string;
 }
 
 export interface SchoolNotice {

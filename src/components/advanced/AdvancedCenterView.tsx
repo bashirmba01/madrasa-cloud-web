@@ -29,12 +29,14 @@ import {
   suggestTimetableFixes,
   teacherWorkloads,
   updateReminderStatus,
+  applyReminderSendResult,
   BULK_MESSAGE_TEMPLATES,
   DEFAULT_REMINDER_TEMPLATE,
   FeeReminder,
   PromotionPlan,
 } from '../../services/advancedAnalytics';
 import { formatCurrency } from '../../utils/formatters';
+import { isWhatsAppEnabled } from '../../services/whatsapp';
 import { useLanguage } from '../../context/LanguageContext';
 
 interface AdvancedCenterViewProps {
@@ -91,6 +93,26 @@ export const AdvancedCenterView: React.FC<AdvancedCenterViewProps> = ({ students
     setQueue(q);
     dataService.saveFeeReminderQueue(q);
     bump(msg);
+  };
+
+  // WhatsApp Cloud API: when configured in Settings, "Send" really
+  // sends; the reminder is marked Sent only on Meta's ok. Failures
+  // stay queued with the error shown on the row.
+  const waEnabled = isWhatsAppEnabled(dataService.getSettings());
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const sendReminderWhatsApp = async (q: FeeReminder) => {
+    setSendingId(q.id);
+    try {
+      const result = await dataService.sendWhatsAppAlert(q.guardianPhone, q.message, { kind: 'fee_reminder' });
+      persistQueue(
+        applyReminderSendResult(queue, q.id, result),
+        result.ok
+          ? (isEn ? `WhatsApp reminder sent to ${q.studentName}.` : `${q.studentName} ko WhatsApp reminder bhej diya gaya.`)
+          : (isEn ? `WhatsApp send failed: ${result.error || 'unknown error'}` : `WhatsApp send nahi hua: ${result.error || 'unknown error'}`)
+      );
+    } finally {
+      setSendingId(null);
+    }
   };
 
   const generateReminders = () => {
@@ -384,8 +406,17 @@ export const AdvancedCenterView: React.FC<AdvancedCenterViewProps> = ({ students
           <div className="bg-white dark:bg-stone-900 rounded-2xl p-4 border border-stone-200 dark:border-stone-800 space-y-3">
             <h3 className="font-bold text-sm text-stone-900 dark:text-stone-100 flex items-center gap-2">
               <Send className="h-4 w-4 text-emerald-600" />
-              {isEn ? 'Reminder Queue (in-app — office sends manually)' : 'ریمائنڈر قطار'}
+              {waEnabled
+                ? (isEn ? 'Reminder Queue (WhatsApp sending ON)' : 'Reminder Queue (WhatsApp send ON hai)')
+                : (isEn ? 'Reminder Queue (in-app — office sends manually)' : 'ریمائنڈر قطار')}
             </h3>
+            {!waEnabled && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400 font-bold">
+                {isEn
+                  ? 'WhatsApp sending is off — turn it on in Settings → WhatsApp Alerts to send for real. "Mark Sent" only records that the office sent it manually.'
+                  : 'WhatsApp sending off hai — asal send ke liye Settings → WhatsApp Alerts se on karein. "Mark Sent" sirf ye nishan lagata hai ke office ne khud bheja.'}
+              </p>
+            )}
             <textarea
               value={template}
               onChange={(e) => setTemplate(e.target.value)}
@@ -413,8 +444,15 @@ export const AdvancedCenterView: React.FC<AdvancedCenterViewProps> = ({ students
                       {q.status === 'snoozed' && <span className="text-amber-600 font-bold">Snoozed</span>}
                     </div>
                     <p className="text-stone-600 dark:text-stone-300">{q.message}</p>
+                    {q.lastError && (
+                      <p className="text-rose-600 dark:text-rose-400 font-bold break-all">{isEn ? 'Last send failed: ' : 'Aakhri send nahi hua: '}{q.lastError}</p>
+                    )}
                     <div className="flex gap-2">
-                      <button type="button" onClick={() => persistQueue(updateReminderStatus(queue, q.id, 'sent'), isEn ? 'Marked as sent.' : 'بھیجا ہوا نشان زد۔')} className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer flex items-center gap-1"><Check className="h-3 w-3" />{isEn ? 'Mark Sent' : 'بھیج دیا'}</button>
+                      {waEnabled ? (
+                        <button type="button" disabled={sendingId === q.id} onClick={() => sendReminderWhatsApp(q)} className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer flex items-center gap-1 disabled:opacity-50"><Send className="h-3 w-3" />{sendingId === q.id ? (isEn ? 'Sending…' : 'Bhej raha hai…') : (isEn ? 'Send via WhatsApp' : 'WhatsApp se Bhejein')}</button>
+                      ) : (
+                        <button type="button" onClick={() => persistQueue(updateReminderStatus(queue, q.id, 'sent'), isEn ? 'Marked as sent.' : 'بھیجا ہوا نشان زد۔')} className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer flex items-center gap-1"><Check className="h-3 w-3" />{isEn ? 'Mark Sent' : 'بھیج دیا'}</button>
+                      )}
                       <button type="button" onClick={() => persistQueue(updateReminderStatus(queue, q.id, 'snoozed', { snoozeDays: 3 }), isEn ? 'Snoozed for 3 days.' : '3 دن کے لیے مؤخر۔')} className="px-3 py-1 rounded-lg bg-stone-100 dark:bg-stone-800 font-bold cursor-pointer">{isEn ? 'Snooze 3d' : 'مؤخر'}</button>
                       <button type="button" onClick={() => persistQueue(updateReminderStatus(queue, q.id, 'dismissed'), isEn ? 'Dismissed.' : 'خارج کر دیا۔')} className="px-3 py-1 rounded-lg bg-stone-100 dark:bg-stone-800 font-bold cursor-pointer">{isEn ? 'Dismiss' : 'خارج'}</button>
                     </div>
