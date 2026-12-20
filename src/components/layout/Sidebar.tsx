@@ -172,17 +172,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       style={sidebarBg.cssVars as React.CSSProperties}
       className={`dark awais-sidebar-art no-print hidden md:flex flex-col ${collapsed ? 'w-[76px]' : 'w-72'} h-screen sticky top-0 z-30 transition-[width] duration-300 ease-out select-none relative overflow-visible`}
     >
-      {/* Brand-name watermark (brand background mode) */}
-      {sidebarBg.watermark && !collapsed && (
-        <div
-          aria-hidden="true"
-          className="sidebar-bg-watermark"
-          style={{ opacity: sidebarWatermarkOpacity(sidebarBg.visibility) }}
-        >
-          {sidebarBg.watermark}
-        </div>
-      )}
-
       {/* Brand Header */}
       <div className="p-4 sm:p-5 border-b border-stone-100 dark:border-emerald-950/80 relative z-10">
         <div className="flex items-center gap-3">
@@ -252,8 +241,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Navigation Groups */}
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4 relative z-10">
+      {/* Navigation Groups. The watermark is anchored to THIS zone
+          (the flex-1 nav area above the Campus Cloud card + footer),
+          not to the aside bottom — anchoring it to the aside bottom
+          buried it behind the footer card (only letter tops showed).
+          Nav items scroll over it (z-10); a spacer at the end of the
+          scroll content lets the last items scroll clear so the full
+          watermark is visible, matching the Settings preview. */}
+      <div className="sidebar-nav-zone relative flex-1 min-h-0 z-10">
+        {sidebarBg.watermark && !collapsed && (
+          <div
+            aria-hidden="true"
+            className="sidebar-bg-watermark"
+            style={{ opacity: sidebarWatermarkOpacity(sidebarBg.visibility) }}
+          >
+            {sidebarBg.watermark}
+          </div>
+        )}
+        <div className="absolute inset-0 overflow-y-auto px-3 py-3 space-y-4 z-10">
         {sections.map((section, sIndex) => (
           <div key={sIndex} className="space-y-1">
             {!collapsed ? (
@@ -323,6 +328,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             })}
           </div>
         ))}
+        {/* Scroll-clearance spacer so the full watermark shows above
+            the footer card when the nav is scrolled to the bottom. */}
+        {sidebarBg.watermark && !collapsed && (
+          <div aria-hidden="true" className="sidebar-watermark-spacer h-48 shrink-0" />
+        )}
+        </div>
       </div>
 
       {/* Tokari-style Compact Campus Fee & Sync Wallet Pill */}
