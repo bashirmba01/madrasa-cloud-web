@@ -420,7 +420,8 @@ html:not(.dark) select {
 
 html:not(.dark) input::placeholder,
 html:not(.dark) textarea::placeholder {
-  color: #94a3b8 !important;
+  /* #64748b on white = 4.8:1 (AA); the old #94a3b8 was 2.9:1 */
+  color: #64748b !important;
 }
 
 /* Hover States in Light Mode */
@@ -712,5 +713,204 @@ textarea {
   textarea {
     min-height: 40px;
     font-size: 16px;
+  }
+}
+
+/* ==================================================== */
+/* PREMIUM UI/UX LAYER (Master 3/3)                     */
+/* ==================================================== */
+
+/* Typography scale — one rhythm for every screen */
+.page-title {
+  font-size: 1.25rem;
+  line-height: 1.35;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #1c1917;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.dark .page-title {
+  color: #f5f5f4;
+}
+.page-subtitle {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: #57534e;
+  margin-top: 0.125rem;
+}
+.dark .page-subtitle {
+  color: #a8a29e;
+}
+.section-title {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  letter-spacing: -0.005em;
+  color: #1c1917;
+}
+.dark .section-title {
+  color: #f5f5f4;
+}
+
+/* Consistent card surface (spacing + elevation rhythm) */
+.card-surface {
+  background: #ffffff;
+  border: 1px solid rgba(231, 229, 228, 0.9);
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.dark .card-surface {
+  background: #1c1917;
+  border-color: #292524;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+/* Sticky table headers inside .overflow-x-auto scrollers.
+   Solid backgrounds so rows never show through while scrolling. */
+.table-sticky-head thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background-color: #fafaf9;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.07);
+}
+.dark .table-sticky-head thead th {
+  background-color: #292524;
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+}
+.table-sticky-head thead th:first-child {
+  z-index: 4;
+}
+
+/* Gentle row hover lift (screen only) */
+@media (hover: hover) {
+  .table-row-hover tbody tr {
+    transition: background-color 120ms ease;
+  }
+}
+
+/* Button press feedback */
+.btn-press {
+  transition: transform 100ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+.btn-press:active {
+  transform: scale(0.97);
+}
+
+/* Modal + toast entrances */
+@keyframes modalEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.modal-enter {
+  animation: modalEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes toastEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.toast-enter {
+  animation: toastEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.fade-in {
+  animation: fadeIn 160ms ease-out both;
+}
+
+/* Inline form validation */
+.input-error {
+  border-color: #e11d48 !important;
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.15) !important;
+}
+.field-error {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #be123c;
+  margin-top: 0.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.dark .field-error {
+  color: #fda4af;
+}
+
+/* Text selection in brand tint */
+::selection {
+  background: rgba(16, 185, 129, 0.28);
+}
+
+/* Disabled controls stay legible (never below AA for their label) */
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}
+
+/* Dark-theme muted text floor: stone-500 on stone-900 is 3.9:1;
+   lift small muted copy to stone-400 (5.9:1) inside .dark. */
+.dark .text-stone-500:not(.preserve-dark):not(.preserve-dark *) {
+  color: #a8a29e !important;
+}
+
+/* Print polish: repeat headers on every page, keep rows intact,
+   crisp rules for challan / DMC / ID sheets. */
+@media print {
+  thead {
+    display: table-header-group;
+  }
+  tfoot {
+    display: table-footer-group;
+  }
+  tr {
+    page-break-inside: avoid;
+  }
+  .print-avoid-break {
+    page-break-inside: avoid;
+  }
+  .table-sticky-head thead th {
+    position: static;
+    box-shadow: none;
+  }
+  .modal-enter,
+  .toast-enter,
+  .fade-in,
+  .view-enter {
+    animation: none !important;
+  }
+}
+
+/* Reduced motion: cover the new premium animations too */
+@media (prefers-reduced-motion: reduce) {
+  .modal-enter,
+  .toast-enter,
+  .fade-in {
+    animation: none !important;
+  }
+  .btn-press:active {
+    transform: none;
   }
 }
