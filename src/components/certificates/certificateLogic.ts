@@ -12,6 +12,8 @@
  *   disagreed with the date, and overlapping room/invigilator/class slots.
  */
 
+import { gradeForPercentage } from '../../services/examEngine';
+
 export interface MarkRow {
   subject: string;
   subjectUrdu?: string;
@@ -21,14 +23,11 @@ export interface MarkRow {
   remarks?: string;
 }
 
-/** Grade bands used by the DMC print engine (kept identical). */
+/** Grade bands used by the DMC print engine — delegates to the
+ * exam engine so the scale can never drift from Marks Sheet/DMC. */
 export function gradeFromPercentage(pct: number): string {
   if (!Number.isFinite(pct)) return '—';
-  if (pct >= 85) return 'A+';
-  if (pct >= 75) return 'A';
-  if (pct >= 65) return 'B';
-  if (pct >= 50) return 'C';
-  return 'F';
+  return gradeForPercentage(pct);
 }
 
 export function subjectPercentage(row: Pick<MarkRow, 'totalMarks' | 'obtainedMarks'>): number | null {
