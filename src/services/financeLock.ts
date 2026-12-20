@@ -1,3 +1,5 @@
+import { verifySecret } from '../utils/secretHash';
+
 /**
  * Finance PIN lock — single unlock state for every finance surface
  * (Dashboard figures, Accounts & Ledger, Salaries, Reports, Family
@@ -167,6 +169,41 @@ export function mergeSettingsSecrets<T extends Record<string, any>>(incoming: T,
     }
   }
   return out as T;
+}
+
+export type FinancePinResetError =
+  | 'not_admin'
+  | 'admin_password_required'
+  | 'admin_password_wrong'
+  | 'new_invalid'
+  | 'confirm_mismatch';
+
+/**
+ * Forgotten-PIN recovery decision. Changing the PIN normally requires
+ * the current PIN (changeFinancialPin), and backups redact the PIN
+ * hash, so without this path a forgotten PIN locked a school out of
+ * its finance figures forever. The recovery proof is the Admin
+ * account password, verified against the stored admin credential
+ * hash with the same verifier admin login uses — a teacher/student
+ * session, or an admin session that cannot produce the password,
+ * can never reset. Pure: callers persist + audit-log on ok.
+ */
+export function evaluateFinancePinReset(input: {
+  role: string | null | undefined;
+  storedAdminPassword: string | null | undefined;
+  adminPassword: string;
+  newPin: string;
+  confirmPin: string;
+}): { ok: true } | { ok: false; error: FinancePinResetError } {
+  if (input.role !== 'admin') return { ok: false, error: 'not_admin' };
+  const next = (input.newPin || '').trim();
+  if (!/^\d{4,8}$/.test(next)) return { ok: false, error: 'new_invalid' };
+  if ((input.confirmPin || '').trim() !== next) return { ok: false, error: 'confirm_mismatch' };
+  const candidate = input.adminPassword || '';
+  if (!candidate.trim()) return { ok: false, error: 'admin_password_required' };
+  const stored = String(input.storedAdminPassword || '');
+  if (!stored || !verifySecret(stored, candidate)) return { ok: false, error: 'admin_password_wrong' };
+  return { ok: true };
 }
 
 /** Empty-state label for the Class-wise Dues card. While locked the

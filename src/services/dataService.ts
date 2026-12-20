@@ -34,7 +34,7 @@ import {
 } from '../types';
 import { CLOUD_BACKEND_URL, apiUrl, authHeaders, captureTenantToken, clearTenantToken, getTenantDomain, getTenantSlug, getTenantToken, isCloudSaasMode } from '../utils/apiConfig';
 import { getLocalTodayIso, toLocalIsoDate } from '../utils/formatters';
-import { financeSessionStamp, lockFinance, mergeSettingsSecrets } from './financeLock';
+import { evaluateFinancePinReset, financeSessionStamp, lockFinance, mergeSettingsSecrets, type FinancePinResetError } from './financeLock';
 import {
   INITIAL_SETTINGS,
   INITIAL_USERS,
@@ -1300,6 +1300,43 @@ class DataService {
       if (!this.verifyFinancialPin(currentPin)) return { ok: false, error: 'current_wrong' };
     }
     this.updateSettings({ financialPin: hashSecret(next) });
+    return { ok: true };
+  }
+
+  /**
+   * Forgotten-PIN recovery: the logged-in Admin re-enters the Admin
+   * account password (verified against the stored admin credential
+   * hash, same verifier as admin login) and sets a new PIN. Wrong
+   * password or a non-admin session saves nothing. The reset is
+   * audit-logged and finance re-locks, so the new PIN must be used
+   * to open figures again.
+   */
+  resetFinancialPin(
+    adminPassword: string,
+    newPin: string,
+    confirmPin: string
+  ): { ok: boolean; error?: FinancePinResetError } {
+    const current = this.getCurrentUser();
+    const users = this.getUsers();
+    const adminRecord =
+      users.find((u) => current && u.id === current.id && u.role === 'admin') ||
+      users.find((u) => current && u.username.toLowerCase() === String(current.username || '').toLowerCase() && u.role === 'admin') ||
+      null;
+    const verdict = evaluateFinancePinReset({
+      role: current?.role,
+      storedAdminPassword: adminRecord?.password,
+      adminPassword,
+      newPin,
+      confirmPin,
+    });
+    if (!verdict.ok) return verdict;
+    this.updateSettings({ financialPin: hashSecret((newPin || '').trim()) });
+    lockFinance();
+    this.addAuditLog(
+      'Finance PIN Reset',
+      `Financial PIN reset by ${current?.username || 'admin'} after admin-password verification (forgotten-PIN recovery)`,
+      current?.username || 'Admin'
+    );
     return { ok: true };
   }
 
