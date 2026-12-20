@@ -34,7 +34,7 @@ import {
 } from '../types';
 import { CLOUD_BACKEND_URL, apiUrl, authHeaders, captureTenantToken, clearTenantToken, getTenantDomain, getTenantSlug, getTenantToken, isCloudSaasMode } from '../utils/apiConfig';
 import { getLocalTodayIso, toLocalIsoDate } from '../utils/formatters';
-import { mergeSettingsSecrets } from './financeLock';
+import { financeSessionStamp, lockFinance, mergeSettingsSecrets } from './financeLock';
 import {
   INITIAL_SETTINGS,
   INITIAL_USERS,
@@ -865,6 +865,9 @@ class DataService {
 
   /** Lock the stored session: password re-entry required before use. */
   private lockSession(u: User): null {
+    // Session rebuild (expiry / tenant switch): finance figures re-lock
+    // with the session — an unlock never survives into the next login.
+    lockFinance();
     try {
       localStorage.setItem(
         `${PREFIX}locked_session`,
@@ -1223,6 +1226,9 @@ class DataService {
   }
 
   logout(): void {
+    // Finance unlock dies with the login session: the next login must
+    // ask for the PIN again instead of inheriting open figures.
+    lockFinance();
     localStorage.removeItem(`${PREFIX}current_user`);
     if (isPrimaryTenant) localStorage.removeItem('madrasa_current_user');
     // Tenant sync credential goes with the session; local data stays
@@ -1246,6 +1252,8 @@ class DataService {
       this.setStorage('users', users);
     }
     const sessionUser: User = { ...found, password: '', tenantSlug: getTenantSlug(), sessionIssuedAt: Date.now() } as User;
+    // Account switch = new login session: finance figures start locked.
+    lockFinance();
     this.setStorage('current_user', sessionUser);
     try {
       localStorage.setItem('mba_school_last_tenant', getTenantSlug());
@@ -1256,6 +1264,14 @@ class DataService {
 
   hasFinancialPin(): boolean {
     return !!String(this.getSettings().financialPin || '').trim();
+  }
+
+  /** Stamp of the current login session, for binding finance unlocks
+   * to the session that earned them (null when nobody is logged in). */
+  getFinanceSessionStamp(): string | null {
+    const u = this.getCurrentUser() as (User & { sessionIssuedAt?: number }) | null;
+    if (!u) return null;
+    return financeSessionStamp({ tenantSlug: u.tenantSlug, username: u.username, sessionIssuedAt: u.sessionIssuedAt });
   }
 
   setFinancialPin(newPin: string): boolean {
@@ -1698,6 +1714,9 @@ class DataService {
     // tenant's portal and expires after 12 hours. A successful login
     // also marks this tenant as the profile's last active tenant and
     // clears any locked-session marker.
+    // A fresh login always starts with finance figures locked, even if
+    // the previous session unlocked them moments earlier.
+    lockFinance();
     this.setStorage('current_user', { ...user, password: '', tenantSlug: getTenantSlug(), sessionIssuedAt: Date.now() } as User);
     try {
       localStorage.setItem('mba_school_last_tenant', getTenantSlug());

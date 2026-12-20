@@ -3,6 +3,7 @@ import { Lock, ShieldCheck, EyeOff } from 'lucide-react';
 import { dataService } from '../../services/dataService';
 import {
   financeGateState,
+  readFinanceUnlockSession,
   readFinanceUnlockUntil,
   subscribeFinanceLock,
   unlockFinance,
@@ -23,8 +24,13 @@ export function useFinanceLock() {
     hasPin: dataService.hasFinancialPin(),
     unlockedUntil: readFinanceUnlockUntil(),
     now: Date.now(),
+    // The unlock counts only for the login session that earned it:
+    // logout -> re-login (or account/tenant switch) starts locked.
+    unlockStamp: readFinanceUnlockSession(),
+    sessionStamp: dataService.getFinanceSessionStamp(),
   });
-  return { state, locked: state !== 'unlocked', unlock: unlockFinance, lock: lockFinance };
+  const unlock = () => unlockFinance(Date.now(), dataService.getFinanceSessionStamp());
+  return { state, locked: state !== 'unlocked', unlock, lock: lockFinance };
 }
 
 /**
@@ -35,7 +41,7 @@ export function useFinanceLock() {
 export const FinancePinGate: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => {
   const { language } = useLanguage();
   const isEn = language === 'en';
-  const { state, locked } = useFinanceLock();
+  const { state, locked, unlock } = useFinanceLock();
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [error, setError] = useState('');
@@ -72,14 +78,14 @@ export const FinancePinGate: React.FC<{ title: string; children: React.ReactNode
         setError(isEn ? 'Could not save PIN. Please try again.' : 'پن محفوظ نہیں ہو سکا۔');
         return;
       }
-      unlockFinance();
+      unlock();
       setPin('');
       setConfirmPin('');
       setError('');
       return;
     }
     if (dataService.verifyFinancialPin(pin)) {
-      unlockFinance();
+      unlock();
       setPin('');
       setError('');
     } else {

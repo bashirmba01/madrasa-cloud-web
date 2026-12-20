@@ -7,7 +7,25 @@
  */
 
 export const FINANCE_UNLOCK_KEY = 'mba_finance_unlocked_until';
+export const FINANCE_UNLOCK_SESSION_KEY = 'mba_finance_unlock_session';
 export const FINANCE_UNLOCK_WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * Identity of one login session (tenant + user + issue time). An
+ * unlock is bound to the session that earned it: logout, a fresh
+ * login, an account switch or a tenant switch all mint a new stamp,
+ * so a leftover unlock from the previous session can never open
+ * figures in the new one. The 15-minute window applies only within
+ * the login session that unlocked.
+ */
+export function financeSessionStamp(
+  session: { tenantSlug?: string | null; username?: string | null; sessionIssuedAt?: number | null } | null | undefined
+): string | null {
+  if (!session) return null;
+  const issuedAt = Number(session.sessionIssuedAt) || 0;
+  if (!issuedAt) return null;
+  return `${session.tenantSlug || ''}|${session.username || ''}|${issuedAt}`;
+}
 
 export function financeUnlockUntil(now: number, windowMs: number = FINANCE_UNLOCK_WINDOW_MS): number {
   return now + Math.max(0, windowMs);
@@ -18,14 +36,23 @@ export function isFinanceUnlocked(unlockedUntil: number | null | undefined, now:
 }
 
 /** Finance data may render only when no PIN is set up yet handled by
- * the gate's setup flow, or the session is unlocked. */
+ * the gate's setup flow, or the session is unlocked. When a session
+ * stamp is supplied, the unlock must belong to that exact login
+ * session — an unlock left over from a previous login (logout ->
+ * re-login, account switch, tenant switch) never counts. */
 export function financeGateState(input: {
   hasPin: boolean;
   unlockedUntil: number | null | undefined;
   now: number;
+  unlockStamp?: string | null;
+  sessionStamp?: string | null;
 }): 'setup' | 'locked' | 'unlocked' {
   if (!input.hasPin) return 'setup';
-  return isFinanceUnlocked(input.unlockedUntil, input.now) ? 'unlocked' : 'locked';
+  if (!isFinanceUnlocked(input.unlockedUntil, input.now)) return 'locked';
+  if (input.sessionStamp !== undefined) {
+    if (!input.sessionStamp || input.unlockStamp !== input.sessionStamp) return 'locked';
+  }
+  return 'unlocked';
 }
 
 /** Mask a money amount while locked (keeps layout, hides value). */
@@ -52,6 +79,24 @@ export function writeFinanceUnlockUntil(until: number | null, storage?: Pick<Sto
   } catch {}
 }
 
+export function readFinanceUnlockSession(storage?: Pick<Storage, 'getItem'> | null): string | null {
+  try {
+    const raw = (storage ?? (typeof sessionStorage !== 'undefined' ? sessionStorage : null))?.getItem(FINANCE_UNLOCK_SESSION_KEY);
+    return raw ? String(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeFinanceUnlockSession(stamp: string | null, storage?: Pick<Storage, 'setItem' | 'removeItem'> | null): void {
+  try {
+    const store = storage ?? (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    if (!store) return;
+    if (stamp === null) store.removeItem(FINANCE_UNLOCK_SESSION_KEY);
+    else store.setItem(FINANCE_UNLOCK_SESSION_KEY, stamp);
+  } catch {}
+}
+
 type Listener = () => void;
 const listeners = new Set<Listener>();
 
@@ -68,15 +113,24 @@ export function notifyFinanceLockChanged(): void {
   });
 }
 
-export function unlockFinance(now: number = Date.now()): number {
+export function unlockFinance(
+  now: number = Date.now(),
+  stamp: string | null = null,
+  storage?: Pick<Storage, 'setItem' | 'removeItem'> | null
+): number {
   const until = financeUnlockUntil(now);
-  writeFinanceUnlockUntil(until);
+  writeFinanceUnlockUntil(until, storage);
+  writeFinanceUnlockSession(stamp, storage);
   notifyFinanceLockChanged();
   return until;
 }
 
-export function lockFinance(): void {
-  writeFinanceUnlockUntil(null);
+/** Re-lock everywhere and drop the session binding. Called on manual
+ * lock, logout, session lock (expiry / tenant switch), account switch
+ * and every fresh login, so figures never stay open across logins. */
+export function lockFinance(storage?: Pick<Storage, 'setItem' | 'removeItem'> | null): void {
+  writeFinanceUnlockUntil(null, storage);
+  writeFinanceUnlockSession(null, storage);
   notifyFinanceLockChanged();
 }
 

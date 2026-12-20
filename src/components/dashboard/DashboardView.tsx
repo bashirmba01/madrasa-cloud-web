@@ -111,7 +111,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Financial Privacy State: Locked by default
   const financeLock = useFinanceLock();
   const isAmountsVisible = !financeLock.locked;
-  const setIsAmountsVisible = (v: boolean) => { if (v) unlockFinance(); else lockFinance(); };
+  const setIsAmountsVisible = (v: boolean) => { if (v) unlockFinance(Date.now(), dataService.getFinanceSessionStamp()); else lockFinance(); };
   const [isPinModalOpen, setIsPinModalOpen] = useState<boolean>(false);
   const [pinInput, setPinInput] = useState<string>('');
   const [pinError, setPinError] = useState<string>('');

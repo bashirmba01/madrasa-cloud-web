@@ -9,6 +9,9 @@ import {
 import {
   RESTORE_FEEDBACK_KEY,
   RESTORE_RELOAD_DELAY_MS,
+  markRestoreFeedbackShown,
+  parseRestoreFeedbackRecord,
+  restoreFeedbackLifecycle,
   serializeRestoreFeedback,
   parseRestoreFeedback,
   backupSummaryText,
@@ -77,10 +80,60 @@ describe('retest2-2: backup restore banner survives reload', () => {
   it('Settings parks feedback before reload and re-shows it on mount', () => {
     const settings = readFileSync('src/components/settings/SettingsView.tsx', 'utf8');
     expect(settings).toContain('sessionStorage.setItem(RESTORE_FEEDBACK_KEY, serializeRestoreFeedback(');
-    expect(settings).toContain('parseRestoreFeedback(sessionStorage.getItem(RESTORE_FEEDBACK_KEY), Date.now())');
+    expect(settings).toContain('parseRestoreFeedbackRecord(sessionStorage.getItem(RESTORE_FEEDBACK_KEY), now)');
+    expect(settings).toContain('restoreFeedbackLifecycle(parked, RESTORE_PAGE_LOAD_ID, now)');
+    expect(settings).toContain('markRestoreFeedbackShown(parked, now, RESTORE_PAGE_LOAD_ID)');
     expect(settings).toContain('data-testid="restore-feedback"');
     expect(settings).toContain('window.setTimeout(() => window.location.reload(), RESTORE_RELOAD_DELAY_MS)');
     expect(RESTORE_FEEDBACK_KEY).toBe('mba_restore_feedback');
+  });
+
+  it('park -> pre-reload remount -> reload -> show -> clear lifecycle', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    };
+    const msg = backupSummaryText({ students: 23, teachers: 4, fees: 6, attendance: 5, transactions: 3 });
+    const t0 = 1_700_000_000_000;
+    const loadA = 'load-before-reload';
+    const loadB = 'load-after-reload';
+    const loadC = 'load-later';
+
+    // Mount handler mirrored from SettingsView: returns what to show.
+    const mount = (loadId: string, now: number) => {
+      const parked = parseRestoreFeedbackRecord(storage.getItem(RESTORE_FEEDBACK_KEY), now);
+      const { show, action } = restoreFeedbackLifecycle(parked, loadId, now);
+      if (action === 'clear') storage.removeItem(RESTORE_FEEDBACK_KEY);
+      else if (action === 'mark-shown' && parked) storage.setItem(RESTORE_FEEDBACK_KEY, markRestoreFeedbackShown(parked, now, loadId));
+      return show;
+    };
+
+    // Restore succeeds in load A: banner shown + parked for the reload.
+    storage.setItem(RESTORE_FEEDBACK_KEY, serializeRestoreFeedback({ ok: true, message: msg }, t0, loadA));
+
+    // Pre-reload remount (restore's data refresh remounts Settings):
+    // banner shows but the park must SURVIVE for the reload.
+    expect(mount(loadA, t0 + 500)?.message).toBe(msg);
+    expect(storage.getItem(RESTORE_FEEDBACK_KEY)).not.toBeNull();
+
+    // Reload -> load B: banner shows again and is marked shown.
+    expect(mount(loadB, t0 + 5000)?.message).toBe(msg);
+    const shown = parseRestoreFeedbackRecord(storage.getItem(RESTORE_FEEDBACK_KEY), t0 + 5000);
+    expect(shown?.shownLoadId).toBe(loadB);
+
+    // Remount within load B still shows it (not yet cleared).
+    expect(mount(loadB, t0 + 6000)?.message).toBe(msg);
+
+    // A later page load clears it instead of resurrecting the banner.
+    expect(mount(loadC, t0 + 7000)).toBeNull();
+    expect(storage.getItem(RESTORE_FEEDBACK_KEY)).toBeNull();
+
+    // Stale parks never show.
+    storage.setItem(RESTORE_FEEDBACK_KEY, serializeRestoreFeedback({ ok: true, message: msg }, t0, loadA));
+    expect(mount(loadB, t0 + 10 * 60 * 1000)).toBeNull();
+    expect(storage.getItem(RESTORE_FEEDBACK_KEY)).toBeNull();
   });
 });
 
