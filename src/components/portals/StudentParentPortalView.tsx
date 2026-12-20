@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
 import { portalAdvanceCreditLabel } from '../../services/feeEngine';
+import { buildReportCard, resultPct } from '../../services/advancedAnalytics';
 import { Student, StudentFee, AttendanceRecord, Result, StudentProgress, ChallanConfig, Exam, SchoolNotice, TimetablePeriod, HomeworkDiaryEntry, ExamDatesheetItem, SyllabusTopic } from '../../types';
 import { DmcCertificateModal } from '../print/DmcCertificateModal';
 import { SlipHeader } from '../print/SlipHeader';
@@ -118,6 +119,37 @@ export const StudentParentPortalView: React.FC = () => {
   // Modals
   const [activeChallan, setActiveChallan] = useState<StudentFee | null>(null);
   const [isDmcModalOpen, setIsDmcModalOpen] = useState(false);
+
+  // Report card (real subject-wise data for the selected exam)
+  const [reportExamId, setReportExamId] = useState<number | undefined>(undefined);
+  const examsWithResults = useMemo(() => {
+    const ids = new Set(studentResults.map((r) => r.examId));
+    return dataService.getExams().filter((e) => ids.has(e.id));
+  }, [studentResults, refreshTick]);
+  const reportExam =
+    examsWithResults.find((e) => e.id === reportExamId) ||
+    examsWithResults[examsWithResults.length - 1];
+  const reportCard = useMemo(() => {
+    if (!activeStudent || !reportExam) return null;
+    const classSize = students.filter((s) => s.classId === activeStudent.classId).length;
+    return buildReportCard({
+      student: activeStudent,
+      exam: reportExam,
+      results: dataService.getResults(reportExam.id),
+      attendance: studentAttendance,
+      className: studentClass?.name || activeStudent.className || '—',
+      classSize,
+    });
+  }, [activeStudent, reportExam?.id, studentAttendance, studentClass, students, refreshTick]);
+  const reportRank = useMemo(() => {
+    if (!activeStudent || !reportExam) return undefined;
+    const classResults = dataService
+      .getResults(reportExam.id)
+      .filter((r) => students.find((s) => s.id === r.studentId)?.classId === activeStudent.classId)
+      .sort((a, b) => resultPct(b) - resultPct(a));
+    const idx = classResults.findIndex((r) => r.studentId === activeStudent.id);
+    return idx >= 0 ? idx + 1 : undefined;
+  }, [activeStudent, reportExam?.id, students, refreshTick]);
 
   return (
     <div className="space-y-6 w-full max-w-[1920px] mx-auto font-sans pb-16">
@@ -641,45 +673,96 @@ export const StudentParentPortalView: React.FC = () => {
               className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
             >
               <Printer className="h-4 w-4" />
-              <span>{isEn ? 'Print Official Transcript (A4)' : 'آفیشل ڈی ایم سی پرنٹ کریں'}</span>
+              <span>{isEn ? 'Print / Download Report Card (PDF)' : 'رزلٹ کارڈ پرنٹ / PDF ڈاؤن لوڈ'}</span>
             </button>
           </div>
 
-          {/* Inline Preview Summary of Marks */}
+          {/* Report card — real subject-wise marks for the selected exam */}
           <div className="p-4 rounded-2xl bg-amber-50/50 dark:bg-stone-800/50 border border-amber-200 dark:border-stone-700 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-sm text-stone-900 dark:text-stone-100">{studentClass?.name || 'Class 10'} • Annual Examination</span>
-              <span className="px-3 py-1 rounded-full text-xs font-black bg-amber-500 text-white font-mono">
-                {settings.dmcTheme?.replace('_', ' ').toUpperCase() || 'GOLD LUXURY'}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                {studentClass?.name || '—'} • {reportCard ? reportCard.examName : (isEn ? 'No exam result yet' : 'ابھی کوئی نتیجہ نہیں')}
               </span>
+              <div className="flex items-center gap-2">
+                {examsWithResults.length > 1 && (
+                  <select
+                    value={reportExam?.id ?? ''}
+                    onChange={(e) => setReportExamId(Number(e.target.value))}
+                    className="rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-2 py-1.5 text-xs font-bold"
+                  >
+                    {examsWithResults.map((e) => (
+                      <option key={e.id} value={e.id}>{e.name}</option>
+                    ))}
+                  </select>
+                )}
+                <span className="px-3 py-1 rounded-full text-xs font-black bg-amber-500 text-white font-mono">
+                  {settings.dmcTheme?.replace('_', ' ').toUpperCase() || 'GOLD LUXURY'}
+                </span>
+              </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-xs text-start border-collapse border border-stone-200">
-                <thead>
-                  <tr className="bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 font-bold">
-                    <th className="p-2 border">{isEn ? 'Subject' : 'مضمون'}</th>
-                    <th className="p-2 text-center border">{isEn ? 'Theory' : 'تحریری'}</th>
-                    <th className="p-2 text-center border">{isEn ? 'Oral' : 'زبانی'}</th>
-                    <th className="p-2 text-center border">{isEn ? 'Total' : 'کل'}</th>
-                    <th className="p-2 text-center border">{isEn ? 'Obtained' : 'حاصل'}</th>
-                    <th className="p-2 text-center border">{isEn ? 'Grade' : 'گریڈ'}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {studentResults.map((r, i) => (
-                    <tr key={r.id || i} className="hover:bg-white dark:hover:bg-stone-800">
-                      <td className="p-2 font-bold border">Subject {i + 1}</td>
-                      <td className="p-2 text-center font-mono border">50</td>
-                      <td className="p-2 text-center font-mono border">50</td>
-                      <td className="p-2 text-center font-mono font-bold border">100</td>
-                      <td className="p-2 text-center font-mono font-black text-emerald-600 border">{r.totalMarks}</td>
-                      <td className="p-2 text-center font-bold border">{r.grade}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {!reportCard ? (
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                {isEn ? 'No exam result has been recorded for this student yet.' : 'اس طالب علم کا ابھی کوئی امتحانی نتیجہ درج نہیں۔'}
+              </p>
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-xs text-start border-collapse border border-stone-200">
+                    <thead>
+                      <tr className="bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 font-bold">
+                        <th className="p-2 border">{isEn ? 'Subject' : 'مضمون'}</th>
+                        <th className="p-2 text-center border">{isEn ? 'Total' : 'کل'}</th>
+                        <th className="p-2 text-center border">{isEn ? 'Obtained' : 'حاصل'}</th>
+                        <th className="p-2 text-center border">%</th>
+                        <th className="p-2 text-center border">{isEn ? 'Grade' : 'گریڈ'}</th>
+                        <th className="p-2 text-center border">{isEn ? 'Remark' : 'تبصرہ'}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {reportCard.rows.map((row) => (
+                        <tr key={row.subject} className="hover:bg-white dark:hover:bg-stone-800">
+                          <td className="p-2 font-bold border">
+                            {row.subject}
+                            {row.isWeak && (
+                              <span className="ms-2 px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 text-[10px] font-black">
+                                {isEn ? 'WEAK' : 'کمزور'}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-2 text-center font-mono border">{row.maxMarks}</td>
+                          <td className="p-2 text-center font-mono font-black text-emerald-600 border">{row.obtained}</td>
+                          <td className="p-2 text-center font-mono border">{row.pct}%</td>
+                          <td className="p-2 text-center font-bold border">{row.grade}</td>
+                          <td className="p-2 text-center border">{row.remark}</td>
+                        </tr>
+                      ))}
+                      <tr className="bg-stone-100 dark:bg-stone-800 font-black">
+                        <td className="p-2 border">{isEn ? 'TOTAL' : 'مجموعہ'}</td>
+                        <td className="p-2 text-center font-mono border">{reportCard.totalMax}</td>
+                        <td className="p-2 text-center font-mono border">{reportCard.totalObtained}</td>
+                        <td className="p-2 text-center font-mono border">{reportCard.percentage}%</td>
+                        <td className="p-2 text-center border">{reportCard.grade}</td>
+                        <td className="p-2 text-center border">
+                          {reportRank ? `${isEn ? 'Position' : 'پوزیشن'} ${reportRank}/${reportCard.classSize}` : '—'}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300">
+                    {isEn ? 'Attendance' : 'حاضری'}: {reportCard.attendance.ratePct}% ({reportCard.attendance.present + reportCard.attendance.late}/{reportCard.attendance.total})
+                  </span>
+                  {reportCard.weakSubjects.length > 0 && (
+                    <span className="px-2.5 py-1 rounded-full bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-300">
+                      {isEn ? 'Focus subjects' : 'توجہ طلب مضامین'}: {reportCard.weakSubjects.join(', ')}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-stone-600 dark:text-stone-300 italic">“{reportCard.teacherRemarks}”</p>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -978,19 +1061,20 @@ export const StudentParentPortalView: React.FC = () => {
         </div>
       )}
 
-      {/* Advanced DMC Modal */}
+      {/* Advanced DMC Modal — selected exam only, real rank/class size.
+          "Download PDF" = browser print dialog → Save as PDF. */}
       {isDmcModalOpen && (
         <DmcCertificateModal
           isOpen={isDmcModalOpen}
           onClose={() => setIsDmcModalOpen(false)}
           student={activeStudent}
-          results={studentResults}
-          exam={scheduledExams[0]}
+          results={reportExam ? studentResults.filter((r) => r.examId === reportExam.id) : studentResults}
+          exam={reportExam || scheduledExams[0]}
           settings={settings}
           className={studentClass?.name}
-          attendanceRate={attendanceStats.pct}
-          classRank={1}
-          totalStudentsInClass={32}
+          attendanceRate={reportCard?.attendance.ratePct ?? attendanceStats.pct}
+          classRank={reportRank}
+          totalStudentsInClass={reportCard?.classSize}
         />
       )}
     </div>
