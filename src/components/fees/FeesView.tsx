@@ -23,6 +23,7 @@ import {
 } from '../../services/feeEngine';
 import { formatCurrency, generateReceiptNo, createWhatsAppLink, getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
+import { SlipHeader } from '../print/SlipHeader';
 
 const MONTH_NAMES = [
   'جنوری (January)',
@@ -1217,15 +1218,14 @@ export const FeesView: React.FC<FeesViewProps> = ({
                       <div className="preserve-dark text-[10px] font-black uppercase tracking-wider px-2 py-0.5 bg-stone-900 text-white rounded inline-block mb-1">
                         {copy.title}
                       </div>
-                      {settings.logoUrl && (
-                        <img
-                          src={settings.logoUrl}
-                          alt="School Logo"
-                          className="mx-auto object-contain mb-1"
-                          style={{ height: `${Math.round(36 * ((settings.logoScale || 100) / 100))}px`, maxWidth: '120px' }}
-                        />
-                      )}
-                      <h4 className="font-black text-sm">{schoolDisplayName}</h4>
+                      <SlipHeader
+                        settings={settings}
+                        name={schoolDisplayName}
+                        baseNamePx={14}
+                        baseImagePx={36}
+                        maxImageWidthPx={120}
+                        nameClassName="text-stone-900"
+                      />
                       {settings.phonePrimary && (
                         <p className="text-[10px] font-mono text-stone-600">Tel: {settings.phonePrimary}</p>
                       )}

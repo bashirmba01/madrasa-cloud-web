@@ -4,6 +4,7 @@ import { dataService } from '../../services/dataService';
 import { portalAdvanceCreditLabel } from '../../services/feeEngine';
 import { Student, StudentFee, AttendanceRecord, Result, StudentProgress, ChallanConfig, Exam, SchoolNotice, TimetablePeriod, HomeworkDiaryEntry, ExamDatesheetItem, SyllabusTopic } from '../../types';
 import { DmcCertificateModal } from '../print/DmcCertificateModal';
+import { SlipHeader } from '../print/SlipHeader';
 import { formatCurrency } from '../../utils/formatters';
 import { 
   GraduationCap, Calendar, CreditCard, Award, BookOpen, 
@@ -895,7 +896,14 @@ export const StudentParentPortalView: React.FC = () => {
                 <div key={idx} className="p-3 border-2 border-dashed border-stone-300 rounded-xl space-y-2 bg-white">
                   <div className="text-center pb-2 border-b">
                     <span className="text-[9px] font-black uppercase tracking-wider block text-stone-600">{partName}</span>
-                    <h4 className="font-black text-xs mt-1">{settings.schoolNameEn || settings.madrasaNameEn}</h4>
+                    <SlipHeader
+                      settings={settings}
+                      name={settings.schoolNameEn || settings.madrasaNameEn}
+                      baseNamePx={12}
+                      baseImagePx={30}
+                      maxImageWidthPx={100}
+                      nameClassName="text-stone-900 mt-1"
+                    />
                     <p className="text-[9px] text-stone-600">{challanConfig.bankName}</p>
                     <p className="text-[9px] font-bold">A/C: {challanConfig.accountNumber}</p>
                   </div>

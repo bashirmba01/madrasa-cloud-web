@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { MadrasaSettings } from '../../types';
 import { generateQrDataUrl } from '../../utils/totp';
+import { SlipHeader } from '../print/SlipHeader';
 
 export interface DocumentPrintData {
   id?: string;
@@ -272,26 +273,19 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
           <div className="border-2 border-stone-800 rounded-2xl p-5 relative bg-white overflow-hidden shadow-xs">
             {/* Header Badge */}
             <div className="flex items-center justify-between border-b-2 border-stone-800 pb-3 mb-4">
-              <div className="flex items-center gap-3">
-                {doc.showLogo !== false && (
-                  <img
-                    src={activeLogo}
-                    alt="Logo"
-                    style={{ height: `${Math.round(56 * ((settings.logoScale || 100) / 100))}px` }}
-                    className="w-auto max-w-[120px] object-contain bg-transparent"
-                    onError={(e) => {
-                      (e.target as HTMLElement).style.display = 'none';
-                    }}
-                  />
-                )}
-                <div>
-                  <h2 className="text-base sm:text-lg font-black tracking-tight text-stone-900">
-                    {isUrdu ? schoolNameUrdu : schoolNameEnglish}
-                  </h2>
-                  <p className="text-[10px] text-stone-500 font-sans">
-                    {addressText} • فون: {phoneText}
-                  </p>
-                </div>
+              <div>
+                <SlipHeader
+                  settings={{ ...settings, logoUrl: activeLogo, slipHeaderMode: doc.showLogo === false ? 'name' : settings.slipHeaderMode }}
+                  name={isUrdu ? schoolNameUrdu : schoolNameEnglish}
+                  baseNamePx={18}
+                  baseImagePx={56}
+                  maxImageWidthPx={120}
+                  nameClassName="tracking-tight text-stone-900"
+                  inline
+                />
+                <p className="text-[10px] text-stone-500 font-sans">
+                  {addressText} • فون: {phoneText}
+                </p>
               </div>
               <div className="text-end">
                 <span className="inline-block px-3 py-1 rounded-full bg-rose-100 text-rose-950 font-black text-xs border border-rose-300 uppercase">
@@ -493,21 +487,16 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
           <div className="w-[86mm] h-[54mm] rounded-2xl border-2 border-stone-800 p-3 bg-gradient-to-br from-stone-50 via-white to-stone-100 shadow-md relative overflow-hidden flex flex-col justify-between print:shadow-none shrink-0">
             {/* Top Bar with School Name & Logo (No Yellow Frame) */}
             <div className="flex items-center gap-2 border-b border-stone-300 pb-1.5">
-              {doc.showLogo !== false && (
-                <img
-                  src={activeLogo}
-                  alt="Logo"
-                  style={{ height: `${Math.round(36 * ((settings.logoScale || 100) / 100))}px` }}
-                  className="w-auto max-w-[90px] object-contain bg-transparent shrink-0"
-                  onError={(e) => {
-                    (e.target as HTMLElement).style.display = 'none';
-                  }}
-                />
-              )}
               <div className="flex-1 overflow-hidden">
-                <h3 className="font-black text-xs text-stone-900 truncate">
-                  {isUrdu ? schoolNameUrdu : schoolNameEnglish}
-                </h3>
+                <SlipHeader
+                  settings={{ ...settings, logoUrl: activeLogo, slipHeaderMode: doc.showLogo === false ? 'name' : settings.slipHeaderMode }}
+                  name={isUrdu ? schoolNameUrdu : schoolNameEnglish}
+                  baseNamePx={12}
+                  baseImagePx={36}
+                  maxImageWidthPx={90}
+                  nameClassName="text-stone-900 truncate"
+                  inline
+                />
                 <p className="text-[8px] font-sans text-stone-500 truncate">{addressText}</p>
               </div>
               <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-amber-600 text-white font-bold">

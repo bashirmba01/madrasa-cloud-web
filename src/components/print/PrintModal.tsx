@@ -5,6 +5,7 @@ import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
 import { buildReceiptLines } from '../../services/feeEngine';
 import { toAssetUrl } from '../../utils/assets';
 import { useLanguage } from '../../context/LanguageContext';
+import { SlipHeader } from './SlipHeader';
 
 export type PrintDocumentType = 'admission' | 'fee' | 'salary' | 'result';
 
@@ -88,19 +89,14 @@ export const PrintModal: React.FC<PrintModalProps> = ({
           >
             {/* Document Header */}
             <div className="text-center border-b-2 border-emerald-800 pb-3 mb-4">
-              <div className="flex justify-center mb-1">
-                <img
-                  src={settings.logoUrl || "./assets/logo.jpg"}
-                  alt="Logo"
-                  className="h-14 w-14 object-cover rounded-full border border-emerald-700 shadow-sm"
-                  onError={(e) => {
-                    (e.target as HTMLElement).style.display = 'none';
-                  }}
-                />
-              </div>
-              <h2 className="text-xl font-bold text-emerald-900 tracking-wide font-sans">
-                {isEnglish ? (settings.schoolNameEn || settings.madrasaNameEn) : (settings.schoolNameUr || settings.madrasaNameUr)}
-              </h2>
+              <SlipHeader
+                settings={{ ...settings, logoUrl: settings.logoUrl || './assets/logo.jpg' }}
+                name={isEnglish ? (settings.schoolNameEn || settings.madrasaNameEn) : (settings.schoolNameUr || settings.madrasaNameUr)}
+                baseNamePx={20}
+                baseImagePx={56}
+                maxImageWidthPx={140}
+                nameClassName="text-emerald-900 tracking-wide font-sans"
+              />
               {(() => {
                 const primary = isEnglish ? (settings.schoolNameEn || settings.madrasaNameEn) : (settings.schoolNameUr || settings.madrasaNameUr);
                 const secondary = isEnglish ? (settings.schoolNameUr || settings.madrasaNameUr) : (settings.schoolNameEn || settings.madrasaNameEn);

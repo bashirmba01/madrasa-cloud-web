@@ -67,6 +67,7 @@ import {
 } from '../../utils/currency';
 import { LOGIN_THEME_PRESETS, LoginHeroPresetId, resolveLoginTheme } from '../../utils/loginTheme';
 import { authHeaders, getTenantDomain } from '../../utils/apiConfig';
+import { SlipHeader } from '../print/SlipHeader';
 
 /**
  * Settings form state. Extends MadrasaSettings with the DMC signature
@@ -224,6 +225,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setFormData((prev) => ({ ...prev, logoUrl: canvas.toDataURL('image/png') }));
       };
       img.onerror = () => setFormData((prev) => ({ ...prev, logoUrl: reader.result as string }));
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSlipHeaderImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    // Same 1024px downscale discipline as the logo upload: a multi-MB data
+    // URL would blow the localStorage quota and break cloud sync.
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      const img = new window.Image();
+      img.onload = () => {
+        const MAX = 1024;
+        const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+        if (scale >= 1) {
+          setFormData((prev) => ({ ...prev, slipHeaderImageUrl: reader.result as string }));
+          return;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setFormData((prev) => ({ ...prev, slipHeaderImageUrl: reader.result as string }));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setFormData((prev) => ({ ...prev, slipHeaderImageUrl: canvas.toDataURL('image/png') }));
+      };
+      img.onerror = () => setFormData((prev) => ({ ...prev, slipHeaderImageUrl: reader.result as string }));
       img.src = reader.result;
     };
     reader.readAsDataURL(file);
@@ -1036,6 +1070,138 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       />
                     </div>
                   )}
+                </div>
+
+                {/* Slip header options: what prints at the top of challans,
+                    receipts and ID cards — Logo / Name / Logo+Name / Custom
+                    Image, with name & image scaling and alignment. */}
+                <div className="pt-2 space-y-2">
+                  <label className="text-[11px] font-bold text-stone-700 dark:text-stone-200">
+                    {isEn ? 'Slip Header (Challan / Receipt / ID Card Top)' : 'سلپ ہیڈر (چالان / رسید / آئی ڈی کارڈ کے اوپر)'}
+                  </label>
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label={isEn ? 'Slip header mode' : 'سلپ ہیڈر موڈ'}>
+                    {([
+                      { key: 'logo', en: 'Logo', ur: 'لوگو' },
+                      { key: 'name', en: 'School Name', ur: 'اسکول نام' },
+                      { key: 'logo_name', en: 'Logo + Name', ur: 'لوگو + نام' },
+                      { key: 'custom_image', en: 'Custom Image', ur: 'کسٹم تصویر' },
+                    ] as const).map((m) => (
+                      <button
+                        key={m.key}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, slipHeaderMode: m.key })}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          (formData.slipHeaderMode || 'logo_name') === m.key
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-stone-300 dark:border-stone-600'
+                        }`}
+                      >
+                        {isEn ? m.en : m.ur}
+                      </button>
+                    ))}
+                  </div>
+
+                  {(formData.slipHeaderMode || 'logo_name') === 'custom_image' && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <label className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-800 text-white cursor-pointer">
+                          {isEn ? 'Upload Header Image' : 'ہیڈر تصویر اپ لوڈ کریں'}
+                          <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleSlipHeaderImageUpload} />
+                        </label>
+                        {formData.slipHeaderImageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setFormData({ ...formData, slipHeaderImageUrl: '' })}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-100 text-rose-700 border border-rose-300 cursor-pointer"
+                          >
+                            {isEn ? 'Remove' : 'حذف کریں'}
+                          </button>
+                        )}
+                      </div>
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <label className="text-[11px] font-bold text-stone-700 dark:text-stone-200">
+                            {isEn ? 'Header Image Size' : 'ہیڈر تصویر سائز'}
+                          </label>
+                          <span className="text-[11px] font-mono font-bold text-emerald-600">{formData.slipHeaderImageScale || 100}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={50}
+                          max={300}
+                          step={5}
+                          value={formData.slipHeaderImageScale || 100}
+                          onChange={(e) => setFormData({ ...formData, slipHeaderImageScale: Number(e.target.value) })}
+                          className="w-full accent-emerald-600 cursor-pointer"
+                          aria-label={isEn ? 'Header image size' : 'ہیڈر تصویر سائز'}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {(formData.slipHeaderMode || 'logo_name') !== 'custom_image' && (formData.slipHeaderMode || 'logo_name') !== 'logo' && (
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-bold text-stone-700 dark:text-stone-200">
+                          {isEn ? 'School Name Size' : 'اسکول نام سائز'}
+                        </label>
+                        <span className="text-[11px] font-mono font-bold text-emerald-600">{formData.slipHeaderNameScale || 100}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={100}
+                        max={300}
+                        step={5}
+                        value={formData.slipHeaderNameScale || 100}
+                        onChange={(e) => setFormData({ ...formData, slipHeaderNameScale: Number(e.target.value) })}
+                        className="w-full accent-emerald-600 cursor-pointer"
+                        aria-label={isEn ? 'School name size' : 'اسکول نام سائز'}
+                      />
+                      <label className="flex items-center gap-2 text-[11px] font-bold text-stone-700 dark:text-stone-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={formData.slipHeaderNameBold !== false}
+                          onChange={(e) => setFormData({ ...formData, slipHeaderNameBold: e.target.checked })}
+                          className="accent-emerald-600"
+                        />
+                        {isEn ? 'Bold school name' : 'اسکول نام موٹا (Bold)'}
+                      </label>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-1.5" role="group" aria-label={isEn ? 'Header alignment' : 'ہیڈر سیدھ'}>
+                    <span className="text-[11px] font-bold text-stone-700 dark:text-stone-200">{isEn ? 'Align:' : 'سیدھ:'}</span>
+                    {([
+                      { key: 'left', en: 'Left', ur: 'بائیں' },
+                      { key: 'center', en: 'Center', ur: 'درمیان' },
+                      { key: 'right', en: 'Right', ur: 'دائیں' },
+                    ] as const).map((a) => (
+                      <button
+                        key={a.key}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, slipHeaderAlign: a.key })}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          (formData.slipHeaderAlign || 'center') === a.key
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-stone-300 dark:border-stone-600'
+                        }`}
+                      >
+                        {isEn ? a.en : a.ur}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Live preview of the printed slip header */}
+                  <div className="rounded-xl border border-dashed border-stone-300 dark:border-stone-600 bg-white py-2 px-3 overflow-hidden">
+                    <SlipHeader
+                      settings={formData}
+                      name={isEn ? (formData.schoolNameEn || formData.madrasaNameEn || 'School Name') : (formData.schoolNameUr || formData.madrasaNameUr || 'اسکول نام')}
+                      baseNamePx={14}
+                      baseImagePx={36}
+                      maxImageWidthPx={160}
+                      nameClassName="text-stone-900"
+                    />
+                  </div>
                 </div>
               </div>
 
