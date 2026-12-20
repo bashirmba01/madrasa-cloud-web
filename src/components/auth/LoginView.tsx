@@ -205,6 +205,85 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     setUsername(remembered?.role === role ? remembered.username : '');
     setPassword('');
     setShowPinPad(role === 'student');
+    // Staff PIN tiles cover admin+teachers; students keep the
+    // admission-no + PIN-pad password form.
+    if (role === 'student') setLoginMode('password');
+    setPinEntry('');
+    setSelectedPinUser(null);
+  };
+
+  // ---- Staff PIN quick login (tile + keypad) ----
+  const [loginMode, setLoginMode] = useState<'password' | 'pin'>('password');
+  const [pinCandidates, setPinCandidates] = useState<ReturnType<typeof dataService.getStaffPinCandidates>>([]);
+  const [selectedPinUser, setSelectedPinUser] = useState<{ username: string; fullName: string; role: Role } | null>(null);
+  const [pinEntry, setPinEntry] = useState('');
+
+  React.useEffect(() => {
+    const load = () => setPinCandidates(dataService.getStaffPinCandidates());
+    load();
+    window.addEventListener('madrasa_db_ready', load);
+    window.addEventListener('madrasa_data_updated', load);
+    return () => {
+      window.removeEventListener('madrasa_db_ready', load);
+      window.removeEventListener('madrasa_data_updated', load);
+    };
+  }, []);
+
+  /**
+   * Shared post-authentication flow for password and PIN logins:
+   * forced password change first, then the 2FA gate, then entry.
+   */
+  const completeStaffLogin = (user: User) => {
+    if (user.mustChangePassword) {
+      setPendingUser(user);
+      setStep('changePassword');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setErrorMessage('');
+      return;
+    }
+    if (user.twoFactorEnabled) {
+      setPendingUser(user);
+      setStep('2fa');
+      setTotpCode('');
+      setErrorMessage('');
+      return;
+    }
+    dataService.confirmLogin(user);
+    rememberLogin(user.role, user.username);
+    onLoginSuccess(user);
+  };
+
+  const handlePinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage('');
+    if (!selectedPinUser) {
+      setErrorMessage(tr('Please select your name first.', 'پہلے اپنا نام منتخب کریں۔', undefined, undefined, 'Pehle apna naam muntakhib karen.'));
+      return;
+    }
+    if (pinEntry.length < 4) {
+      setErrorMessage(tr('Enter your 4-8 digit PIN.', 'اپنا 4 تا 8 ہندسوں کا PIN درج کریں۔', undefined, undefined, 'Apna 4-8 digit PIN likhen.'));
+      return;
+    }
+    let user: User | null = null;
+    try {
+      user = dataService.loginWithPin(selectedPinUser.username, pinEntry);
+    } catch (lockErr: any) {
+      setPinEntry('');
+      setErrorMessage(lockErr?.message || tr('Account temporarily locked. Please contact School Admin.', 'اکاؤنٹ عارضی طور پر بند ہے۔ ایڈمن سے رابطہ کریں۔', undefined, undefined, 'Account band hai. Admin se rabta karen.'));
+      return;
+    }
+    if (!user) {
+      setPinEntry('');
+      setErrorMessage(tr('Incorrect PIN! Please try again.', 'غلط PIN! دوبارہ کوشش کریں۔', undefined, undefined, 'Ghalat PIN! Dobara koshish karen.'));
+      return;
+    }
+    setPinEntry('');
+    setSelectedRole(user.role);
+    // PIN login has no password to exchange for a fresh cloud tenant
+    // token; sync resumes with the stored token or after the next
+    // password login (same degraded-sync contract as offline login).
+    completeStaffLogin(user);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -300,28 +379,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
         } catch {}
       }
 
-      // Seeded/default accounts must set a new password before entering.
-      if (user.mustChangePassword) {
-        setPendingUser(user);
-        setStep('changePassword');
-        setNewPassword('');
-        setConfirmNewPassword('');
-        setErrorMessage('');
-        return;
-      }
-
-      // 2FA Security Gate
-      if (user.twoFactorEnabled) {
-        setPendingUser(user);
-        setStep('2fa');
-        setTotpCode('');
-        setErrorMessage('');
-      } else {
-        // Direct Login without 2FA
-        dataService.confirmLogin(user);
-        rememberLogin(selectedRole, username.trim());
-        onLoginSuccess(user);
-      }
+      // Seeded/default accounts must set a new password before entering;
+      // 2FA accounts pass the authenticator gate. Shared with PIN login.
+      completeStaffLogin(user);
     } else if (step === '2fa') {
       if (!pendingUser) return;
       if (!totpCode.trim()) {
@@ -639,6 +699,40 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               </div>
             )}
 
+            {/* Login mode: Password vs Staff PIN (admin/teachers) */}
+            {step === 'credentials' && selectedRole !== 'student' && (
+              <div className="mt-3 grid grid-cols-2 gap-1 p-1 rounded-2xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700" role="tablist" aria-label={tr('Login method', 'لاگ ان طریقہ', undefined, undefined, 'Login ka tareeqa')}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={loginMode === 'password'}
+                  onClick={() => { setLoginMode('password'); setErrorMessage(''); setPinEntry(''); }}
+                  className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    loginMode === 'password'
+                      ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-sm border border-stone-200 dark:border-stone-700'
+                      : 'text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
+                  }`}
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  {tr('Password Login', 'پاس ورڈ لاگ ان', undefined, undefined, 'Password Login')}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={loginMode === 'pin'}
+                  onClick={() => { setLoginMode('pin'); setErrorMessage(''); setPassword(''); }}
+                  className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    loginMode === 'pin'
+                      ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-sm border border-stone-200 dark:border-stone-700'
+                      : 'text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
+                  }`}
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  {tr('Staff PIN Login', 'اسٹاف PIN لاگ ان', undefined, undefined, 'PIN Se Login Karen')}
+                </button>
+              </div>
+            )}
+
             {/* Error Message */}
             {errorMessage && (
               <span className="sr-only" role="alert">{errorMessage}</span>
@@ -691,6 +785,105 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                 >
                   {isEn ? 'Save New Password & Continue' : 'نیا پاس ورڈ محفوظ کریں'}
                 </button>
+              </form>
+            ) : step === 'credentials' && loginMode === 'pin' && selectedRole !== 'student' ? (
+              /* STAFF PIN LOGIN: tap your tile, enter PIN on the keypad */
+              <form onSubmit={handlePinSubmit} className="mt-4 space-y-3.5">
+                {pinCandidates.length === 0 ? (
+                  <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs font-semibold text-center">
+                    {tr(
+                      'No staff PIN is set yet. Admin can set PINs in Settings → Staff PIN Login, or use Password Login.',
+                      'ابھی کسی اسٹاف کا PIN سیٹ نہیں ہے۔ ایڈمن Settings سے PIN سیٹ کر سکتا ہے، یا پاس ورڈ لاگ ان استعمال کریں۔',
+                      undefined,
+                      undefined,
+                      'Abhi kisi staff ka PIN set nahi hai. Admin Settings se PIN set kar sakta hai, ya Password Login use karen.'
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <p className={`text-xs font-bold text-stone-700 dark:text-stone-300 ${fontCls}`}>
+                      {tr('Select your name:', 'اپنا نام منتخب کریں:', undefined, undefined, 'Apna naam muntakhib karen:')}
+                    </p>
+                    <div className="grid grid-cols-3 gap-2 max-h-44 overflow-y-auto pe-1" role="radiogroup" aria-label={tr('Select staff member', 'اسٹاف منتخب کریں', undefined, undefined, 'Staff muntakhib karen')}>
+                      {pinCandidates.map((c) => {
+                        const active = selectedPinUser?.username === c.username;
+                        const initials = c.fullName.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+                        return (
+                          <button
+                            key={c.username}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => { setSelectedPinUser({ username: c.username, fullName: c.fullName, role: c.role }); setPinEntry(''); setErrorMessage(''); }}
+                            className={`py-2.5 px-1.5 rounded-2xl text-[11px] font-bold transition-all flex flex-col items-center justify-center gap-1 cursor-pointer border focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                              active
+                                ? 'bg-emerald-600 text-white shadow-lg border-transparent scale-[1.02]'
+                                : 'bg-stone-50 dark:bg-stone-800/80 text-stone-700 dark:text-stone-200 border-stone-200 dark:border-stone-700 hover:border-emerald-400/60'
+                            }`}
+                          >
+                            {c.photoPath ? (
+                              <img src={c.photoPath} alt="" className="h-9 w-9 rounded-full object-cover border border-white/40" />
+                            ) : (
+                              <span className={`h-9 w-9 rounded-full flex items-center justify-center text-xs font-black ${active ? 'bg-white/20 text-white' : 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'}`}>
+                                {initials}
+                              </span>
+                            )}
+                            <span className="truncate max-w-full">{isEn ? c.fullName : (c.fullNameUrdu || c.fullName)}</span>
+                            <span className={`text-[9px] font-semibold uppercase tracking-wide ${active ? 'text-white/85' : 'text-stone-400 dark:text-stone-500'}`}>
+                              {c.role === 'admin' ? tr('Admin', 'ایڈمن', undefined, undefined, 'Admin') : tr('Faculty', 'اساتذہ', undefined, undefined, 'Asatza')}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* PIN dots */}
+                    <div className="flex items-center justify-center gap-2 py-1" aria-label={tr('PIN entry', 'PIN اندراج', undefined, undefined, 'PIN entry')}>
+                      {Array.from({ length: 8 }).map((_, i) => (
+                        <span
+                          key={i}
+                          className={`h-3 w-3 rounded-full border transition-all ${
+                            i < pinEntry.length
+                              ? 'bg-emerald-600 border-emerald-600 scale-110'
+                              : 'bg-transparent border-stone-300 dark:border-stone-600'
+                          } ${i >= 4 && pinEntry.length <= i ? 'opacity-40' : ''}`}
+                        />
+                      ))}
+                    </div>
+
+                    {/* Numeric keypad */}
+                    <div className="grid grid-cols-3 gap-1.5 max-w-[240px] mx-auto" aria-label="PIN keypad">
+                      {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          aria-label={k === '⌫' ? 'Backspace' : k === 'C' ? 'Clear' : `Digit ${k}`}
+                          onClick={() => {
+                            if (k === 'C') setPinEntry('');
+                            else if (k === '⌫') setPinEntry((p) => p.slice(0, -1));
+                            else setPinEntry((p) => (p.length < 8 ? p + k : p));
+                          }}
+                          className="pin-key py-3 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-base font-black text-stone-800 dark:text-stone-100 hover:border-emerald-400/70 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 active:scale-95 cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        >
+                          {k}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!selectedPinUser || pinEntry.length < 4}
+                      style={theme.buttonStyle}
+                      className={`w-full py-3 rounded-xl hover:brightness-110 text-white font-bold text-xs shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${fontCls}`}
+                    >
+                      <KeyRound className="h-4 w-4" />
+                      <span>{tr('Login with PIN', 'PIN سے لاگ ان کریں', undefined, undefined, 'PIN Se Login Karen')}</span>
+                    </button>
+                    <p className="text-center text-[11px] text-stone-500 dark:text-stone-400">
+                      {tr('5 wrong attempts lock the account for 15 minutes.', '5 غلط کوششوں پر اکاؤنٹ 15 منٹ بند ہو جاتا ہے۔', undefined, undefined, '5 ghalat koshishon par account 15 minute band ho jata hai.')}
+                    </p>
+                  </>
+                )}
               </form>
             ) : step === 'credentials' ? (
               <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
