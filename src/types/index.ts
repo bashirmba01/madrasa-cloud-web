@@ -313,6 +313,12 @@ export interface MadrasaSettings {
   slipHeaderNameBold?: boolean;
   /** Slip header alignment (default center). */
   slipHeaderAlign?: 'left' | 'center' | 'right';
+  /** Sidebar background mode: default art | custom image | logo | brand name | none. */
+  sidebarBgMode?: 'default' | 'custom' | 'logo' | 'brand' | 'none';
+  /** Custom sidebar background image (data URL, downscaled to max 1024px wide). */
+  sidebarBgImageUrl?: string;
+  /** Sidebar background visibility % (0–100, default 100). */
+  sidebarBgVisibility?: number;
   enablePosStore?: boolean;
   enableTimetable?: boolean;
   enableHifzDiary?: boolean;
