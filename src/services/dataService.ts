@@ -83,6 +83,7 @@ import { findClash, validatePeriodTimes } from './timetableEngine';
 import { validateSalaryInput, findDuplicateSalary } from './salaryEngine';
 import { nextEmployeeNo, normalizeUsername, isUsernameTaken, syllabusPct } from './teacherEngine';
 import { validateHifzEntry, clampRating, isSameHifzEntry, sortHifzHistory } from './hifzEngine';
+import { dispatchWhatsAppAlert, type WhatsAppLogEntry, type WhatsAppSendResult } from './whatsapp';
 
 // All data table keys stored in IndexedDB & synced to Cloud PostgreSQL per domain tenant
 const IDB_KEYS = new Set([
@@ -93,6 +94,7 @@ const IDB_KEYS = new Set([
   'certificates', 'sms_alerts', 'store_sales', 'family_groups',
   'transport_routes', 'transport_enrollments', 'academic_promotions', 'promotion_history', 'audit_logs',
   'fee_reminder_queue', 'fee_arrears_carryforward', 'campuses',
+  'whatsapp_log',
 ]);
 
 const tenantDomain = getTenantDomain();
@@ -738,6 +740,10 @@ class DataService {
       s.sidebarBgVisibility = 100;
       modified = true;
     }
+    if (s.waTemplateLang === undefined) {
+      s.waTemplateLang = 'en_US';
+      modified = true;
+    }
     if (modified) {
       this.setStorage('settings', s);
     }
@@ -754,6 +760,16 @@ class DataService {
         incoming.financialPin = curr.financialPin;
       } else if (!isHashedSecret(v)) {
         incoming.financialPin = hashSecret(v);
+      }
+    }
+    // WhatsApp token: blank/redacted keeps the saved token (the
+    // Settings field never echoes the real value back).
+    if (incoming.waAccessToken !== undefined) {
+      const v = String(incoming.waAccessToken || '').trim();
+      if (!v || v === '***REDACTED***') {
+        incoming.waAccessToken = curr.waAccessToken;
+      } else {
+        incoming.waAccessToken = v;
       }
     }
     const updated = { ...curr, ...incoming };
@@ -3772,6 +3788,39 @@ class DataService {
 
   saveFeeReminderQueue(queue: import('./advancedAnalytics').FeeReminder[]): void {
     this.setStorage('fee_reminder_queue', queue);
+  }
+
+  // --- WhatsApp Cloud API alerts ---
+
+  getWhatsAppLog(): WhatsAppLogEntry[] {
+    return this.getStorage<WhatsAppLogEntry[]>('whatsapp_log', []);
+  }
+
+  addWhatsAppLog(entry: WhatsAppLogEntry): void {
+    const list = this.getWhatsAppLog();
+    // Newest first, capped so the synced table stays small.
+    this.setStorage('whatsapp_log', [entry, ...list].slice(0, 500));
+  }
+
+  /**
+   * Send one WhatsApp message via the Meta Cloud API using the
+   * saved Settings config. Every attempt (sent or failed) is
+   * recorded in the WhatsApp message log; the caller decides what
+   * the result means (e.g. reminder queue marks Sent only on ok).
+   */
+  async sendWhatsAppAlert(
+    recipient: string,
+    body: string,
+    meta: { kind: string }
+  ): Promise<WhatsAppSendResult> {
+    const { result, logEntry } = await dispatchWhatsAppAlert({
+      settings: this.getSettings(),
+      recipient,
+      body,
+      kind: meta.kind,
+    });
+    this.addWhatsAppLog(logEntry);
+    return result;
   }
 
   getArrearsCarryForward(): import('../types').FeeArrearsCarryForward[] {
