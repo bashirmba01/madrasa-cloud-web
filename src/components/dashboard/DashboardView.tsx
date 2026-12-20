@@ -2037,7 +2037,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="h-10 w-10 rounded-full overflow-hidden bg-stone-200 dark:bg-stone-700 shrink-0 border border-stone-300 dark:border-stone-600">
-                    <img
+                    <img loading="lazy" decoding="async"
                       src={toAssetUrl(student.photoPath)}
                       alt={student.fullName}
                       className="h-full w-full object-cover"
@@ -2363,7 +2363,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="flex flex-col items-center justify-center p-4 bg-stone-50 dark:bg-stone-800 rounded-2xl border border-stone-200 dark:border-stone-700">
               {lanQrUrl ? (
-                <img src={lanQrUrl} alt="LAN QR Code" className="w-48 h-48 rounded-xl shadow-xs" />
+                <img loading="lazy" decoding="async" src={lanQrUrl} alt="LAN QR Code" className="w-48 h-48 rounded-xl shadow-xs" />
               ) : (
                 <div className="w-48 h-48 flex items-center justify-center text-xs text-stone-400">Loading...</div>
               )}
