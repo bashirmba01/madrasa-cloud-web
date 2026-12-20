@@ -634,7 +634,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-xs text-start border-collapse sticky-first-col table-sticky-head table-row-hover">
+              <table className="w-full min-w-[560px] text-xs text-start border-collapse sticky-first-col sticky-last-col table-sticky-head table-row-hover">
                 <thead>
                   <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/40 text-stone-600 dark:text-stone-400 font-bold">
                     <th className="py-2.5 px-3 text-start">{t('ReceiptNo')}</th>
@@ -675,7 +675,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
       ) : activeFeeTab === 'paid' ? (
         <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col table-sticky-head table-row-hover">
+            <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col sticky-last-col table-sticky-head table-row-hover">
               <thead>
                 <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50 text-stone-600 dark:text-stone-400 font-bold">
                   <th className="py-3 px-4 text-start">{t('ReceiptNo')}</th>
@@ -835,7 +835,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
            last row scrolls clear of the fixed AI pill (bottom-[140px]). */
         <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs pb-40">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col table-sticky-head table-row-hover">
+            <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col sticky-last-col table-sticky-head table-row-hover">
               <thead>
                 <tr className="border-b border-stone-200 dark:border-stone-800 bg-amber-500/10 dark:bg-amber-500/5 text-stone-700 dark:text-stone-300 font-bold">
                   <th className="py-3 px-4 text-start">{language === 'en' ? 'Admission #' : 'داخلہ نمبر'}</th>
@@ -936,7 +936,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                               type="button"
                               onClick={() => openBankChallan(row)}
                               title="3-Part Bank Challan"
-                              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900 text-sky-700 dark:text-sky-300 font-semibold text-xs transition-colors cursor-pointer"
+                              className="flex items-center gap-1 px-2.5 py-1.5 min-h-[40px] rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900 text-sky-700 dark:text-sky-300 font-semibold text-xs transition-colors cursor-pointer"
                             >
                               <Printer className="h-3.5 w-3.5" />
                               {language === 'en' ? '3-Part Challan' : '3-پارٹ چالان'}
@@ -948,7 +948,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                                 target="_blank"
                                 rel="noreferrer"
                                 title="WhatsApp چالان بھیجیں"
-                                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 dark:bg-green-950/60 dark:hover:bg-green-900 text-green-700 dark:text-green-300 font-semibold text-xs transition-colors cursor-pointer"
+                                className="flex items-center gap-1 px-2.5 py-1.5 min-h-[40px] rounded-lg bg-green-50 hover:bg-green-100 dark:bg-green-950/60 dark:hover:bg-green-900 text-green-700 dark:text-green-300 font-semibold text-xs transition-colors cursor-pointer"
                               >
                                 <MessageCircle className="h-3.5 w-3.5" />
                                 {language === 'en' ? 'WhatsApp' : 'واٹس ایپ'}
@@ -961,7 +961,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
 
                             <button
                               onClick={() => handleOpenCollect(student.id)}
-                              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors cursor-pointer shadow-xs"
+                              className="flex items-center gap-1 px-2.5 py-1.5 min-h-[40px] rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors cursor-pointer shadow-xs"
                             >
                               <Plus className="h-3.5 w-3.5" />
                               {language === 'en' ? 'Collect' : 'وصول کریں'}
@@ -988,7 +988,8 @@ export const FeesView: React.FC<FeesViewProps> = ({
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-200 dark:hover:bg-stone-700 cursor-pointer"
+                aria-label="Close"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-stone-400 hover:bg-stone-200 dark:hover:bg-stone-700 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
