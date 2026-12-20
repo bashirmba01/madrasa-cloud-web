@@ -1,6 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { classesForTeacher } from '../../services/attendanceEngine';
+import { netForSalary } from '../../services/salaryEngine';
 import { getLocalTodayIso } from '../../utils/formatters';
 import {
   Teacher,
@@ -38,7 +40,16 @@ import {
   ArrowRight,
   HandCoins,
 } from 'lucide-react';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, generateReceiptNo } from '../../utils/formatters';
+import { PrintModal } from '../print/PrintModal';
+import {
+  collectDueAmount,
+  validateCollectAmount,
+  nextAdmissionNo,
+  validateStudentRegistration,
+  syllabusProgress,
+  validateSyllabusTopic,
+} from './portalLogic';
 
 export const TeacherPortalView: React.FC = () => {
   const { t, language } = useLanguage();
@@ -61,11 +72,17 @@ export const TeacherPortalView: React.FC = () => {
 
   const [activeTeacherId, setActiveTeacherId] = useState<number>(initialTeacherId);
   const [refreshTick, setRefreshTick] = useState(0);
-  const effectiveTeacherId = isTeacherRole && currentUser?.teacherId ? currentUser.teacherId : activeTeacherId;
-  const activeTeacher = useMemo(
-    () => teachers.find((t) => t.id === effectiveTeacherId) || teachers[0],
-    [teachers, effectiveTeacherId]
-  );
+  // SECURITY (Group C): a teacher login is hard locked to its own teacher
+  // record. If the account has no linked teacherId (or the record is
+  // gone), effectiveTeacherId is -1 and the portal shows a no-access
+  // screen — previously `|| teachers[0]` handed the first teacher's
+  // salary slips and classes to any unlinked teacher login.
+  const effectiveTeacherId = isTeacherRole ? (currentUser?.teacherId ?? -1) : activeTeacherId;
+  const activeTeacher = useMemo(() => {
+    const found = teachers.find((t) => t.id === effectiveTeacherId);
+    if (found) return found;
+    return isTeacherRole ? undefined : teachers[0];
+  }, [teachers, effectiveTeacherId, isTeacherRole]);
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<'attendance' | 'students' | 'syllabus' | 'fees' | 'salary'>('attendance');
@@ -75,19 +92,34 @@ export const TeacherPortalView: React.FC = () => {
     return dataService.getTimetablePeriods(undefined, effectiveTeacherId);
   }, [effectiveTeacherId]);
 
-  // Assigned Classes (Includes primary class, class incharge, and ALL classes where teacher teaches periods)
+  // Assigned Classes — Sweep B: incharge scope comes from
+  // classesForTeacher (single source of truth, no name matching),
+  // plus classes where the teacher actually teaches periods.
   const teacherClasses = useMemo(() => {
-    const periodClassIds = Array.from(new Set(teacherPeriods.map((p) => p.classId)));
+    const periodClassIds = new Set(teacherPeriods.map((p) => p.classId));
+    const inchargeIds = new Set(
+      activeTeacher ? classesForTeacher(activeTeacher, classes).map((c) => c.id) : []
+    );
     return classes.filter(
       (c) =>
-        c.teacherId === effectiveTeacherId ||
-        (activeTeacher?.assignedClassId && c.id === activeTeacher.assignedClassId) ||
-        periodClassIds.includes(c.id) ||
-        (c.teacherName && (c.teacherName === activeTeacher?.fullName || c.teacherName === activeTeacher?.fullNameUrdu))
+        inchargeIds.has(c.id) ||
+        periodClassIds.has(c.id) ||
+        // Name match is only a legacy fallback when the class has no
+        // teacherId recorded — a stale name must not override the real ID.
+        (!c.teacherId && c.teacherName && (c.teacherName === activeTeacher?.fullName || c.teacherName === activeTeacher?.fullNameUrdu))
     );
-  }, [classes, effectiveTeacherId, activeTeacher, teacherPeriods]);
+  }, [classes, activeTeacher, teacherPeriods]);
 
   const [selectedClassId, setSelectedClassId] = useState<number>(() => teacherClasses[0]?.id || classes[0]?.id || 1);
+
+  // If the selected class is no longer assigned to this teacher (admin
+  // preview switch, reassignment), snap back to an assigned class instead
+  // of silently showing another teacher's roster.
+  React.useEffect(() => {
+    if (teacherClasses.length > 0 && !teacherClasses.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId(teacherClasses[0].id);
+    }
+  }, [teacherClasses, selectedClassId]);
 
   // Real-time students in the selected class
   const allStudents = dataService.getStudents();
@@ -102,6 +134,7 @@ export const TeacherPortalView: React.FC = () => {
   const [attendanceDate, setAttendanceDate] = useState<string>(todayStr);
   const [markedAttendance, setMarkedAttendance] = useState<Record<number, 'Present' | 'Absent' | 'Late' | 'Leave'>>({});
   const [attendanceSaved, setAttendanceSaved] = useState(false);
+  const [attendanceError, setAttendanceError] = useState('');
 
   React.useEffect(() => {
     const saved = dataService.getAttendance(attendanceDate, selectedClassId);
@@ -128,6 +161,17 @@ export const TeacherPortalView: React.FC = () => {
   };
 
   const handleSaveAttendance = () => {
+    // Guards: no future-dated attendance, and no fake "saved" success
+    // for a class with zero students.
+    if (!attendanceDate || attendanceDate > todayStr) {
+      setAttendanceError(isUrdu ? 'مستقبل کی تاریخ پر حاضری درج نہیں ہو سکتی۔' : 'Attendance cannot be marked for a future date.');
+      return;
+    }
+    if (classStudents.length === 0) {
+      setAttendanceError(isUrdu ? 'اس کلاس میں کوئی طالب علم نہیں ہے — حاضری محفوظ نہیں ہوئی۔' : 'This class has no students — nothing was saved.');
+      return;
+    }
+    setAttendanceError('');
     const records: AttendanceRecord[] = classStudents.map((s) => ({
       id: Date.now() + s.id,
       studentId: s.id,
@@ -162,40 +206,66 @@ export const TeacherPortalView: React.FC = () => {
     notes: '',
   });
 
+  const [studentErrors, setStudentErrors] = useState<string[]>([]);
+
   const handleRegisterStudent = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studentForm.fullName.trim()) return;
+    // Group C: visible validation (was a silent return), father's name is
+    // required (was invented as 'Parent'), a 0 fee stays 0 (was || 3500),
+    // concession is bounded 0–100, and the admission number continues the
+    // highest existing STD number (count+1 collided after deletions).
+    const errors = validateStudentRegistration({
+      fullName: studentForm.fullName,
+      fatherName: studentForm.fatherName,
+      monthlyFee: studentForm.monthlyFee,
+      concessionPct: studentForm.feeConcessionPct,
+    });
+    if (errors.length > 0) {
+      setStudentErrors(errors);
+      return;
+    }
+    setStudentErrors([]);
+    const v = {
+      fullName: studentForm.fullName.trim(),
+      fatherName: studentForm.fatherName.trim(),
+      monthlyFee: Number(studentForm.monthlyFee) || 0,
+      feeConcessionPct: Number(studentForm.feeConcessionPct) || 0,
+      phone: studentForm.phone.trim(),
+      guardianPhone: studentForm.guardianPhone.trim(),
+      whatsapp: studentForm.whatsapp.trim(),
+      dob: studentForm.dob,
+    };
 
-    const currentCount = dataService.getStudents().length;
-    const admissionNo = `STD-${String(currentCount + 1).padStart(4, '0')}`;
+    const admissionNo = nextAdmissionNo(dataService.getStudents());
 
     dataService.addStudent({
       admissionNo,
-      fullName: studentForm.fullName.trim(),
-      fullNameUrdu: studentForm.fullNameUrdu.trim() || studentForm.fullName.trim(),
-      fatherName: studentForm.fatherName.trim() || 'Parent',
-      fatherNameUrdu: studentForm.fatherNameUrdu.trim() || studentForm.fatherName.trim(),
-      dob: studentForm.dob,
+      fullName: v.fullName,
+      fullNameUrdu: studentForm.fullNameUrdu.trim() || v.fullName,
+      fatherName: v.fatherName,
+      fatherNameUrdu: studentForm.fatherNameUrdu.trim() || v.fatherName,
+      dob: v.dob,
       gender: studentForm.gender,
       admissionDate: todayStr,
       classId: selectedClassId,
-      monthlyFee: Number(studentForm.monthlyFee) || 3500,
-      feeConcessionPct: Number(studentForm.feeConcessionPct) || 0,
+      monthlyFee: v.monthlyFee,
+      feeConcessionPct: v.feeConcessionPct,
       feeConcessionReason: studentForm.feeConcessionReason,
-      phone: studentForm.phone,
-      guardianPhone: studentForm.guardianPhone || studentForm.phone,
-      whatsapp: studentForm.whatsapp || studentForm.phone,
+      phone: v.phone,
+      guardianPhone: v.guardianPhone,
+      whatsapp: v.whatsapp,
       status: 'Regular',
       notes: studentForm.notes,
     });
 
+    setRefreshTick(tick => tick + 1);
     setIsAddStudentOpen(false);
     setStudentForm({
       fullName: '',
       fullNameUrdu: '',
       fatherName: '',
       fatherNameUrdu: '',
-      dob: '2015-05-15',
+      dob: '',
       gender: 'Male',
       phone: '',
       guardianPhone: '',
@@ -223,28 +293,48 @@ export const TeacherPortalView: React.FC = () => {
     notes: '',
   });
 
+  const [topicErrors, setTopicErrors] = useState<string[]>([]);
+
   const handleSaveTopic = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!topicForm.title.trim()) return;
+    // Group C: visible validation; completed can never exceed total and a
+    // 0 total is rejected instead of silently becoming 10.
+    const errors = validateSyllabusTopic({
+      totalLectures: topicForm.totalLectures,
+      completedLectures: topicForm.completedLectures,
+    });
+    if (!topicForm.subject.trim()) errors.push('Subject is required.');
+    if (!topicForm.title.trim()) errors.push('Topic title is required.');
+    if (errors.length > 0) {
+      setTopicErrors(errors);
+      return;
+    }
+    setTopicErrors([]);
+    const v = {
+      subject: topicForm.subject.trim(),
+      title: topicForm.title.trim(),
+      totalLectures: Number(topicForm.totalLectures) || 0,
+      completedLectures: Number(topicForm.completedLectures) || 0,
+      status: (Number(topicForm.completedLectures) >= Number(topicForm.totalLectures)
+        ? 'Completed'
+        : Number(topicForm.completedLectures) > 0
+          ? 'In Progress'
+          : 'Not Started') as SyllabusTopic['status'],
+    };
 
     const cls = classes.find((c) => c.id === selectedClassId);
     dataService.saveSyllabusTopic({
       id: `syl_${Date.now()}`,
       classId: selectedClassId,
       className: cls?.name || 'Class',
-      subject: topicForm.subject,
+      subject: v.subject,
       teacherId: activeTeacher?.id,
       teacherName: activeTeacher?.fullName,
-      title: topicForm.title.trim(),
+      title: v.title,
       chapterNo: topicForm.chapterNo,
-      totalLectures: Number(topicForm.totalLectures) || 10,
-      completedLectures: Number(topicForm.completedLectures) || 0,
-      status:
-        Number(topicForm.completedLectures) >= Number(topicForm.totalLectures)
-          ? 'Completed'
-          : Number(topicForm.completedLectures) > 0
-          ? 'In Progress'
-          : 'Pending',
+      totalLectures: v.totalLectures,
+      completedLectures: v.completedLectures,
+      status: v.status,
       targetCompletionDate: topicForm.targetCompletionDate,
       notes: topicForm.notes,
     });
@@ -263,8 +353,11 @@ export const TeacherPortalView: React.FC = () => {
   };
 
   const handleIncrementLecture = (topic: SyllabusTopic) => {
-    const total = topic.totalLectures || 10;
-    const next = Math.min(total, (topic.completedLectures || 0) + 1);
+    // No invented plan: a topic without a lecture total can't be
+    // incremented against a made-up 10.
+    const { completed, total } = syllabusProgress(topic);
+    if (total <= 0) return;
+    const next = Math.min(total, completed + 1);
     const status = next >= total ? 'Completed' : 'In Progress';
     dataService.saveSyllabusTopic({
       ...topic,
@@ -285,47 +378,111 @@ export const TeacherPortalView: React.FC = () => {
   const pendingAmount = pendingTeacherFees.reduce((sum, f) => sum + f.amountPaid, 0);
 
   const [feeStudentId, setFeeStudentId] = useState<number>(classStudents[0]?.id || 1);
-  const [feeAmount, setFeeAmount] = useState<number>(3500);
+  const [feeAmount, setFeeAmount] = useState<number>(0);
   const [feeNotes, setFeeNotes] = useState('');
   const [feeSuccessMsg, setFeeSuccessMsg] = useState('');
+  const [feeError, setFeeError] = useState('');
+
+  // Due for the selected student = remaining WITH fine (the old code
+  // re-billed fully-paid students at netDue and ignored the late fine).
+  const feeStudent = classStudents.find((s) => s.id === feeStudentId);
+  const feeDue = feeStudent ? collectDueAmount(dataService.getStudentEffectiveFeeDetails(feeStudent)) : 0;
+
+  // Keep the fee form pointed at a real student of the current class and
+  // prefill the amount with that student's actual due.
+  React.useEffect(() => {
+    if (classStudents.length === 0) return;
+    if (!classStudents.some((s) => s.id === feeStudentId)) {
+      const first = classStudents[0];
+      setFeeStudentId(first.id);
+      setFeeAmount(collectDueAmount(dataService.getStudentEffectiveFeeDetails(first)));
+    }
+  }, [classStudents, feeStudentId]);
 
   const handleCollectFee = (e: React.FormEvent) => {
     e.preventDefault();
     const st = classStudents.find((s) => s.id === feeStudentId);
-    if (!st || !feeAmount) return;
+    if (!st) {
+      setFeeError(isUrdu ? 'براہ کرم طالب علم منتخب کریں۔' : 'Please select a student first.');
+      return;
+    }
+    if (!activeTeacher) {
+      setFeeError(isUrdu ? 'استاد کا ریکارڈ منسلک نہیں ہے۔' : 'No teacher record is linked to this login.');
+      return;
+    }
+    const errors = validateCollectAmount(Number(feeAmount));
+    if (errors.length > 0) {
+      setFeeError(errors[0]);
+      return;
+    }
+    setFeeError('');
 
-    const receiptNo = `FEE-${Date.now().toString().slice(-6)}`;
+    // Collision-checked receipt number (was last-6-digits of the clock).
+    const existingReceipts = new Set(dataService.getFees().map((f) => f.receiptNo));
+    let receiptNo = generateReceiptNo('FEE');
+    let guard = 0;
+    while (existingReceipts.has(receiptNo) && guard < 50) {
+      guard += 1;
+      receiptNo = `${generateReceiptNo('FEE')}-${guard}`;
+    }
+
+    // Period from the local (Asia/Karachi) date, not the browser clock.
+    const [periodYear, periodMonth] = todayStr.split('-').map(Number);
+    const amount = Math.round(Number(feeAmount) * 100) / 100;
+
     dataService.collectFeeByTeacher(
       {
         studentId: st.id,
         studentName: st.fullName,
         admissionNo: st.admissionNo,
-        periodYear: new Date().getFullYear(),
-        periodMonth: new Date().getMonth() + 1,
+        periodYear,
+        periodMonth,
         monthlyFee: st.monthlyFee,
         concessionPct: st.feeConcessionPct || 0,
         concessionReason: st.feeConcessionReason,
-        amountPaid: Number(feeAmount),
+        amountPaid: amount,
         paymentDate: todayStr,
         paymentMethod: 'Cash',
         receiptNo,
         notes: feeNotes || 'Collected at classroom by Class Teacher',
       },
-      activeTeacher?.id || 1,
-      activeTeacher?.fullName || 'Teacher'
+      activeTeacher.id,
+      activeTeacher.fullName
     );
 
+    setRefreshTick(v => v + 1);
+    // Re-sync the amount to the new due (0 → next collection is advance).
+    setFeeAmount(collectDueAmount(dataService.getStudentEffectiveFeeDetails(st)));
     setFeeSuccessMsg(`فیس کامیابی سے وصول ہو گئی! رسید نمبر: ${receiptNo}`);
     setTimeout(() => setFeeSuccessMsg(''), 4000);
   };
 
   // ===================== TAB 5: SALARIES =====================
   const teacherSalaries = dataService.getSalaries().filter((s) => s.teacherId === activeTeacher?.id);
+  const [printSalary, setPrintSalary] = useState<Salary | null>(null);
 
-  // Teacher Analytics summary
+  // Teacher Analytics summary (never another teacher's id as fallback)
   const analytics = useMemo(() => {
-    return dataService.getTeacherAnalytics(activeTeacher?.id || 1);
+    return dataService.getTeacherAnalytics(activeTeacher?.id ?? -1);
   }, [activeTeacher, markedAttendance, syllabusTopics, teacherFees]);
+
+  // Teacher login without a linked teacher record: plain no-access screen,
+  // never the first teacher's portal.
+  if (isTeacherRole && !activeTeacher) {
+    return (
+      <div className="max-w-lg mx-auto mt-10 p-8 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-sm text-center space-y-3">
+        <AlertCircle className="h-10 w-10 text-amber-500 mx-auto" />
+        <h3 className="font-black text-stone-900 dark:text-stone-100 text-base">
+          {isUrdu ? 'استاد کا ریکارڈ منسلک نہیں' : 'Teacher Record Not Linked'}
+        </h3>
+        <p className="text-xs text-stone-500 dark:text-stone-400">
+          {isUrdu
+            ? 'آپ کا لاگ ان کسی استاد ریکارڈ سے منسلک نہیں ہے۔ براہ کرم ایڈمن سے رابطہ کریں تاکہ آپ کا اکاؤنٹ درست استاد ریکارڈ سے جوڑا جائے۔'
+            : 'Your login is not linked to a teacher record. Please ask the Admin to link your account to the correct teacher profile.'}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="p-3 sm:p-5 lg:p-6 space-y-6 max-w-[1920px] w-full mx-auto font-sans">
@@ -564,7 +721,8 @@ export const TeacherPortalView: React.FC = () => {
                 <input
                   type="date"
                   value={attendanceDate}
-                  onChange={(e) => setAttendanceDate(e.target.value)}
+                  max={todayStr}
+                  onChange={(e) => { setAttendanceDate(e.target.value); setAttendanceError(''); }}
                   className="py-1 px-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-900 dark:text-stone-100 text-xs font-bold font-mono"
                 />
                 <button
@@ -582,6 +740,19 @@ export const TeacherPortalView: React.FC = () => {
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>{isUrdu ? 'حاضری کا ریکارڈ کامیابی سے محفوظ ہو گیا!' : 'Attendance successfully saved!'}</span>
               </div>
+            )}
+
+            {attendanceError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{attendanceError}</span>
+              </div>
+            )}
+
+            {classStudents.length === 0 && (
+              <p className="text-center py-6 text-stone-400 text-xs italic">
+                {isUrdu ? 'اس کلاس میں ابھی کوئی طالب علم رجسٹر نہیں ہے۔' : 'No students are registered in this class yet.'}
+              </p>
             )}
 
             <div className="space-y-2 max-h-[420px] overflow-y-auto pe-1 custom-scrollbar">
@@ -702,7 +873,7 @@ export const TeacherPortalView: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setIsAddStudentOpen(true)}
+              onClick={() => { setStudentErrors([]); setIsAddStudentOpen(true); }}
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0A6B63] hover:bg-[#085750] text-white font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
             >
               <Plus className="h-4 w-4" />
@@ -777,7 +948,7 @@ export const TeacherPortalView: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setIsAddTopicOpen(true)}
+              onClick={() => { setTopicErrors([]); setIsAddTopicOpen(true); }}
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0A6B63] hover:bg-[#085750] text-white font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
             >
               <Plus className="h-4 w-4" />
@@ -788,9 +959,7 @@ export const TeacherPortalView: React.FC = () => {
           {/* Topics Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {syllabusTopics.map((topic) => {
-              const total = topic.totalLectures || 10;
-              const comp = topic.completedLectures || 0;
-              const pct = Math.round((comp / total) * 100);
+              const { completed: comp, total, pct } = syllabusProgress(topic);
 
               return (
                 <div
@@ -820,7 +989,7 @@ export const TeacherPortalView: React.FC = () => {
                   {/* Progress Bar */}
                   <div className="space-y-1">
                     <div className="flex justify-between text-[11px] text-stone-500">
-                      <span>Lectures: {comp} / {total}</span>
+                      <span>{total > 0 ? `Lectures: ${comp} / ${total}` : (isUrdu ? 'لیکچر پلان مقرر نہیں' : 'Lecture plan not set')}</span>
                       <span className="font-bold font-mono">{pct}%</span>
                     </div>
                     <div className="w-full bg-stone-200 dark:bg-stone-700 h-2 rounded-full overflow-hidden">
@@ -888,6 +1057,13 @@ export const TeacherPortalView: React.FC = () => {
               </div>
             )}
 
+            {feeError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{feeError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleCollectFee} className="space-y-3.5 text-xs">
               <div>
                 <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
@@ -898,17 +1074,16 @@ export const TeacherPortalView: React.FC = () => {
                   onChange={(e) => {
                     const sid = Number(e.target.value);
                     setFeeStudentId(sid);
+                    setFeeError('');
                     const st = classStudents.find((s) => s.id === sid);
                     if (st) {
-                      const eff = dataService.getStudentEffectiveFeeDetails(st);
-                      setFeeAmount(eff.remainingBalance > 0 ? eff.remainingBalance : eff.netDue);
+                      setFeeAmount(collectDueAmount(dataService.getStudentEffectiveFeeDetails(st)));
                     }
                   }}
                   className="w-full p-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-900 dark:text-stone-100 font-bold"
                 >
                   {classStudents.map((s) => {
-                    const eff = dataService.getStudentEffectiveFeeDetails(s);
-                    const dueAmt = eff.remainingBalance > 0 ? eff.remainingBalance : eff.netDue;
+                    const dueAmt = collectDueAmount(dataService.getStudentEffectiveFeeDetails(s));
                     return (
                     <option key={s.id} value={s.id}>
                       {s.admissionNo}: {s.fullName} ({isUrdu ? 'باقی/قابل ادائیگی' : 'Due'}: {formatCurrency(dueAmt)})
@@ -916,6 +1091,18 @@ export const TeacherPortalView: React.FC = () => {
                     );
                   })}
                 </select>
+                {classStudents.length === 0 && (
+                  <p className="text-[11px] text-stone-400 italic mt-1">
+                    {isUrdu ? 'اس کلاس میں کوئی طالب علم نہیں ہے۔' : 'No students in this class yet.'}
+                  </p>
+                )}
+                {feeStudent && feeDue <= 0 && (
+                  <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400 mt-1">
+                    {isUrdu
+                      ? 'اس مہینے کی فیس مکمل ادا ہے — اب وصول کی گئی رقم اگلے مہینے کے ایڈوانس کریڈٹ میں جائے گی۔'
+                      : 'This month is fully paid — any amount collected now will be saved as advance credit for next month.'}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1048,7 +1235,7 @@ export const TeacherPortalView: React.FC = () => {
                     </span>
                   </div>
                   <div className="text-base font-black text-stone-900 dark:text-stone-100 font-mono">
-                    {formatCurrency(sal.netAmount)}
+                    {formatCurrency(netForSalary(sal))}
                   </div>
                   <div className="text-[10px] text-stone-400 font-mono">
                     Period: {sal.periodMonth}/{sal.periodYear} • Date: {sal.paymentDate}
@@ -1086,6 +1273,11 @@ export const TeacherPortalView: React.FC = () => {
             </div>
 
             <form onSubmit={handleRegisterStudent} className="p-6 space-y-4 text-xs">
+              {studentErrors.length > 0 && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-bold space-y-1">
+                  {studentErrors.map((err, i) => <p key={i}>• {err}</p>)}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
@@ -1117,10 +1309,11 @@ export const TeacherPortalView: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                    Father's Name (English)
+                    Father's Name (English) *
                   </label>
                   <input
                     type="text"
+                    required
                     value={studentForm.fatherName}
                     onChange={(e) => setStudentForm({ ...studentForm, fatherName: e.target.value })}
                     placeholder="Father Name"
@@ -1232,6 +1425,11 @@ export const TeacherPortalView: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveTopic} className="p-6 space-y-3.5 text-xs">
+              {topicErrors.length > 0 && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-bold space-y-1">
+                  {topicErrors.map((err, i) => <p key={i}>• {err}</p>)}
+                </div>
+              )}
               <div>
                 <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1">
                   مضمون کا نام (Subject) *
