@@ -39,6 +39,7 @@ const MODULE_INDEX: { tab: string; en: string; ur: string; ru: string; roles: st
   { tab: 'communications', en: 'Diary, SMS & Notices', ur: 'ڈائری و نوٹس', ru: 'Diary o Notices', roles: ['admin'] },
   { tab: 'hifz', en: 'Sabaq Diary', ur: 'سبق ڈائری', ru: 'Sabaq Diary', roles: ['admin', 'teacher'] },
   { tab: 'reports', en: 'Reports', ur: 'رپورٹس', ru: 'Reports', roles: ['admin'] },
+  { tab: 'advanced', en: 'Advanced Center', ur: 'ایڈوانسڈ سینٹر', ru: 'Advanced Center', roles: ['admin'] },
   { tab: 'settings', en: 'Settings & ID Cards', ur: 'سیٹنگز', ru: 'Settings', roles: ['admin'] },
   { tab: 'student_portal', en: 'My Academic Desk', ur: 'میرا تعلیمی ڈیسک', ru: 'Mera Taleemi Desk', roles: ['student'] },
   { tab: 'teacher_portal', en: 'Teacher Portal', ur: 'ٹیچر پورٹل', ru: 'Teacher Portal', roles: ['teacher'] },
