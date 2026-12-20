@@ -207,3 +207,50 @@ describe('getEffectiveStudentStatus (D5: Dashboard matches Directory)', () => {
     expect(getEffectiveStudentStatus({ status: 'LeftMadrasa' }, 5000)).toBe('LeftMadrasa');
   });
 });
+
+describe('QR attendance', () => {
+  const students = [
+    { id: 1, admissionNo: 'STD-0001', status: 'Regular' },
+    { id: 2, admissionNo: 'STD-0002', status: 'Regular' },
+  ];
+  it('parses ID-card payload, bare admission no, and rejects faculty cards', async () => {
+    const { parseStudentQrPayload, buildStudentQrPayload } = await import('../src/services/attendanceEngine');
+    expect(parseStudentQrPayload(buildStudentQrPayload('STD-0001', 'Ahmed QA', 'MBA'))).toEqual({ admissionNo: 'STD-0001' });
+    expect(parseStudentQrPayload('STD-0002')).toEqual({ admissionNo: 'STD-0002' });
+    expect(parseStudentQrPayload('std-0002')).toEqual({ admissionNo: 'std-0002' });
+    expect(parseStudentQrPayload('FACULTY:EMP-001|NAME:X')).toHaveProperty('error');
+    expect(parseStudentQrPayload('')).toHaveProperty('error');
+    expect(parseStudentQrPayload('random text!')).toHaveProperty('error');
+  });
+
+  it('marks present once; duplicate scan reports already-marked without overwriting', async () => {
+    const { evaluateQrScan } = await import('../src/services/attendanceEngine');
+    const first = evaluateQrScan({ rawCode: 'ID:STD-0001|NAME:Ahmed QA|SCH:MBA', students, existingRecords: [], dateKey: '2026-12-20' });
+    expect(first).toEqual({ kind: 'marked', studentId: 1, admissionNo: 'STD-0001' });
+    const dup = evaluateQrScan({
+      rawCode: 'STD-0001',
+      students,
+      existingRecords: [{ studentId: 1, date: '2026-12-20', status: 'Present' }],
+      dateKey: '2026-12-20',
+    });
+    expect(dup).toEqual({ kind: 'already-marked', studentId: 1, admissionNo: 'STD-0001', status: 'Present' });
+    // A manual Absent earlier today is also protected from QR overwrite
+    const dupAbsent = evaluateQrScan({
+      rawCode: 'STD-0002',
+      students,
+      existingRecords: [{ studentId: 2, date: '2026-12-20T05:00:00.000Z', status: 'Absent' }],
+      dateKey: '2026-12-20',
+    });
+    expect(dupAbsent.kind).toBe('already-marked');
+    // Different day marks fresh
+    const nextDay = evaluateQrScan({
+      rawCode: 'STD-0001',
+      students,
+      existingRecords: [{ studentId: 1, date: '2026-12-20', status: 'Present' }],
+      dateKey: '2026-12-21',
+    });
+    expect(nextDay.kind).toBe('marked');
+    expect(evaluateQrScan({ rawCode: 'STD-9999', students, existingRecords: [], dateKey: '2026-12-20' }).kind).toBe('not-found');
+    expect(evaluateQrScan({ rawCode: 'FACULTY:EMP-001', students, existingRecords: [], dateKey: '2026-12-20' }).kind).toBe('invalid');
+  });
+});
