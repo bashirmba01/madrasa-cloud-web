@@ -13,13 +13,26 @@
 
 export type GradeLetter = 'A+' | 'A' | 'B' | 'C' | 'F';
 
-/** The one grade scale: 85 / 75 / 65 / 50. */
+/**
+ * The one grade scale: 85 / 75 / 65 / 50 — the scale published in
+ * Settings and on the DMC. Every surface (Marks Sheet, DMC,
+ * certificates, portal report card, Advanced Center analytics)
+ * must grade through gradeForPercentage; local copies of the bands
+ * drifted (portal shifted letters, analytics used B>=60) and
+ * graded 62% as B/D instead of C.
+ */
+export const GRADE_BANDS: { min: number; grade: GradeLetter }[] = [
+  { min: 85, grade: 'A+' },
+  { min: 75, grade: 'A' },
+  { min: 65, grade: 'B' },
+  { min: 50, grade: 'C' },
+];
+
 export function gradeForPercentage(pct: number): GradeLetter {
   const p = Number.isFinite(pct) ? pct : 0;
-  if (p >= 85) return 'A+';
-  if (p >= 75) return 'A';
-  if (p >= 65) return 'B';
-  if (p >= 50) return 'C';
+  for (const band of GRADE_BANDS) {
+    if (p >= band.min) return band.grade;
+  }
   return 'F';
 }
 
