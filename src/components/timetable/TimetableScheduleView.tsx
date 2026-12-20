@@ -567,17 +567,17 @@ export const TimetableScheduleView: React.FC = () => {
                           <div className="absolute top-2 end-2 flex items-center gap-1 bg-white dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm">
                             <button
                               onClick={() => handleOpenEdit(p)}
-                              className="p-1 text-slate-500 hover:text-emerald-600 cursor-pointer"
+                              className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-500 hover:text-emerald-600 cursor-pointer"
                               title="Edit"
                             >
-                              <Edit2 className="w-3 h-3" />
+                              <Edit2 className="w-4 h-4" />
                             </button>
                             <button
                               onClick={() => handleDelete(p.id)}
-                              className="p-1 text-slate-500 hover:text-rose-600 cursor-pointer"
+                              className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-500 hover:text-rose-600 cursor-pointer"
                               title="Delete"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
                         )}
