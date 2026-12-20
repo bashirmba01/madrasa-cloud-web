@@ -79,3 +79,46 @@ export function lockFinance(): void {
   writeFinanceUnlockUntil(null);
   notifyFinanceLockChanged();
 }
+
+/**
+ * Settings fields that carry secrets. A cloud pull or backup restore
+ * must never blank them out: the cloud copy may have been stored
+ * before the PIN was set (or with the secret stripped), and wiping
+ * the local hash made every fresh session ask to "Set PIN" again
+ * instead of asking for the existing PIN.
+ */
+export const SETTINGS_SECRET_KEYS = [
+  'financialPin',
+  'lanSyncPin',
+  'twoFactorAdminSecret',
+  'twoFactorAdminBackupCode',
+] as const;
+
+function isBlankSecret(v: unknown): boolean {
+  return v === undefined || v === null || String(v).trim() === '' || v === '***REDACTED***';
+}
+
+/**
+ * Merge an incoming settings object (cloud pull / backup restore)
+ * over the current one, preserving local secrets whenever the
+ * incoming copy has them missing, blank or redacted. A real new
+ * secret in the incoming copy still wins.
+ */
+export function mergeSettingsSecrets<T extends Record<string, any>>(incoming: T, current: Record<string, any> | null | undefined): T {
+  if (!incoming || typeof incoming !== 'object') return incoming;
+  const out: Record<string, any> = { ...incoming };
+  for (const key of SETTINGS_SECRET_KEYS) {
+    if (isBlankSecret(out[key]) && current && !isBlankSecret(current[key])) {
+      out[key] = current[key];
+    }
+  }
+  return out as T;
+}
+
+/** Empty-state label for the Class-wise Dues card. While locked the
+ * card must say so — claiming "no dues" while figures are hidden
+ * contradicts the arrears card next to it. */
+export function duesEmptyLabel(locked: boolean, isUrdu: boolean): string {
+  if (locked) return isUrdu ? 'اعداد بند ہیں — بقایا دیکھنے کے لیے پن کھولیں' : 'Figures locked — unlock to view dues';
+  return isUrdu ? 'اس ماہ کوئی بقایا نہیں — تمام فیس وصول' : 'No dues this month — all fees collected';
+}
