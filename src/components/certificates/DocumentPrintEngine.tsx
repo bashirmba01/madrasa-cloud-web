@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { MadrasaSettings } from '../../types';
+import { gradeForPercentage, percentageFor, clampMark, isPassing } from '../../services/examEngine';
 import { generateQrDataUrl } from '../../utils/totp';
 import { SlipHeader } from '../print/SlipHeader';
+import { computeDmcTotals, subjectGrade, subjectRemark } from './certificateLogic';
 
 export interface DocumentPrintData {
   id?: string;
@@ -77,6 +79,10 @@ export interface DocumentPrintData {
   dob?: string;
   validUntil?: string;
   photoUrl?: string;
+
+  // SLC dues clearance (Group C): only true when fee records prove it.
+  duesCleared?: boolean;
+  duesAmount?: number;
 }
 
 interface DocumentPrintEngineProps {
@@ -247,13 +253,14 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
     }
   }, [doc, settings]);
 
-  // Derived Institutional Names
+  // Derived Institutional Names (Group C: never print an invented school
+  // name/address/phone on an official document — blank settings show '—')
   const schoolNameUrdu =
-    doc.instituteNameUrdu || settings.schoolNameUr || settings.madrasaNameUr || 'آکسفورڈ پبلک ہائی اسکول و یونیورسٹی';
+    doc.instituteNameUrdu || settings.schoolNameUr || settings.madrasaNameUr || '—';
   const schoolNameEnglish =
-    doc.instituteName || settings.schoolNameEn || settings.madrasaNameEn || 'Oxford Public School & University';
-  const addressText = doc.instituteAddress || settings.address || 'کوئٹہ، بلوچستان، پاکستان';
-  const phoneText = doc.institutePhone || settings.phonePrimary || '081-2839201';
+    doc.instituteName || settings.schoolNameEn || settings.madrasaNameEn || '—';
+  const addressText = doc.instituteAddress || settings.address || '—';
+  const phoneText = doc.institutePhone || settings.phonePrimary || '—';
   const activeLogo = doc.logoUrl || settings.logoUrl || './assets/logo.jpg';
 
   // =========================================================================
@@ -331,7 +338,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                   {isUrdu ? 'کلاس چھوڑنے کا وقت:' : 'Class Exit Time:'}
                 </span>
                 <p className="font-black text-amber-950 text-sm font-mono mt-0.5">
-                  {doc.departureTime || '11:15 AM'} • {doc.issueDate}
+                  {doc.departureTime || '—'} • {doc.issueDate}
                 </p>
               </div>
 
@@ -340,7 +347,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                   {isUrdu ? 'رخصت کی وجہ:' : 'Reason for Leave:'}
                 </span>
                 <p className="font-bold text-rose-950 text-xs mt-0.5">
-                  {doc.leaveReasonUrdu || doc.leaveReason || (isUrdu ? 'علالت / طبیعت ناسازگی' : 'Sudden Illness / Health Issue')}
+                  {doc.leaveReasonUrdu || doc.leaveReason || '—'}
                 </p>
               </div>
 
@@ -349,7 +356,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                   {isUrdu ? 'ہمراہ سرپرست / رابطہ:' : 'Escort / Guardian Contact:'}
                 </span>
                 <p className="font-bold text-emerald-950 text-xs mt-0.5">
-                  {doc.authorizedPerson || (isUrdu ? 'والد صاحب / خود بذریعہ کال' : 'Parent / Authorized Escort')}{' '}
+                  {doc.authorizedPerson || '—'}{' '}
                   {doc.guardianPhone ? `(${doc.guardianPhone})` : ''}
                 </p>
               </div>
@@ -360,11 +367,11 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
               <span>
                 {isUrdu ? 'واپسی کی حیثیت:' : 'Return Status:'}{' '}
                 <strong>
-                  {doc.gateExitStatus || (isUrdu ? 'واپسی متوقع نہیں (گھر روانگی)' : 'Not Expected Back Today (Home Exit)')}
+                  {doc.gateExitStatus || '—'}
                 </strong>
               </span>
               <span className="text-[10px] text-stone-500 font-mono">
-                {isUrdu ? 'سیکیورٹی سگنل: منظور شدہ' : 'Security Clearance: Verified'}
+                {isUrdu ? 'سیکیورٹی منظوری: دستخط باقی' : 'Security Clearance: Pending Signature'}
               </span>
             </div>
 
@@ -437,12 +444,12 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
               </div>
               <div>
                 <span className="text-stone-400 block text-[9px]">{isUrdu ? 'نکلنے کا وقت:' : 'Exit Time:'}</span>
-                <strong className="text-stone-800 font-mono">{doc.departureTime || '11:15 AM'}</strong>
+                <strong className="text-stone-800 font-mono">{doc.departureTime || '—'}</strong>
               </div>
               <div>
                 <span className="text-stone-400 block text-[9px]">{isUrdu ? 'ہمراہ سرپرست:' : 'Escort:'}</span>
                 <strong className="text-stone-800">
-                  {doc.authorizedPerson || (isUrdu ? 'والد صاحب' : 'Guardian')}
+                  {doc.authorizedPerson || '—'}
                 </strong>
               </div>
             </div>
@@ -504,15 +511,17 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
               </span>
             </div>
 
-            {/* Middle: Photo & Details */}
+            {/* Middle: Photo & Details (Group C: Settings card toggles apply) */}
             <div className="flex items-center gap-3 my-1">
-              <div className="w-14 h-16 rounded-xl border border-stone-400 bg-stone-200 overflow-hidden shrink-0 flex items-center justify-center text-stone-400 font-bold text-xs">
-                {doc.photoUrl ? (
-                  <img src={doc.photoUrl} alt="Student" className="w-full h-full object-cover" />
-                ) : (
-                  <span>PHOTO</span>
-                )}
-              </div>
+              {settings.studentCardShowPhoto !== false && (
+                <div className="w-14 h-16 rounded-xl border border-stone-400 bg-stone-200 overflow-hidden shrink-0 flex items-center justify-center text-stone-400 font-bold text-xs">
+                  {doc.photoUrl ? (
+                    <img src={doc.photoUrl} alt="Student" className="w-full h-full object-cover" />
+                  ) : (
+                    <span>PHOTO</span>
+                  )}
+                </div>
+              )}
 
               <div className="flex-1 text-[10px] space-y-0.5">
                 <div>
@@ -532,10 +541,12 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                     <span className="text-stone-400 text-[8px]">{isUrdu ? 'کلاس:' : 'Class:'} </span>
                     <strong className="text-stone-800">{doc.className}</strong>
                   </div>
-                  <div>
-                    <span className="text-stone-400 text-[8px]">{isUrdu ? 'گروپ:' : 'Blood:'} </span>
-                    <strong className="text-rose-700 font-bold">{doc.bloodGroup || '—'}</strong>
-                  </div>
+                  {settings.studentCardShowBloodGroup !== false && (
+                    <div>
+                      <span className="text-stone-400 text-[8px]">{isUrdu ? 'گروپ:' : 'Blood:'} </span>
+                      <strong className="text-rose-700 font-bold">{doc.bloodGroup || '—'}</strong>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <span className="text-stone-400 text-[8px]">{isUrdu ? 'رول نمبر:' : 'Roll #:'} </span>
@@ -547,14 +558,16 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
             {/* Bottom Bar: QR & Principal Signature */}
             <div className="flex items-center justify-between border-t border-stone-300 pt-1 text-[8px]">
               <div className="font-mono text-stone-500">
-                <span>EXP: {doc.validUntil || '2027-12-31'}</span>
+                <span>EXP: {doc.validUntil || settings.studentCardValiditySession || '—'}</span>
               </div>
-              <div className="text-center">
-                <div className="w-16 border-b border-stone-700 mb-0.5" />
-                <span className="text-[7px] font-bold text-stone-700">
-                  {doc.signatory1 || (isUrdu ? 'دستخط پرنسپل' : 'Principal Sign')}
-                </span>
-              </div>
+              {settings.studentCardShowSignature !== false && (
+                <div className="text-center">
+                  <div className="w-16 border-b border-stone-700 mb-0.5" />
+                  <span className="text-[7px] font-bold text-stone-700">
+                    {doc.signatory1 || (isUrdu ? 'دستخط پرنسپل' : 'Principal Sign')}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -569,12 +582,14 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
             <div className="text-[8px] space-y-1 text-stone-600 leading-tight">
               <p>• {isUrdu ? 'یہ کارڈ ادارے کی ملکیت ہے اور ہر وقت ہمراہ رکھنا لازمی ہے۔' : 'This ID card is the property of the institute and must be worn at all times.'}</p>
               <p>• {isUrdu ? 'کارڈ گم ہونے کی صورت میں فوری اسکول آفس سے رجوع کریں۔' : 'In case of loss or theft, report immediately to the campus administrative office.'}</p>
-              <p>• {isUrdu ? 'ایمرجنسی رابطہ:' : 'Emergency Contact:'} <strong className="font-mono">{doc.emergencyContact || doc.guardianPhone || phoneText}</strong></p>
-              <p>• {isUrdu ? 'پتہ:' : 'Address:'} {doc.instituteAddress || addressText}</p>
+              {settings.studentCardShowEmergencyPhone !== false && (
+                <p>• {isUrdu ? 'ایمرجنسی رابطہ:' : 'Emergency Contact:'} <strong className="font-mono">{settings.studentCardEmergencyText || doc.emergencyContact || doc.guardianPhone || phoneText}</strong></p>
+              )}
+              <p>• {isUrdu ? 'پتہ:' : 'Address:'} {settings.studentCardReturnAddress || doc.instituteAddress || addressText}</p>
             </div>
 
             <div className="flex items-center justify-between pt-1 border-t border-stone-300 text-[8px]">
-              {qrDataUrl && (
+              {settings.studentCardShowBarcode !== false && qrDataUrl && (
                 <img src={qrDataUrl} alt="QR" className="w-8 h-8 object-contain" />
               )}
               <div className="text-end">
@@ -594,17 +609,12 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
   if (doc.type === 'DMC') {
     const marks = doc.marksData && doc.marksData.length > 0 ? doc.marksData : [];
 
-    const computedTotal = marks.reduce((acc, m) => acc + (m.totalMarks || 0), 0);
-    const computedObtained = marks.reduce((acc, m) => acc + (m.obtainedMarks || 0), 0);
-    const computedPct = computedTotal > 0 ? Math.round((computedObtained / computedTotal) * 100) : 0;
-
-    let computedGrade = '—';
-    if (marks.length === 0) computedGrade = '—';
-    else if (computedPct >= 85) computedGrade = 'A+';
-    else if (computedPct >= 75) computedGrade = 'A';
-    else if (computedPct >= 65) computedGrade = 'B';
-    else if (computedPct >= 50) computedGrade = 'C';
-    else computedGrade = 'F';
+    // Group C: one tested computation — exact percentage for grading
+    // (84.6% is A, not A+), one-decimal display, real pass/fail.
+    const totals = computeDmcTotals(marks);
+    const computedTotal = totals.total;
+    const computedObtained = totals.obtained;
+    const computedGrade = totals.grade;
 
     return (
       <div
@@ -722,15 +732,15 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                       <td className="py-2 px-3 text-start font-bold text-stone-800">
                         {isUrdu ? (m.subjectUrdu || m.subject) : m.subject}
                       </td>
-                      <td className="py-2 px-2 font-mono text-stone-600">{m.totalMarks || 100}</td>
+                      <td className="py-2 px-2 font-mono text-stone-600">{m.totalMarks > 0 ? m.totalMarks : '—'}</td>
                       <td className="py-2 px-2 font-mono font-black text-stone-900">{m.obtainedMarks}</td>
                       <td className="py-2 px-2 font-bold font-mono">
                         <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-800">
-                          {m.grade || (m.obtainedMarks >= 80 ? 'A+' : m.obtainedMarks >= 60 ? 'B' : 'C')}
+                          {subjectGrade(m)}
                         </span>
                       </td>
                       <td className="py-2 px-3 text-start text-[11px] text-stone-600">
-                        {m.remarks || (m.obtainedMarks >= 85 ? (isUrdu ? 'شاندار' : 'Excellent') : (isUrdu ? 'کامیاب' : 'Passed'))}
+                        {subjectRemark(m, isUrdu)}
                       </td>
                     </tr>
                   ))}
@@ -747,8 +757,8 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                     <td className="py-2.5 px-2 font-mono font-black text-emerald-800 text-sm">
                       {computedGrade}
                     </td>
-                    <td className="py-2.5 px-3 text-start text-xs font-black text-emerald-800">
-                      {computedPct}% • {isUrdu ? 'کامیاب' : 'PASSED'}
+                    <td className={`py-2.5 px-3 text-start text-xs font-black ${totals.passed ? 'text-emerald-800' : 'text-rose-700'}`}>
+                      {totals.percentageDisplay}% • {totals.passed ? (isUrdu ? 'کامیاب' : 'PASSED') : (isUrdu ? 'ناکام' : 'FAILED')}
                     </td>
                   </tr>
                 </tfoot>
@@ -759,15 +769,15 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 my-3 text-xs text-center font-bold">
               <div className="p-2 bg-stone-50 rounded-lg border border-stone-200">
                 <span className="text-[10px] text-stone-400 block">{isUrdu ? 'فیصد:' : 'Percentage:'}</span>
-                <span className="font-mono text-stone-800">{computedPct}%</span>
+                <span className="font-mono text-stone-800">{totals.percentageDisplay}%</span>
               </div>
               <div className="p-2 bg-stone-50 rounded-lg border border-stone-200">
                 <span className="text-[10px] text-stone-400 block">{isUrdu ? 'پوزیشن:' : 'Class Rank:'}</span>
-                <span className="text-amber-800 font-black">{doc.position || (isUrdu ? 'اول پوزیشن' : '1st Position')}</span>
+                <span className="text-amber-800 font-black">{doc.position || '—'}</span>
               </div>
               <div className="p-2 bg-stone-50 rounded-lg border border-stone-200">
                 <span className="text-[10px] text-stone-400 block">{isUrdu ? 'اخلاق و کردار:' : 'Moral Conduct:'}</span>
-                <span className="text-emerald-700">{doc.conduct || (isUrdu ? 'مثالی و ممتاز' : 'Exemplary')}</span>
+                <span className="text-emerald-700">{doc.conduct || '—'}</span>
               </div>
               <div className="p-2 bg-stone-50 rounded-lg border border-stone-200">
                 <span className="text-[10px] text-stone-400 block">{isUrdu ? 'تاریخ اجرا:' : 'Issue Date:'}</span>
@@ -931,7 +941,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                     <span className="text-[8px] font-black uppercase text-center leading-tight">
                       {doc.sealText || (isUrdu ? 'مہر دستارِ فضیلت' : 'OFFICIAL SEAL')}
                     </span>
-                    <span className="text-[7px] text-stone-500 font-mono mt-0.5">ESTD 1998</span>
+                    <span className="text-[7px] text-stone-500 font-mono mt-0.5">VERIFIED</span>
                   </div>
                 )}
               </div>
@@ -1065,9 +1075,14 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                   <p>
                     دورانِ تعلیم ان کا طرزِ عمل، اخلاق و کردار{' '}
                     <strong className="text-emerald-800 underline decoration-emerald-500 underline-offset-4 font-bold">
-                      {doc.conduct || 'نہایت شاندار و مثالی'}
+                      {doc.conduct || '—'}
                     </strong>{' '}
-                    رہا ہے۔ انہوں نے تمام واجبات ادا کر دیے ہیں اور ان کے ذمے ادارے کا کوئی مالی یا نصابی بقایا موجود نہیں۔
+                    رہا ہے۔{' '}
+                    {doc.duesCleared === true
+                      ? 'انہوں نے تمام واجبات ادا کر دیے ہیں اور ان کے ذمے ادارے کا کوئی مالی بقایا موجود نہیں۔'
+                      : doc.duesCleared === false
+                      ? `ان کے ذمے ادارے کے واجبات بقایا ہیں: Rs. ${(doc.duesAmount || 0).toLocaleString()}۔`
+                      : 'واجبات کی صورتحال ادارے کے ریکارڈ کے مطابق ہے۔'}
                   </p>
                   <p>
                     ان کا اخراج سرپرست کی درخواست / سیشن کی تکمیل پر کیا گیا ہے۔ ہم ان کے روشن مستقبل کے لیے دعا گو ہیں۔
@@ -1084,9 +1099,14 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                   <p>
                     During the period of enrollment, the student's moral conduct, discipline, and academic diligence has been found to be{' '}
                     <strong className="text-emerald-800 underline decoration-emerald-500 underline-offset-4">
-                      {doc.conduct || 'Exemplary'}
+                      {doc.conduct || '—'}
                     </strong>
-                    . All school dues have been cleared up to date.
+                    .{' '}
+                    {doc.duesCleared === true
+                      ? 'All school dues have been cleared up to date.'
+                      : doc.duesCleared === false
+                      ? `Outstanding school dues: Rs. ${(doc.duesAmount || 0).toLocaleString()}.`
+                      : 'Dues status is as per the school office record.'}
                   </p>
                   <p>We wish the student every success in all future educational pursuits and career aspirations.</p>
                 </>
@@ -1100,9 +1120,9 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                     ولد / زوجہ{' '}
                     <strong className="text-stone-900 font-bold">{doc.fatherNameUrdu || doc.fatherName}</strong>، ایمپلائی کوڈ{' '}
                     <strong className="font-mono text-stone-900">{doc.admissionNo}</strong> ہمارے ادارے میں بطور{' '}
-                    <strong className="text-stone-900">{doc.designation || 'سینئر مدرس / سبجیکٹ اسپیشلسٹ'}</strong> شعبہ{' '}
+                    <strong className="text-stone-900">{doc.designation || '—'}</strong> شعبہ{' '}
                     <strong className="text-stone-900">{doc.department || doc.className}</strong> بتاریخ{' '}
-                    <strong className="font-mono">{doc.periodFrom || '2022-01-01'}</strong> تا{' '}
+                    <strong className="font-mono">{doc.periodFrom || '—'}</strong> تا{' '}
                     <strong className="font-mono">{doc.periodTo || doc.issueDate}</strong> خدمات انجام دیتے رہے ہیں۔
                   </p>
                   <p>
@@ -1117,9 +1137,9 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                     This is to officially certify that <strong>{doc.studentName}</strong>, S/O / D/O{' '}
                     <strong>{doc.fatherName}</strong>, bearing Staff ID{' '}
                     <strong className="font-mono">{doc.admissionNo}</strong>, served as{' '}
-                    <strong>{doc.designation || 'Senior Faculty Member'}</strong> in the department of{' '}
+                    <strong>{doc.designation || '—'}</strong> in the department of{' '}
                     <strong>{doc.department || doc.className}</strong> from{' '}
-                    <strong className="font-mono">{doc.periodFrom || '2022-01-01'}</strong> to{' '}
+                    <strong className="font-mono">{doc.periodFrom || '—'}</strong> to{' '}
                     <strong className="font-mono">{doc.periodTo || doc.issueDate}</strong>.
                   </p>
                   <p>
@@ -1143,7 +1163,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                   <p>
                     ان کا کردار، حسنِ اخلاق اور نظم و ضبط دورانِ تعلیم{' '}
                     <strong className="text-emerald-800 underline decoration-emerald-500 underline-offset-4 font-bold">
-                      {doc.conduct || 'انتہائی ممتاز و قابلِ تقلید'}
+                      {doc.conduct || '—'}
                     </strong>{' '}
                     رہا ہے۔
                   </p>
@@ -1160,7 +1180,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
                   <p>
                     During their academic journey, the student's moral conduct, discipline, and integrity has been adjudged to be{' '}
                     <strong className="text-emerald-800 underline decoration-emerald-500 underline-offset-4">
-                      {doc.conduct || 'Exemplary'}
+                      {doc.conduct || '—'}
                     </strong>
                     .
                   </p>
