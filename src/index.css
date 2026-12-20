@@ -520,6 +520,57 @@ html:not(.dark) .tokari-wallet-card {
   border-inline-end-color: var(--awais-border-dark);
 }
 
+/* Awais sidebar art: books/graduation artwork behind a dark glass overlay.
+   The panel is always dark (components add the `dark` class) so nav text
+   stays light and AA-readable in both app themes. Art anchors to the
+   bottom corner away from the nav text start; RTL mirrors it. */
+.awais-sidebar-art {
+  --art-x: right;
+  --art-grad-dir: 90deg;
+  background:
+    linear-gradient(var(--art-grad-dir), rgba(4, 12, 10, 0.88) 0%, rgba(4, 12, 10, 0.72) 55%, rgba(4, 12, 10, 0.55) 100%),
+    linear-gradient(180deg, rgba(6, 20, 18, 0.3), rgba(4, 12, 10, 0.55)),
+    url('./assets/sidebar-art.webp') var(--art-x) bottom / cover no-repeat,
+    linear-gradient(180deg, #0b1411, #061412);
+  border-inline-end: 1px solid rgba(212, 175, 55, 0.35);
+  box-shadow:
+    inset -1px 0 0 rgba(212, 175, 55, 0.22),
+    14px 0 34px -20px rgba(212, 175, 55, 0.4);
+}
+
+[dir='rtl'] .awais-sidebar-art {
+  --art-x: left;
+  --art-grad-dir: 270deg;
+  box-shadow:
+    inset 1px 0 0 rgba(212, 175, 55, 0.22),
+    -14px 0 34px -20px rgba(212, 175, 55, 0.4);
+}
+
+/* Glass sheen over the art, under the nav content (content sits at z-10). */
+.awais-sidebar-art::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  backdrop-filter: blur(3px) saturate(1.2);
+  -webkit-backdrop-filter: blur(3px) saturate(1.2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0) 40%);
+}
+
+/* Login hero: same artwork as a subtle side-panel backdrop. */
+.awais-login-art {
+  background:
+    linear-gradient(90deg, rgba(4, 12, 10, 0.82) 0%, rgba(4, 12, 10, 0.6) 60%, rgba(4, 12, 10, 0.45) 100%),
+    url('./assets/sidebar-art.webp') right bottom / cover no-repeat;
+}
+
+[dir='rtl'] .awais-login-art {
+  background:
+    linear-gradient(270deg, rgba(4, 12, 10, 0.82) 0%, rgba(4, 12, 10, 0.6) 60%, rgba(4, 12, 10, 0.45) 100%),
+    url('./assets/sidebar-art.webp') left bottom / cover no-repeat;
+}
+
 @keyframes sidebarPillIn {
   from {
     transform: scaleY(0.2);
