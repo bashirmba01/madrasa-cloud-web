@@ -275,6 +275,18 @@ export interface MadrasaSettings {
   logoUrl?: string;
   /** Logo display scale % (50–200, default 100) for challan/ID/portal. */
   logoScale?: number;
+  /** Slip (challan/receipt/ID) header mode: logo | name | logo_name | custom_image. */
+  slipHeaderMode?: 'logo' | 'name' | 'logo_name' | 'custom_image';
+  /** Custom slip-header image (data URL, downscaled to max 1024px). */
+  slipHeaderImageUrl?: string;
+  /** Custom header image scale % (50–300, default 100). */
+  slipHeaderImageScale?: number;
+  /** School-name font scale % on slips (100–300, default 100). */
+  slipHeaderNameScale?: number;
+  /** School name bold on slips (default true). */
+  slipHeaderNameBold?: boolean;
+  /** Slip header alignment (default center). */
+  slipHeaderAlign?: 'left' | 'center' | 'right';
   enablePosStore?: boolean;
   enableTimetable?: boolean;
   enableHifzDiary?: boolean;
