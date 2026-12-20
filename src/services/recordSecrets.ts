@@ -21,6 +21,7 @@
 
 export const SECRET_RECORD_KEYS = [
   'password',
+  'pinHash',
   'portalPin',
   'twoFactorSecret',
   'twoFactorBackupCode',

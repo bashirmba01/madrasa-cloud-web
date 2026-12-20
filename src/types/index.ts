@@ -6,6 +6,8 @@ export interface User {
   id: number;
   username: string;
   password?: string;
+  /** Salted hash (s256i) of the staff quick-login PIN; never plaintext. */
+  pinHash?: string;
   role: Role;
   fullName: string;
   fullNameUrdu?: string;
@@ -82,6 +84,8 @@ export interface Teacher {
   status: 'Active' | 'OnLeave' | 'Resigned';
   username?: string;
   password?: string;
+  /** Salted hash (s256i) of the staff quick-login PIN; never plaintext. */
+  pinHash?: string;
   assignedClassId?: number;
   assignedClassIds?: number[];
   bloodGroup?: string;

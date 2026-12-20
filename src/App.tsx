@@ -93,6 +93,33 @@ const AppContent: React.FC = () => {
   };
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
+  // Multi-campus selection. Declared with the other top-level state:
+  // this hook used to sit BELOW the auth-gate early returns, so the
+  // hook count changed when currentUser flipped null<->user and React
+  // crashed to a blank screen on every login/logout until a reload.
+  const [selectedCampusId, setSelectedCampusId] = useState<string>(() => {
+    try { return localStorage.getItem('mba_selected_campus') || ALL_CAMPUSES; } catch { return ALL_CAMPUSES; }
+  });
+  const handleSelectCampus = (id: string) => {
+    setSelectedCampusId(id);
+    try { localStorage.setItem('mba_selected_campus', id); } catch {}
+  };
+
+  // IndexedDB hydration gate: entity state starts from cache defaults
+  // and fills in when madrasa_db_ready fires. Show the shell skeleton
+  // until then instead of a half-empty (or blank) first paint.
+  const [dbReady, setDbReady] = useState<boolean>(() => dataService.isCacheReady());
+  useEffect(() => {
+    if (dbReady) return;
+    const onReady = () => setDbReady(true);
+    window.addEventListener('madrasa_db_ready', onReady);
+    const fallback = window.setTimeout(() => setDbReady(true), 2000);
+    return () => {
+      window.removeEventListener('madrasa_db_ready', onReady);
+      window.clearTimeout(fallback);
+    };
+  }, [dbReady]);
+
   // Warm the most-used lazy chunks during idle time after sign-in so
   // the first tab switch feels instant without bloating first paint.
   useEffect(() => {
@@ -386,6 +413,7 @@ const AppContent: React.FC = () => {
     const safeTeachers = teachers.map((tc) => ({
       ...tc,
       password: tc.password ? '***REDACTED***' : undefined,
+      pinHash: tc.pinHash ? '***REDACTED***' : undefined,
       twoFactorSecret: tc.twoFactorSecret ? '***REDACTED***' : undefined,
       twoFactorBackupCode: tc.twoFactorBackupCode ? '***REDACTED***' : undefined,
     }));
@@ -507,6 +535,16 @@ const AppContent: React.FC = () => {
     );
   }
 
+  // Signed in but the local database is still hydrating: render the
+  // shell skeleton rather than a blank/half-empty dashboard.
+  if (!dbReady) {
+    return (
+      <div className="min-h-screen bg-stone-100 dark:bg-stone-950 p-4 sm:p-6" aria-busy="true" aria-label="Loading">
+        <ViewSkeleton />
+      </div>
+    );
+  }
+
   // Role Security: Strictly isolate permissions across Admin, Teacher, and Student
   const isStudent = currentUser.role === 'student';
   const isTeacher = currentUser.role === 'teacher';
@@ -529,13 +567,6 @@ const AppContent: React.FC = () => {
 
   // Multi-campus filter (single-campus schools: everything is 'main', no-op)
   const campuses = dataService.getCampuses();
-  const [selectedCampusId, setSelectedCampusId] = useState<string>(() => {
-    try { return localStorage.getItem('mba_selected_campus') || ALL_CAMPUSES; } catch { return ALL_CAMPUSES; }
-  });
-  const handleSelectCampus = (id: string) => {
-    setSelectedCampusId(id);
-    try { localStorage.setItem('mba_selected_campus', id); } catch {}
-  };
   const campusClasses = filterByCampus(classes, selectedCampusId);
   const campusStudentsAll = filterByCampus(students, selectedCampusId);
   const campusTeachers = filterByCampus(teachers, selectedCampusId);
