@@ -8,4 +8,20 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss(), cloudflare()],
+  build: {
+    // Vendor chunks stay cacheable across app updates; heavy libs
+    // (supabase, qrcode) only download with the screens that need them.
+    rollupOptions: {
+      output: {
+        manualChunks(id: string) {
+          if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) return 'vendor-react';
+          if (id.includes('@supabase')) return 'vendor-supabase';
+          if (id.includes('node_modules/qrcode')) return 'vendor-qr';
+          if (id.includes('lucide-react')) return 'vendor-icons';
+          return undefined;
+        },
+      },
+    },
+    chunkSizeWarningLimit: 600,
+  },
 })
