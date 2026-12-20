@@ -72,6 +72,25 @@ describe('sidebar background mode resolution', () => {
     expect(r.effectiveMode).toBe('brand');
     expect(r.watermark).toBe('MBA School');
     expect(r.artImage).toBeNull();
+    // Brand mode must suppress the bundled artwork: without an explicit
+    // 'none', the CSS var(--sb-art-image, url(default)) fallback paints
+    // Default Art and brand mode looks identical to Default Art.
+    expect(r.cssVars['--sb-art-image']).toBe('none');
+  });
+
+  it('none mode suppresses the bundled artwork image too', () => {
+    const r = resolveSidebarBg({ sidebarBgMode: 'none' });
+    expect(r.cssVars['--sb-art-image']).toBe('none');
+  });
+
+  it('default/custom/logo modes do not suppress the art image', () => {
+    expect(resolveSidebarBg({ sidebarBgMode: 'default' }).cssVars['--sb-art-image']).toBeUndefined();
+    expect(
+      resolveSidebarBg({ sidebarBgMode: 'custom', sidebarBgImageUrl: 'data:image/png;base64,AAA' }).cssVars['--sb-art-image']
+    ).toContain('data:image/png');
+    expect(
+      resolveSidebarBg({ sidebarBgMode: 'logo', logoUrl: 'data:image/png;base64,BBB' }).cssVars['--sb-art-image']
+    ).toContain('data:image/png');
   });
 
   it('brand mode prefers the caller display name and falls back when empty', () => {
@@ -184,6 +203,22 @@ describe('sidebar background wiring', () => {
     expect(sidebar).toContain('resolveSidebarBg(settings, displayName)');
     expect(sidebar).toContain('data-sb-bg={sidebarBg.effectiveMode}');
     expect(sidebar).toContain('sidebar-bg-watermark');
+    // Watermark renders from the resolved settings (not form state):
+    expect(sidebar).toContain('{sidebarBg.watermark && !collapsed && (');
+    expect(sidebar).toContain('{sidebarBg.watermark}');
+  });
+
+  it('watermark paints above the glass overlay (regression: buried watermark)', () => {
+    const css = read('src/index.css');
+    const wm = css.match(/\.sidebar-bg-watermark\s*\{[^}]*z-index:\s*(\d+)/);
+    const overlay = css.match(/\.awais-sidebar-art::after\s*\{[^}]*z-index:\s*(\d+)/);
+    expect(wm).not.toBeNull();
+    expect(overlay).not.toBeNull();
+    // ::after paints after children at equal z-index, so the watermark
+    // must sit strictly above it or the dark gradient + backdrop blur
+    // bury the 0.16-opacity text (live defect: preview showed the
+    // watermark, the real sidebar appeared to show only Default Art).
+    expect(Number(wm![1])).toBeGreaterThan(Number(overlay![1]));
   });
 
   it('mobile drawer follows the same setting', () => {
