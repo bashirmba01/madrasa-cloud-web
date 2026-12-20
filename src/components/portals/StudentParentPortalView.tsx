@@ -161,7 +161,7 @@ export const StudentParentPortalView: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
           <div className="flex items-center gap-4">
             {settings.logoUrl && (
-              <img
+              <img loading="lazy" decoding="async"
                 src={settings.logoUrl}
                 alt="School Logo"
                 className="object-contain shrink-0 rounded-xl bg-white/90 p-1"
