@@ -206,27 +206,43 @@ export const EnterpriseServicesView: React.FC = () => {
           }
         });
       } else {
+        let skippedCount = 0;
         lines.forEach((line) => {
           const parts = line.split(',').map((p) => p.trim());
           if (parts.length >= 2 && parts[0] !== 'FullName') {
-            dataService.addTeacher({
-              userId: Date.now(),
-              employeeNo: `EMP-${Math.floor(100 + Math.random() * 900)}`,
-              fullName: parts[0],
-              designation: parts[1] || 'Teacher',
-              phone: parts[2] || '0300-1111111',
-              monthlySalary: Number(parts[3]) || 35000,
-              joiningDate: getLocalTodayIso(),
-              status: 'Active',
-              username: parts[0].toLowerCase().replace(/\s+/g, '_'),
-              password: 'password123',
-              assignedClassId: classes[0]?.id || 1,
-              assignedClassIds: [classes[0]?.id || 1],
-              subjectsTaught: ['General'],
-            });
-            importedCount++;
+            try {
+              dataService.addTeacher({
+                userId: Date.now(),
+                employeeNo: `EMP-${Math.floor(100 + Math.random() * 900)}`,
+                fullName: parts[0],
+                designation: parts[1] || 'Teacher',
+                phone: parts[2] || '0300-1111111',
+                monthlySalary: Number(parts[3]) || 35000,
+                joiningDate: getLocalTodayIso(),
+                status: 'Active',
+                username: parts[0].toLowerCase().replace(/\s+/g, '_'),
+                password: 'password123',
+                assignedClassId: classes[0]?.id || 1,
+                assignedClassIds: [classes[0]?.id || 1],
+                subjectsTaught: ['General'],
+              });
+              importedCount++;
+            } catch {
+              // Sweep B: duplicate username / invalid row — skip the
+              // line instead of aborting the whole import.
+              skippedCount++;
+            }
           }
         });
+        if (skippedCount > 0) {
+          setImportStatus(
+            isEn
+              ? `Imported ${importedCount} teachers; skipped ${skippedCount} duplicate/invalid rows.`
+              : `${importedCount} اساتذہ درآمد ہوئے؛ ${skippedCount} ڈپلیکیٹ/غلط سطریں چھوڑی گئیں۔`
+          );
+          setCsvText('');
+          return;
+        }
       }
 
       setImportStatus(

@@ -4,6 +4,13 @@ import { dataService } from '../../services/dataService';
 import { TransportRoute, TransportEnrollment, Student, ClassItem } from '../../types';
 import { createWhatsAppLink, getLocalTodayIso } from '../../utils/formatters';
 import {
+  nextRouteId,
+  validateRouteForm,
+  validateEnrollment,
+  routeOccupancy,
+  fleetSummary,
+} from './transportLogic';
+import {
   Bus,
   Plus,
   Trash2,
@@ -36,90 +43,137 @@ export const TransportManagementView: React.FC = () => {
   const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
   const [printRoute, setPrintRoute] = useState<TransportRoute | null>(null);
 
-  // Form states
-  const [routeForm, setRouteForm] = useState<Partial<TransportRoute>>({
+  // Form states (Group C: string inputs so blank/0 are never silently
+  // replaced by invented defaults like fee 2000 / capacity 20)
+  const emptyRouteForm = {
+    id: '',
     routeName: '',
     routeNameUrdu: '',
     vehicleNo: '',
     driverName: '',
     driverPhone: '',
-    monthlyFee: 2000,
-    capacity: 20,
-    stops: [],
+    monthlyFee: '',
+    capacity: '',
     isActive: true,
-  });
+  };
+  const [routeForm, setRouteForm] = useState(emptyRouteForm);
   const [stopInput, setStopInput] = useState('');
+  const [routeErrors, setRouteErrors] = useState<string[]>([]);
+  const [enrollErrors, setEnrollErrors] = useState<string[]>([]);
 
   const [enrollForm, setEnrollForm] = useState({
-    studentId: students[0]?.id || 1,
-    routeId: routes[0]?.id || 'TR-01',
+    studentId: students[0]?.id || 0,
+    routeId: routes[0]?.id || '',
     stopName: '',
-    monthlyFee: 2000,
+    monthlyFee: '',
   });
 
-  // Calculate fleet metrics
-  const totalFleetCapacity = useMemo(() => routes.reduce((sum, r) => sum + r.capacity, 0), [routes]);
-  const totalEnrolled = useMemo(() => enrollments.filter(e => e.isActive).length, [enrollments]);
-  const totalMonthlyTransportFee = useMemo(
-    () => enrollments.filter(e => e.isActive).reduce((sum, e) => sum + e.monthlyFee, 0),
-    [enrollments]
-  );
+  // Fleet metrics from tested logic: capacity/revenue count ACTIVE routes
+  // only, matching what fee billing actually charges.
+  const fleet = useMemo(() => fleetSummary(routes, enrollments), [routes, enrollments]);
+  const totalFleetCapacity = fleet.totalCapacity;
+  const totalEnrolled = fleet.enrolledStudents;
+  const totalMonthlyTransportFee = fleet.monthlyRevenue;
+
+  const openAddRoute = () => {
+    setRouteForm(emptyRouteForm);
+    setStopInput('');
+    setRouteErrors([]);
+    setIsRouteModalOpen(true);
+  };
+
+  const openEditRoute = (r: TransportRoute) => {
+    setRouteForm({
+      id: r.id,
+      routeName: r.routeName,
+      routeNameUrdu: r.routeNameUrdu || '',
+      vehicleNo: r.vehicleNo,
+      driverName: r.driverName,
+      driverPhone: r.driverPhone,
+      monthlyFee: String(r.monthlyFee),
+      capacity: String(r.capacity),
+      isActive: r.isActive,
+    });
+    setStopInput((r.stops || []).join(', '));
+    setRouteErrors([]);
+    setIsRouteModalOpen(true);
+  };
 
   const handleSaveRoute = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!routeForm.routeName || !routeForm.vehicleNo || !routeForm.driverName) return;
-
+    const result = validateRouteForm({ ...routeForm, stopsText: stopInput });
+    if (!result.ok || !result.value) {
+      setRouteErrors(result.errors);
+      return;
+    }
     const newRoute: TransportRoute = {
-      id: routeForm.id || `TR-${String(routes.length + 1).padStart(2, '0')}`,
-      routeName: routeForm.routeName,
-      routeNameUrdu: routeForm.routeNameUrdu || routeForm.routeName,
-      vehicleNo: routeForm.vehicleNo,
-      driverName: routeForm.driverName,
-      driverPhone: routeForm.driverPhone || '0300-1234567',
-      monthlyFee: Number(routeForm.monthlyFee) || 2000,
-      capacity: Number(routeForm.capacity) || 20,
-      stops: routeForm.stops && routeForm.stops.length > 0 ? routeForm.stops : ['Main Stop', 'Campus Gate'],
-      isActive: true,
+      id: routeForm.id || nextRouteId(routes),
+      routeName: result.value.routeName,
+      routeNameUrdu: routeForm.routeNameUrdu.trim() || result.value.routeName,
+      vehicleNo: result.value.vehicleNo,
+      driverName: result.value.driverName,
+      driverPhone: result.value.driverPhone,
+      monthlyFee: result.value.monthlyFee,
+      capacity: result.value.capacity,
+      stops: result.value.stops,
+      isActive: result.value.isActive,
     };
 
     dataService.saveTransportRoute(newRoute);
     setRoutes(dataService.getTransportRoutes());
     setIsRouteModalOpen(false);
-    setRouteForm({
-      routeName: '',
-      routeNameUrdu: '',
-      vehicleNo: '',
-      driverName: '',
-      driverPhone: '',
-      monthlyFee: 2000,
-      capacity: 20,
-      stops: [],
-      isActive: true,
-    });
+    setRouteForm(emptyRouteForm);
+    setStopInput('');
+    setRouteErrors([]);
   };
 
   const handleDeleteRoute = (id: string) => {
-    if (window.confirm(isEn ? 'Are you sure you want to delete this transport route?' : 'کیا آپ واقعی یہ ٹرانسپورٹ روٹ ڈیلیٹ کرنا چاہتے ہیں؟')) {
+    const enrolledCount = enrollments.filter(e => e.routeId === id && e.isActive).length;
+    const warn = enrolledCount > 0
+      ? (isEn
+          ? `Delete this route? ${enrolledCount} enrolled student(s) will also be removed from transport and their transport fee will stop.`
+          : `یہ روٹ حذف کریں؟ ${enrolledCount} رجسٹرڈ طلباء بھی ٹرانسپورٹ سے ہٹ جائیں گے اور ان کی ٹرانسپورٹ فیس بند ہو جائے گی۔`)
+      : (isEn ? 'Are you sure you want to delete this transport route?' : 'کیا آپ واقعی یہ ٹرانسپورٹ روٹ ڈیلیٹ کرنا چاہتے ہیں؟');
+    if (window.confirm(warn)) {
       dataService.deleteTransportRoute(id);
       setRoutes(dataService.getTransportRoutes());
+      setEnrollments(dataService.getTransportEnrollments());
     }
   };
 
   const handleEnrollStudent = (e: React.FormEvent) => {
     e.preventDefault();
-    const targetRoute = routes.find(r => r.id === enrollForm.routeId);
+    const result = validateEnrollment(
+      {
+        studentId: Number(enrollForm.studentId),
+        routeId: enrollForm.routeId,
+        stopName: enrollForm.stopName,
+        monthlyFee: enrollForm.monthlyFee,
+        startDate: getLocalTodayIso(),
+      },
+      {
+        routes,
+        enrollments,
+        studentExists: (id) => students.some(s => s.id === id),
+      }
+    );
+    if (!result.ok || !result.value) {
+      setEnrollErrors(result.errors);
+      return;
+    }
     const newEnroll: TransportEnrollment = {
       id: `TE-${Date.now()}`,
-      studentId: Number(enrollForm.studentId),
-      routeId: enrollForm.routeId,
-      stopName: enrollForm.stopName || targetRoute?.stops[0] || 'Designated Stop',
-      monthlyFee: Number(enrollForm.monthlyFee) || (targetRoute?.monthlyFee || 2000),
-      startDate: getLocalTodayIso(),
+      studentId: result.value.studentId,
+      routeId: result.value.routeId,
+      stopName: result.value.stopName,
+      monthlyFee: result.value.monthlyFee,
+      startDate: result.value.startDate,
       isActive: true,
     };
 
     dataService.saveTransportEnrollment(newEnroll);
     setEnrollments(dataService.getTransportEnrollments());
+    setEnrollErrors([]);
     setIsEnrollModalOpen(false);
   };
 
@@ -133,6 +187,20 @@ export const TransportManagementView: React.FC = () => {
     r.driverName.toLowerCase().includes(searchQuery.toLowerCase()) ||
     r.vehicleNo.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  // Group C: the search box now also filters the students tab.
+  const filteredEnrollments = enrollments.filter(enr => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const student = students.find(s => s.id === enr.studentId);
+    const route = routes.find(r => r.id === enr.routeId);
+    return (
+      (student?.fullName || '').toLowerCase().includes(q) ||
+      (student?.admissionNo || '').toLowerCase().includes(q) ||
+      (route?.routeName || '').toLowerCase().includes(q) ||
+      enr.stopName.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="space-y-6">
@@ -160,14 +228,14 @@ export const TransportManagementView: React.FC = () => {
         {/* Action Buttons */}
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => setIsRouteModalOpen(true)}
+            onClick={openAddRoute}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-md transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             {isEn ? 'Add Transport Route' : 'نیا وین روٹ شامل کریں'}
           </button>
           <button
-            onClick={() => setIsEnrollModalOpen(true)}
+            onClick={() => { setEnrollErrors([]); setIsEnrollModalOpen(true); }}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition-colors cursor-pointer"
           >
             <Users className="w-4 h-4" />
@@ -182,8 +250,8 @@ export const TransportManagementView: React.FC = () => {
           <span className="text-[11px] font-bold text-stone-500 dark:text-stone-400 block mb-1">
             {isEn ? 'Active Routes' : 'کل وین روٹس'}
           </span>
-          <span className="text-2xl font-black text-amber-600 dark:text-amber-400">{routes.length}</span>
-          <span className="text-[10px] text-stone-400 block mt-1 font-mono">{routes.filter(r => r.isActive).length} {routes.filter(r => r.isActive).length === 1 ? 'vehicle' : 'vehicles'} operating</span>
+          <span className="text-2xl font-black text-amber-600 dark:text-amber-400">{fleet.activeRoutes}</span>
+          <span className="text-[10px] text-stone-400 block mt-1 font-mono">{fleet.totalRoutes} {isEn ? 'routes total' : 'کل روٹس'}{fleet.orphanEnrollments > 0 ? ` • ${fleet.orphanEnrollments} orphan enrollment(s)` : ''}</span>
         </div>
         <div className="bg-white dark:bg-stone-900 p-4 rounded-xl border border-stone-200 dark:border-stone-800 shadow-sm">
           <span className="text-[11px] font-bold text-stone-500 dark:text-stone-400 block mb-1">
@@ -206,7 +274,7 @@ export const TransportManagementView: React.FC = () => {
           <span className="text-2xl font-black text-purple-600 dark:text-purple-400">
             {totalFleetCapacity > 0 ? Math.round((totalEnrolled / totalFleetCapacity) * 100) : 0}%
           </span>
-          <span className="text-[10px] text-stone-400 block mt-1 font-mono">{totalFleetCapacity - totalEnrolled} seats available</span>
+          <span className="text-[10px] text-stone-400 block mt-1 font-mono">{Math.max(0, totalFleetCapacity - totalEnrolled)} seats available</span>
         </div>
       </div>
 
@@ -260,7 +328,7 @@ export const TransportManagementView: React.FC = () => {
         ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredRoutes.map((r) => {
-            const enrolledInRoute = enrollments.filter(e => e.routeId === r.id && e.isActive);
+            const occ = routeOccupancy(r, enrollments);
             return (
               <div
                 key={r.id}
@@ -308,8 +376,8 @@ export const TransportManagementView: React.FC = () => {
                         <Bus className="w-3.5 h-3.5" />
                         {isEn ? 'Seats / Enrolled:' : 'سیٹیں / طلباء:'}
                       </span>
-                      <span className="font-mono font-bold">
-                        {enrolledInRoute.length} / {r.capacity} ({r.capacity - enrolledInRoute.length} seats free)
+                      <span className={`font-mono font-bold ${occ.overCapacity ? 'text-rose-600' : ''}`}>
+                        {occ.enrolled} / {occ.capacity} ({occ.seatsFree} seats free{occ.overCapacity ? ' — OVER CAPACITY' : ''})
                       </span>
                     </div>
                   </div>
@@ -351,13 +419,27 @@ export const TransportManagementView: React.FC = () => {
                       {isEn ? 'Driver Sheet' : 'ڈرائیور شیٹ'}
                     </button>
                   </div>
-                  <button
-                    onClick={() => handleDeleteRoute(r.id)}
-                    className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                    title="Delete Route"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {!r.isActive && (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-stone-200 dark:bg-stone-700 text-stone-600 dark:text-stone-300">
+                        {isEn ? 'Inactive' : 'غیر فعال'}
+                      </span>
+                    )}
+                    <button
+                      onClick={() => openEditRoute(r)}
+                      className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+                      title={isEn ? 'Edit Route' : 'روٹ میں ترمیم'}
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteRoute(r.id)}
+                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                      title="Delete Route"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -393,7 +475,7 @@ export const TransportManagementView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800 text-stone-700 dark:text-stone-300">
-                {enrollments.map((enr, idx) => {
+                {filteredEnrollments.map((enr, idx) => {
                   const student = students.find(s => s.id === enr.studentId);
                   const route = routes.find(r => r.id === enr.routeId);
                   const studentClass = classes.find(c => c.id === student?.classId);
@@ -409,7 +491,7 @@ export const TransportManagementView: React.FC = () => {
                           ADM: {student?.admissionNo}
                         </span>
                       </td>
-                      <td className="py-3 px-4">{studentClass?.name || 'Class 1'}</td>
+                      <td className="py-3 px-4">{studentClass?.name || '—'}</td>
                       <td className="py-3 px-4">
                         <span className="font-bold text-amber-600 dark:text-amber-400 block">
                           {route?.routeName || enr.routeId}
@@ -449,8 +531,13 @@ export const TransportManagementView: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-stone-900 w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-stone-200 dark:border-stone-800 shadow-2xl p-5 space-y-4">
             <h3 className="text-sm font-black text-stone-900 dark:text-stone-100">
-              🚌 {isEn ? 'Add New Transport Route' : 'نیا ٹرانسپورٹ روٹ درج کریں'}
+              🚌 {routeForm.id ? (isEn ? `Edit Route ${routeForm.id}` : `روٹ ${routeForm.id} میں ترمیم`) : (isEn ? 'Add New Transport Route' : 'نیا ٹرانسپورٹ روٹ درج کریں')}
             </h3>
+            {routeErrors.length > 0 && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold space-y-1">
+                {routeErrors.map((err, i) => <p key={i}>• {err}</p>)}
+              </div>
+            )}
             <form onSubmit={handleSaveRoute} className="space-y-3 text-xs">
               <div>
                 <label className="font-bold text-stone-700 dark:text-stone-300 block mb-1">
@@ -485,8 +572,9 @@ export const TransportManagementView: React.FC = () => {
                   <input
                     type="number"
                     required
+                    min={1}
                     value={routeForm.capacity}
-                    onChange={(e) => setRouteForm({ ...routeForm, capacity: Number(e.target.value) })}
+                    onChange={(e) => setRouteForm({ ...routeForm, capacity: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-mono"
                   />
                 </div>
@@ -526,11 +614,36 @@ export const TransportManagementView: React.FC = () => {
                 <input
                   type="number"
                   required
+                  min={0}
                   value={routeForm.monthlyFee}
-                  onChange={(e) => setRouteForm({ ...routeForm, monthlyFee: Number(e.target.value) })}
+                  onChange={(e) => setRouteForm({ ...routeForm, monthlyFee: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-mono"
                 />
               </div>
+
+              <div>
+                <label className="font-bold text-stone-700 dark:text-stone-300 block mb-1">
+                  {isEn ? 'Route Stops (comma separated)' : 'روٹ اسٹاپس (کوما سے الگ کریں)'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Cantt Gate, Airport Chowk, Campus Gate"
+                  value={stopInput}
+                  onChange={(e) => setStopInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 font-bold text-stone-700 dark:text-stone-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={routeForm.isActive}
+                  onChange={(e) => setRouteForm({ ...routeForm, isActive: e.target.checked })}
+                  className="rounded text-amber-600"
+                />
+                {isEn ? 'Route active (accepts enrollments)' : 'روٹ فعال ہے'}
+              </label>
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-stone-200 dark:border-stone-800">
                 <button
@@ -559,6 +672,18 @@ export const TransportManagementView: React.FC = () => {
             <h3 className="text-sm font-black text-stone-900 dark:text-stone-100">
               👥 {isEn ? 'Enroll Student in School Transport' : 'طالب علم کو اسکول وین میں رجسٹر کریں'}
             </h3>
+            {enrollErrors.length > 0 && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold space-y-1">
+                {enrollErrors.map((err, i) => <p key={i}>• {err}</p>)}
+              </div>
+            )}
+            {(students.length === 0 || routes.filter(r => r.isActive).length === 0) && (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-bold">
+                {students.length === 0
+                  ? (isEn ? 'No students exist yet — add students first.' : 'ابھی کوئی طالب علم موجود نہیں۔')
+                  : (isEn ? 'No active routes — add or activate a route first.' : 'کوئی فعال روٹ موجود نہیں۔')}
+              </div>
+            )}
             <form onSubmit={handleEnrollStudent} className="space-y-3 text-xs">
               <div>
                 <label className="font-bold text-stone-700 dark:text-stone-300 block mb-1">
@@ -589,16 +714,19 @@ export const TransportManagementView: React.FC = () => {
                     setEnrollForm({
                       ...enrollForm,
                       routeId: rId,
-                      monthlyFee: r?.monthlyFee || 2000,
+                      stopName: r?.stops[0] || '',
                     });
                   }}
                   className="w-full px-3 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-bold"
                 >
-                  {routes.map(r => (
-                    <option key={r.id} value={r.id}>
-                      {r.routeName} ({r.vehicleNo}) — Rs. {r.monthlyFee}/mo
-                    </option>
-                  ))}
+                  {routes.map(r => {
+                    const occ = routeOccupancy(r, enrollments);
+                    return (
+                      <option key={r.id} value={r.id}>
+                        {r.routeName} ({r.vehicleNo}) — Rs. {r.monthlyFee}/mo — {occ.enrolled}/{occ.capacity} seats{r.isActive ? '' : ' (inactive)'}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -617,12 +745,14 @@ export const TransportManagementView: React.FC = () => {
 
               <div>
                 <label className="font-bold text-stone-700 dark:text-stone-300 block mb-1">
-                  {isEn ? 'Monthly Transport Fee' : 'ماہانہ فیس'}
+                  {isEn ? 'Monthly Transport Fee (blank = route fee, 0 = waiver)' : 'ماہانہ فیس (خالی = روٹ فیس، 0 = رعایت)'}
                 </label>
                 <input
                   type="number"
+                  min={0}
+                  placeholder={String(routes.find(r => r.id === enrollForm.routeId)?.monthlyFee ?? '')}
                   value={enrollForm.monthlyFee}
-                  onChange={(e) => setEnrollForm({ ...enrollForm, monthlyFee: Number(e.target.value) })}
+                  onChange={(e) => setEnrollForm({ ...enrollForm, monthlyFee: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 font-mono"
                 />
               </div>
@@ -728,9 +858,9 @@ export const TransportManagementView: React.FC = () => {
                             <td className="border border-stone-300 p-2 text-center font-mono">{pIdx + 1}</td>
                             <td className="border border-stone-300 p-2 font-bold text-stone-900">{s?.fullName || `Student #${enr.studentId}`}</td>
                             <td className="border border-stone-300 p-2 font-mono text-stone-600">{s?.admissionNo || 'N/A'}</td>
-                            <td className="border border-stone-300 p-2">{c?.name || 'Class 1'}</td>
+                            <td className="border border-stone-300 p-2">{c?.name || '—'}</td>
                             <td className="border border-stone-300 p-2 font-medium">{enr.stopName}</td>
-                            <td className="border border-stone-300 p-2 font-mono text-stone-800">{s?.guardianPhone || '0300-1234567'}</td>
+                            <td className="border border-stone-300 p-2 font-mono text-stone-800">{s?.guardianPhone || '—'}</td>
                           </tr>
                         );
                       })}

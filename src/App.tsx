@@ -2,6 +2,7 @@ import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { dataService } from './services/dataService';
+import { classesForTeacher } from './services/attendanceEngine';
 import { getLocalTodayIso } from './utils/formatters';
 import { Sidebar } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
@@ -546,12 +547,16 @@ const AppContent: React.FC = () => {
     : [];
   const teacherPeriodClassIds = Array.from(new Set(currentTeacherPeriods.map(p => p.classId)));
 
-  // Scoped Classes: teachers see all classes assigned to them or where they teach periods
+  // Scoped Classes: teachers see their classesForTeacher incharge
+  // classes plus classes where they teach periods (Sweep B: one
+  // scope rule for classes, students and attendance).
+  const currentTeacherRecord = isTeacher && currentTeacherId
+    ? teachers.find((t) => t.id === currentTeacherId)
+    : undefined;
   const scopedClasses = isTeacher && currentTeacherId
-    ? campusClasses.filter((c) => 
-        c.teacherId === currentTeacherId || 
-        teacherPeriodClassIds.includes(c.id) || 
-        (teachers.find(t => t.id === currentTeacherId)?.assignedClassId === c.id)
+    ? campusClasses.filter((c) =>
+        (currentTeacherRecord ? classesForTeacher(currentTeacherRecord, campusClasses).some((tc) => tc.id === c.id) : false) ||
+        teacherPeriodClassIds.includes(c.id)
       )
     : campusClasses;
   const scopedClassIds = scopedClasses.map((c) => c.id);

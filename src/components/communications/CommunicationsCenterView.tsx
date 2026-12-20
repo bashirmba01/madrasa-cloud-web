@@ -4,6 +4,13 @@ import { dataService } from '../../services/dataService';
 import { SchoolNotice, SmsAlertRecord, HomeworkDiaryEntry } from '../../types';
 import { createWhatsAppLink, getLocalTodayIso, toLocalIsoDate } from '../../utils/formatters';
 import {
+  normalizePkPhone,
+  resolveBroadcastRecipients,
+  validateNotice,
+  validateDiaryEntry,
+  validateSmsForm,
+} from './commsLogic';
+import {
   Bell,
   MessageSquare,
   BookOpen,
@@ -68,23 +75,43 @@ export const CommunicationsCenterView: React.FC = () => {
     });
   }, [notices, noticeCategory, noticeSearch]);
 
+  const [noticeErrors, setNoticeErrors] = useState<string[]>([]);
+  const [smsErrors, setSmsErrors] = useState<string[]>([]);
+  const [smsNotice, setSmsNotice] = useState<string | null>(null);
+  const [diaryErrors, setDiaryErrors] = useState<string[]>([]);
+
   const handleCreateNotice = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!noticeForm.titleEn && !noticeForm.titleUrdu) return;
-    const titleVal = noticeForm.titleEn || noticeForm.titleUrdu;
-    const contentVal = noticeForm.contentEn || noticeForm.contentUrdu;
+    // Group C: trim-based validation with visible errors (whitespace
+    // titles and blank content used to publish), and Urdu fields are no
+    // longer silently filled with the English text.
+    const errors = validateNotice({
+      titleEn: noticeForm.titleEn,
+      titleUrdu: noticeForm.titleUrdu,
+      content: noticeForm.contentEn,
+      contentUrdu: noticeForm.contentUrdu,
+      targetAudience: noticeForm.targetAudience,
+      date: noticeForm.date,
+    });
+    if (errors.length > 0) {
+      setNoticeErrors(errors);
+      return;
+    }
+    setNoticeErrors([]);
+    const titleVal = noticeForm.titleEn.trim() || noticeForm.titleUrdu.trim();
+    const contentVal = noticeForm.contentEn.trim() || noticeForm.contentUrdu.trim();
     const created = dataService.saveSchoolNotice({
       title: titleVal,
-      titleEn: titleVal,
-      titleUrdu: noticeForm.titleUrdu || noticeForm.titleEn,
+      titleEn: noticeForm.titleEn.trim() || titleVal,
+      titleUrdu: noticeForm.titleUrdu.trim(),
       content: contentVal,
-      contentEn: contentVal,
-      contentUrdu: noticeForm.contentUrdu || noticeForm.contentEn,
+      contentEn: noticeForm.contentEn.trim() || contentVal,
+      contentUrdu: noticeForm.contentUrdu.trim(),
       category: noticeForm.category,
       priority: noticeForm.priority,
       targetAudience: noticeForm.targetAudience,
       date: noticeForm.date,
-      author: 'Principal Office',
+      author: dataService.getCurrentUser()?.fullName || 'School Office',
     });
     if (noticeCategory !== 'all' && noticeCategory !== created.category) {
       setNoticeCategory('all');
@@ -142,21 +169,63 @@ export const CommunicationsCenterView: React.FC = () => {
 
   const handleSendSms = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!smsForm.phone || (!smsForm.messageEn && !smsForm.messageUrdu)) return;
-    const alert = dataService.sendSmsAlert({
+    const message = smsForm.messageEn.trim() || smsForm.messageUrdu.trim();
+    const errors = validateSmsForm({
+      recipientType: smsForm.recipientType || 'Parent',
+      phone: smsForm.phone,
+      message,
+    });
+    if (errors.length > 0) {
+      setSmsErrors(errors);
+      return;
+    }
+    setSmsErrors([]);
+
+    // Group C: no SMS gateway is connected, so records are an honest
+    // outbox (status Queued, cost 0). "Broadcast All" used to send only
+    // to the single typed phone; it now queues one record per unique
+    // guardian phone of active students.
+    if (String(smsForm.recipientType).toLowerCase() === 'all') {
+      const { recipients, skipped } = resolveBroadcastRecipients(students);
+      if (recipients.length === 0) {
+        setSmsErrors([isEn
+          ? 'No active students have a valid guardian phone number — nothing was queued.'
+          : 'کسی فعال طالب علم کا درست سرپرست فون نمبر موجود نہیں — کچھ محفوظ نہیں ہوا۔']);
+        return;
+      }
+      for (const r of recipients) {
+        dataService.sendSmsAlert({
+          type: smsForm.type,
+          recipientType: smsForm.recipientType,
+          recipientName: `Guardian of ${r.studentName}`,
+          phone: r.guardianPhone,
+          messageEn: smsForm.messageEn.trim() || message,
+          messageUrdu: smsForm.messageUrdu.trim() || message,
+        });
+      }
+      setSmsAlerts(dataService.getSmsAlerts());
+      setIsSendSmsModal(false);
+      setSmsNotice(isEn
+        ? `Queued for ${recipients.length} guardian(s)${skipped.length > 0 ? `; ${skipped.length} student(s) skipped (no valid guardian phone)` : ''}. No SMS gateway is connected — use the WhatsApp button on each row to actually send.`
+        : `${recipients.length} سرپرستوں کے لیے قطار میں محفوظ ہو گیا${skipped.length > 0 ? `؛ ${skipped.length} طلباء چھوڑے گئے (درست فون نمبر نہیں)` : ''}۔ ایس ایم ایس گیٹ وے منسلک نہیں — بھیجنے کے لیے ہر قطار کا واٹس ایپ بٹن استعمال کریں۔`);
+      return;
+    }
+
+    const normalized = normalizePkPhone(smsForm.phone)!;
+    dataService.sendSmsAlert({
       type: smsForm.type,
       recipientType: smsForm.recipientType,
-      recipientName: smsForm.recipientName || 'Valued Guardian',
-      phone: smsForm.phone,
-      messageEn: smsForm.messageEn || smsForm.messageUrdu,
-      messageUrdu: smsForm.messageUrdu || smsForm.messageEn,
+      recipientName: smsForm.recipientName.trim() || 'Guardian',
+      phone: normalized,
+      messageEn: smsForm.messageEn.trim() || message,
+      messageUrdu: smsForm.messageUrdu.trim() || message,
     });
     setSmsAlerts(dataService.getSmsAlerts());
     setIsSendSmsModal(false);
 
-    // Optional WhatsApp dispatch
-    const waUrl = createWhatsAppLink(smsForm.phone, smsForm.messageEn || smsForm.messageUrdu);
-    if (confirm(isEn ? 'SMS queued successfully! Open WhatsApp Web to send instant WhatsApp message?' : 'پیغام محفوظ ہو گیا! کیا آپ واٹس ایپ کے ذریعے بھی یہ میسج بھیجنا چاہتے ہیں؟')) {
+    // WhatsApp is the actual sending channel (deep link, user presses send).
+    const waUrl = createWhatsAppLink(normalized, message);
+    if (confirm(isEn ? 'Saved to outbox as Queued (no SMS gateway connected). Open WhatsApp to send this message now?' : 'پیغام آؤٹ باکس میں محفوظ ہو گیا (ایس ایم ایس گیٹ وے منسلک نہیں)۔ کیا آپ ابھی واٹس ایپ سے بھیجنا چاہتے ہیں؟')) {
       window.open(waUrl, '_blank');
     }
   };
@@ -178,16 +247,19 @@ export const CommunicationsCenterView: React.FC = () => {
   }, []);
   const [diaryClassFilter, setDiaryClassFilter] = useState<string>('all');
   const [isAddDiaryModal, setIsAddDiaryModal] = useState(false);
+  // Group C: the diary form used to be prefilled with sample homework —
+  // one click published fake homework as real. Start empty.
   const [diaryForm, setDiaryForm] = useState({
-    classId: classes[0]?.id || 1,
-    className: classes[0]?.name || 'Grade 5',
-    subjectName: 'Mathematics',
-    teacherName: teachers[0]?.fullName || 'Faculty Member',
+    classId: classes[0]?.id || 0,
+    className: classes[0]?.name || '',
+    subjectName: '',
+    teacherId: teachers[0]?.id || 0,
+    teacherName: teachers[0]?.fullName || '',
     dateAssigned: getLocalTodayIso(),
     submissionDate: toLocalIsoDate(new Date(Date.now() + 86400000)),
-    chapterTopic: 'Unit 3: Fractions & Decimals',
-    homeworkText: 'Complete Exercise 3.2, Questions 1 to 10 on homework notebook.',
-    homeworkTextUrdu: 'مشق نمبر 3.2 کے سوال نمبر 1 تا 10 ہوم ورک کاپی پر حل کریں۔',
+    chapterTopic: '',
+    homeworkText: '',
+    homeworkTextUrdu: '',
   });
 
   const filteredDiary = useMemo(() => {
@@ -199,18 +271,41 @@ export const CommunicationsCenterView: React.FC = () => {
 
   const handleSaveDiary = (e: React.FormEvent) => {
     e.preventDefault();
-    const selClass = classes.find((c) => c.id === Number(diaryForm.classId));
+    const errors = validateDiaryEntry(
+      {
+        classId: Number(diaryForm.classId),
+        subject: diaryForm.subjectName,
+        topic: diaryForm.chapterTopic,
+        homeworkTask: diaryForm.homeworkText,
+        dateAssigned: diaryForm.dateAssigned,
+        submissionDate: diaryForm.submissionDate,
+        teacherId: Number(diaryForm.teacherId) || undefined,
+      },
+      {
+        classExists: (id) => classes.some((c) => c.id === id),
+        teacherExists: (id) => teachers.some((t) => t.id === id),
+      }
+    );
+    if (classes.length === 0) errors.push(isEn ? 'No classes exist yet — create a class first.' : 'ابھی کوئی کلاس موجود نہیں۔');
+    if (teachers.length === 0) errors.push(isEn ? 'No teachers exist yet — add a teacher first.' : 'ابھی کوئی استاد موجود نہیں۔');
+    if (errors.length > 0) {
+      setDiaryErrors(errors);
+      return;
+    }
+    setDiaryErrors([]);
+    const selClass = classes.find((c) => c.id === Number(diaryForm.classId))!;
+    const selTeacher = teachers.find((t) => t.id === Number(diaryForm.teacherId));
     dataService.saveHomeworkDiary({
       id: `hw_${Date.now()}`,
-      classId: Number(diaryForm.classId),
-      className: selClass ? (selClass.section ? `${selClass.name} - ${selClass.section}` : selClass.name) : diaryForm.className,
-      subjectName: diaryForm.subjectName,
-      teacherName: diaryForm.teacherName,
+      classId: selClass.id,
+      className: selClass.section ? `${selClass.name} - ${selClass.section}` : selClass.name,
+      subjectName: diaryForm.subjectName.trim(),
+      teacherName: selTeacher?.fullName || diaryForm.teacherName.trim(),
       dateAssigned: diaryForm.dateAssigned,
       submissionDate: diaryForm.submissionDate,
-      chapterTopic: diaryForm.chapterTopic,
-      homeworkText: diaryForm.homeworkText,
-      homeworkTextUrdu: diaryForm.homeworkTextUrdu,
+      chapterTopic: diaryForm.chapterTopic.trim(),
+      homeworkText: diaryForm.homeworkText.trim(),
+      homeworkTextUrdu: diaryForm.homeworkTextUrdu.trim(),
     });
     setDiaryList(dataService.getHomeworkDiary());
     setIsAddDiaryModal(false);
@@ -389,6 +484,17 @@ export const CommunicationsCenterView: React.FC = () => {
       {/* ======================= TAB 2: SMS ALERTS & WHATSAPP ======================= */}
       {activeTab === 'sms_alerts' && (
         <div className="space-y-4">
+          {smsNotice && (
+            <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-bold flex items-start justify-between gap-3">
+              <span>{smsNotice}</span>
+              <button onClick={() => setSmsNotice(null)} className="shrink-0 cursor-pointer">✕</button>
+            </div>
+          )}
+          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 text-[11px] font-semibold">
+            {isEn
+              ? 'How sending works: alerts are saved to the outbox as "Queued". No SMS gateway is connected, so use the WhatsApp button on a row to actually deliver the message.'
+              : 'طریقہ کار: الرٹس "قطار میں" محفوظ ہوتے ہیں۔ ایس ایم ایس گیٹ وے منسلک نہیں، اس لیے پیغام بھیجنے کے لیے قطار کا واٹس ایپ بٹن استعمال کریں۔'}
+          </div>
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white dark:bg-stone-900 p-4 rounded-2xl border border-stone-200 dark:border-stone-800">
             <div className="relative w-full sm:w-80">
               <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -474,9 +580,15 @@ export const CommunicationsCenterView: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 text-stone-400 text-[11px] whitespace-nowrap">{item.sentAt}</td>
                         <td className="py-3 px-4">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                            <CheckCircle2 className="w-3 h-3" />
-                            {item.status}
+                          <span className={`inline-flex items-center gap-1 text-[11px] font-bold ${
+                            item.status === 'Delivered' || item.status === 'Sent'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : item.status === 'Failed'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}>
+                            {item.status === 'Queued' ? <Clock className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+                            {item.status === 'Queued' ? (isEn ? 'Queued (not sent)' : 'قطار میں (نہیں بھیجا)') : item.status}
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">
@@ -591,11 +703,15 @@ export const CommunicationsCenterView: React.FC = () => {
             </h2>
             <form onSubmit={handleCreateNotice} className="flex flex-col flex-1 min-h-0 text-xs">
               <div className="flex-1 overflow-y-auto min-h-0 px-6 pb-4 space-y-3">
+              {noticeErrors.length > 0 && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-bold space-y-1">
+                  {noticeErrors.map((err, i) => <p key={i}>• {err}</p>)}
+                </div>
+              )}
               <div>
                 <label className="font-bold text-stone-500 block mb-1">Title (English)</label>
                 <input
                   type="text"
-                  required
                   value={noticeForm.titleEn}
                   onChange={(e) => setNoticeForm({ ...noticeForm, titleEn: e.target.value })}
                   placeholder="e.g. Winter Vacation Announcement"
@@ -641,6 +757,31 @@ export const CommunicationsCenterView: React.FC = () => {
                   </select>
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-stone-500 block mb-1">{isEn ? 'Target Audience' : 'ہدفی سامعین'}</label>
+                  <select
+                    value={noticeForm.targetAudience}
+                    onChange={(e) => setNoticeForm({ ...noticeForm, targetAudience: e.target.value as any })}
+                    className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl"
+                  >
+                    <option value="all">{isEn ? 'Everyone' : 'سب'}</option>
+                    <option value="students">{isEn ? 'Students' : 'طلباء'}</option>
+                    <option value="parents">{isEn ? 'Parents' : 'والدین'}</option>
+                    <option value="teachers">{isEn ? 'Teachers' : 'اساتذہ'}</option>
+                    <option value="staff">{isEn ? 'Staff' : 'عملہ'}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold text-stone-500 block mb-1">{isEn ? 'Notice Date' : 'تاریخ'}</label>
+                  <input
+                    type="date"
+                    value={noticeForm.date}
+                    onChange={(e) => setNoticeForm({ ...noticeForm, date: e.target.value })}
+                    className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl"
+                  />
+                </div>
+              </div>
               <div>
                 <label className="font-bold text-stone-500 block mb-1">Notice Description (English)</label>
                 <textarea
@@ -648,6 +789,17 @@ export const CommunicationsCenterView: React.FC = () => {
                   value={noticeForm.contentEn}
                   onChange={(e) => setNoticeForm({ ...noticeForm, contentEn: e.target.value })}
                   placeholder="Details of the circular..."
+                  className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-stone-500 block mb-1">Notice Description (Urdu)</label>
+                <textarea
+                  rows={3}
+                  value={noticeForm.contentUrdu}
+                  onChange={(e) => setNoticeForm({ ...noticeForm, contentUrdu: e.target.value })}
+                  placeholder="نوٹس کی اردو تفصیل..."
+                  dir="rtl"
                   className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl"
                 />
               </div>
@@ -681,6 +833,16 @@ export const CommunicationsCenterView: React.FC = () => {
             </h2>
             <form onSubmit={handleSendSms} className="flex flex-col flex-1 min-h-0 text-xs">
               <div className="flex-1 overflow-y-auto min-h-0 px-6 pb-4 space-y-3">
+              {smsErrors.length > 0 && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-bold space-y-1">
+                  {smsErrors.map((err, i) => <p key={i}>• {err}</p>)}
+                </div>
+              )}
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 font-semibold">
+                {isEn
+                  ? 'Alerts are saved to the outbox as Queued. No SMS gateway is connected — delivery happens when you send via WhatsApp.'
+                  : 'الرٹس آؤٹ باکس میں قطار میں محفوظ ہوتے ہیں۔ ایس ایم ایس گیٹ وے منسلک نہیں — ترسیل واٹس ایپ سے ہوتی ہے۔'}
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-stone-500 block mb-1">Alert Type</label>
@@ -721,26 +883,47 @@ export const CommunicationsCenterView: React.FC = () => {
                 />
               </div>
 
-              <div>
-                <label className="font-bold text-stone-500 block mb-1">Phone / WhatsApp Number</label>
-                <input
-                  type="text"
-                  required
-                  value={smsForm.phone}
-                  onChange={(e) => setSmsForm({ ...smsForm, phone: e.target.value })}
-                  placeholder="03001234567"
-                  className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl font-mono"
-                />
-              </div>
+              {String(smsForm.recipientType).toLowerCase() !== 'all' ? (
+                <div>
+                  <label className="font-bold text-stone-500 block mb-1">Phone / WhatsApp Number</label>
+                  <input
+                    type="text"
+                    value={smsForm.phone}
+                    onChange={(e) => setSmsForm({ ...smsForm, phone: e.target.value })}
+                    placeholder="03001234567"
+                    className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl font-mono"
+                  />
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-300 font-semibold">
+                  {(() => {
+                    const { recipients, skipped } = resolveBroadcastRecipients(students);
+                    return isEn
+                      ? `Broadcast will queue one alert for each of ${recipients.length} unique guardian phone(s)${skipped.length > 0 ? ` (${skipped.length} student(s) have no valid guardian phone and will be skipped)` : ''}.`
+                      : `براڈکاسٹ ${recipients.length} منفرد سرپرست نمبروں کے لیے قطار میں جائے گا${skipped.length > 0 ? ` (${skipped.length} طلباء کے پاس درست نمبر نہیں)` : ''}۔`;
+                  })()}
+                </div>
+              )}
 
               <div>
                 <label className="font-bold text-stone-500 block mb-1">Message Text (English)</label>
                 <textarea
                   rows={3}
-                  required
                   value={smsForm.messageEn}
                   onChange={(e) => setSmsForm({ ...smsForm, messageEn: e.target.value })}
                   placeholder="Dear Parent, your child was absent today from school. Please contact office."
+                  className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-stone-500 block mb-1">Message Text (Urdu)</label>
+                <textarea
+                  rows={2}
+                  value={smsForm.messageUrdu}
+                  onChange={(e) => setSmsForm({ ...smsForm, messageUrdu: e.target.value })}
+                  placeholder="محترم والدین، آپ کا بچہ آج اسکول سے غیر حاضر تھا۔ برائے مہربانی دفتر سے رابطہ کریں۔"
+                  dir="rtl"
                   className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl"
                 />
               </div>
@@ -758,7 +941,9 @@ export const CommunicationsCenterView: React.FC = () => {
                   type="submit"
                   className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold cursor-pointer"
                 >
-                  Send Alert
+                  {String(smsForm.recipientType).toLowerCase() === 'all'
+                    ? (isEn ? 'Queue Broadcast' : 'براڈکاسٹ قطار میں ڈالیں')
+                    : (isEn ? 'Queue Alert' : 'الرٹ قطار میں ڈالیں')}
                 </button>
               </div>
             </form>
@@ -775,6 +960,11 @@ export const CommunicationsCenterView: React.FC = () => {
             </h2>
             <form onSubmit={handleSaveDiary} className="flex flex-col flex-1 min-h-0 text-xs">
               <div className="flex-1 overflow-y-auto min-h-0 px-6 pb-4 space-y-3">
+              {diaryErrors.length > 0 && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-bold space-y-1">
+                  {diaryErrors.map((err, i) => <p key={i}>• {err}</p>)}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-stone-500 block mb-1">Select Class</label>
@@ -819,23 +1009,39 @@ export const CommunicationsCenterView: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-stone-500 block mb-1">Teacher</label>
-                  <input
-                    type="text"
-                    value={diaryForm.teacherName}
-                    onChange={(e) => setDiaryForm({ ...diaryForm, teacherName: e.target.value })}
+                  <select
+                    value={diaryForm.teacherId}
+                    onChange={(e) => {
+                      const t = teachers.find((x) => x.id === Number(e.target.value));
+                      setDiaryForm({ ...diaryForm, teacherId: Number(e.target.value), teacherName: t?.fullName || '' });
+                    }}
                     className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl"
-                  />
+                  >
+                    {teachers.map((t) => (
+                      <option key={t.id} value={t.id}>{t.fullName}</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
-                  <label className="font-bold text-stone-500 block mb-1">Submission Date</label>
+                  <label className="font-bold text-stone-500 block mb-1">Assigned Date</label>
                   <input
                     type="date"
                     required
-                    value={diaryForm.submissionDate}
-                    onChange={(e) => setDiaryForm({ ...diaryForm, submissionDate: e.target.value })}
+                    value={diaryForm.dateAssigned}
+                    onChange={(e) => setDiaryForm({ ...diaryForm, dateAssigned: e.target.value })}
                     className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="font-bold text-stone-500 block mb-1">Submission Date</label>
+                <input
+                  type="date"
+                  required
+                  value={diaryForm.submissionDate}
+                  onChange={(e) => setDiaryForm({ ...diaryForm, submissionDate: e.target.value })}
+                  className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-800 border rounded-xl"
+                />
               </div>
 
               <div>

@@ -149,7 +149,18 @@ export const FeesView: React.FC<FeesViewProps> = ({
     const paidNow = Math.max(0, Number(fee.amountPaid) || 0);
     if (student) {
       const info = dataService.getStudentEffectiveFeeDetails(student, fee.periodMonth, fee.periodYear, students, fees);
-      const previouslyPaid = Math.max(0, info.paidAmount - paidNow);
+      // Previously Paid = tuition cash on records BEFORE this receipt
+      // (date/id order) — later payments must not rewrite old receipts.
+      const feeDate = fee.paymentDate || '';
+      const previouslyPaid = fees
+        .filter(
+          (f) =>
+            f.studentId === fee.studentId &&
+            f.periodMonth === fee.periodMonth &&
+            f.periodYear === fee.periodYear &&
+            ((f.paymentDate || '') < feeDate || ((f.paymentDate || '') === feeDate && f.id < fee.id))
+        )
+        .reduce((sum, f) => sum + Math.max(0, (Number(f.amountPaid) || 0) - (Number(f.lateFinePaid) || 0)), 0);
       const fine = lateFineFor(
         fee.periodMonth,
         fee.periodYear,
@@ -260,9 +271,23 @@ export const FeesView: React.FC<FeesViewProps> = ({
     }
   };
 
+  // Period change inside Collect must recalc the prefill (was stale).
+  const recalcCollectAmount = (month: number, year: number) => {
+    const target = students.find((s) => s.id === formStudentId);
+    if (!target) return;
+    const info = dataService.getStudentEffectiveFeeDetails(target, month, year, students, fees);
+    const due = info.remainingBalance + info.lateFine;
+    setFormAmount(due > 0 ? due : 0);
+  };
+
+  const collectSubmittingRef = React.useRef(false);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (collectSubmittingRef.current) return; // double-click = double record
     if (!selectedStudent) return;
+    collectSubmittingRef.current = true;
+    setTimeout(() => { collectSubmittingRef.current = false; }, 1500);
     if (!formAmount || formAmount <= 0 || Number.isNaN(formAmount)) {
       showToast(false, language === 'en' ? 'Please enter a valid positive payment amount.' : 'براہ کرم درست فیس رقم درج کریں۔');
       return;
@@ -340,11 +365,15 @@ export const FeesView: React.FC<FeesViewProps> = ({
     const matchesSearch =
       !search ||
       (f.studentName && f.studentName.toLowerCase().includes(search.toLowerCase())) ||
+      (f.admissionNo && f.admissionNo.toLowerCase().includes(search.toLowerCase())) ||
       (f.receiptNo && f.receiptNo.toLowerCase().includes(search.toLowerCase()));
     return matchesPeriod && matchesSearch;
   });
 
-  const totalCollected = filteredFees.reduce((sum, f) => sum + f.amountPaid, 0);
+  // KPI is a period total — search must not change it.
+  const totalCollected = fees
+    .filter((f) => f.periodMonth === selectedMonth && f.periodYear === selectedYear)
+    .reduce((sum, f) => sum + f.amountPaid, 0);
 
   // Unpaid & Partially-Paid Students Calculation using unified concession + partial-balance engine
   // Round-15 D6: each pending row carries its late fine; Net Payable and
@@ -365,7 +394,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
         remainingWithFine: info.remainingBalance + fine.lateFine,
       };
     })
-    .filter((row) => row.netDue > 0 && row.remainingBalance > 0)
+    .filter((row) => row.remainingWithFine > 0)
     .filter((row) => {
       if (!search) return true;
       const q = search.toLowerCase();
@@ -976,7 +1005,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                   </label>
                   <select
                     value={selectedMonth}
-                    onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                    onChange={(e) => { const m = Number(e.target.value); setSelectedMonth(m); recalcCollectAmount(m, selectedYear); }}
                     className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                   >
                     {MONTH_NAMES.map((m, idx) => (
@@ -992,7 +1021,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                   </label>
                   <select
                     value={selectedYear}
-                    onChange={(e) => setSelectedYear(Number(e.target.value))}
+                    onChange={(e) => { const y = Number(e.target.value); setSelectedYear(y); recalcCollectAmount(selectedMonth, y); }}
                     className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                   >
                     {yearOptions.map((y) => (
@@ -1013,7 +1042,9 @@ export const FeesView: React.FC<FeesViewProps> = ({
                   onChange={(e) => handleStudentChange(Number(e.target.value))}
                   className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                 >
-                  {students.map((s) => {
+                  {students
+                    .filter((s) => s.status !== 'Graduated' && s.status !== 'LeftMadrasa')
+                    .map((s) => {
                     const eff = dataService.getStudentEffectiveFeeDetails(s, selectedMonth, selectedYear, students, fees);
                     const adv = eff.advanceCreditAvailable;
                     const fine = { dueDate: feeDueDateIso(selectedMonth, selectedYear, challanCfg.dueDayOfMonth || 10), daysOverdue: eff.daysOverdue, lateFine: eff.lateFine }; // Round-17

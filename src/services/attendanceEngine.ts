@@ -36,8 +36,17 @@ export function summarizeAttendance(records: AttendanceLike[]): DailyAttendanceS
     if (Number.isFinite(id) && id > 0) byStudent.set(id, r);
   }
   const deduped = Array.from(byStudent.values());
-  const count = (status: string) =>
-    deduped.filter((r) => String(r.status || '').trim() === status).length;
+  // Canonicalize status casing ('present' from cloud/legacy rows must
+  // land in the Present bucket, not just inflate `marked`).
+  const canonical = (s: string) => {
+    const v = String(s || '').trim().toLowerCase();
+    if (v === 'present') return 'Present';
+    if (v === 'absent') return 'Absent';
+    if (v === 'late') return 'Late';
+    if (v === 'leave') return 'Leave';
+    return '';
+  };
+  const count = (status: string) => deduped.filter((r) => canonical(r.status) === status).length;
   const present = count('Present');
   const absent = count('Absent');
   const late = count('Late');
@@ -80,9 +89,16 @@ export function isWeekendDateKey(key: string): boolean {
 }
 
 function shiftDateKey(key: string, deltaDays: number): string {
-  const d = new Date(`${key}T12:00:00Z`);
+  const safe = attendanceDateKey(key) || fallbackTodayKey();
+  const d = new Date(`${safe}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + deltaDays);
   return d.toISOString().slice(0, 10);
+}
+
+/** Local YYYY-MM-DD for "now" — used only when a caller passes an invalid today. */
+function fallbackTodayKey(): string {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
 }
 
 export interface DatedAttendanceLike extends AttendanceLike {
@@ -116,7 +132,9 @@ export function computeAttendanceSummary(
   records: DatedAttendanceLike[],
   opts: { today: string; days?: number }
 ): AttendanceSummary {
-  const todayKey = attendanceDateKey(opts.today) || String(opts.today || '');
+  // Invalid/empty today (e.g. a cleared date input) must never reach
+  // shiftDateKey — fall back to the real local today instead of throwing.
+  const todayKey = attendanceDateKey(opts.today) || fallbackTodayKey();
   const dayCount = Math.max(1, Math.floor(opts.days ?? 7));
 
   const byDate = new Map<string, DatedAttendanceLike[]>();
@@ -170,13 +188,15 @@ export interface TeacherLike {
  * class can never be counted under two teachers.
  */
 export function classesForTeacher<T extends ClassLike>(teacher: TeacherLike, classes: T[]): T[] {
-  return classes.filter(
-    (c) =>
-      c.teacherId === teacher.id ||
-      (!c.teacherId &&
-        ((teacher.assignedClassId != null && c.id === teacher.assignedClassId) ||
-          (Array.isArray(teacher.assignedClassIds) && teacher.assignedClassIds.includes(c.id))))
-  );
+  const tid = Number(teacher.id);
+  const assigned = new Set<number>([
+    ...(teacher.assignedClassId != null ? [Number(teacher.assignedClassId)] : []),
+    ...(Array.isArray(teacher.assignedClassIds) ? teacher.assignedClassIds.map(Number) : []),
+  ]);
+  return classes.filter((c) => {
+    const ct = c.teacherId != null ? Number(c.teacherId) : null;
+    return ct === tid || (!ct && assigned.has(Number(c.id)));
+  });
 }
 
 /**
@@ -187,14 +207,15 @@ export function classesForTeacher<T extends ClassLike>(teacher: TeacherLike, cla
  * denormalized class.teacherName seed text.
  */
 export function teacherForClass<T extends TeacherLike>(cls: ClassLike, teachers: T[]): T | null {
-  if (cls.teacherId) {
-    return teachers.find((t) => t.id === cls.teacherId) ?? null;
+  const cid = Number(cls.id);
+  if (cls.teacherId != null && Number(cls.teacherId) > 0) {
+    return teachers.find((t) => Number(t.id) === Number(cls.teacherId)) ?? null;
   }
   return (
     teachers.find(
       (t) =>
-        (t.assignedClassId != null && t.assignedClassId === cls.id) ||
-        (Array.isArray(t.assignedClassIds) && t.assignedClassIds.includes(cls.id))
+        (t.assignedClassId != null && Number(t.assignedClassId) === cid) ||
+        (Array.isArray(t.assignedClassIds) && t.assignedClassIds.map(Number).includes(cid))
     ) ?? null
   );
 }

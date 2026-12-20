@@ -208,6 +208,8 @@ export interface Salary {
   basic: number;
   allowances: number;
   deductions: number;
+  /** Advance salary recovered this month (deducted from net). */
+  advanceDeduction?: number;
   netAmount: number;
   isPaid: boolean;
   paymentDate?: string;
@@ -585,6 +587,10 @@ export interface StudentCertificate {
   dob?: string;
   validUntil?: string;
   photoUrl?: string;
+  // Specific for SLC dues clearance (Group C): computed from fee records
+  // at issue time; undefined on legacy certificates (print stays neutral).
+  duesCleared?: boolean;
+  duesAmount?: number;
 }
 
 
@@ -599,7 +605,7 @@ export interface SmsAlertRecord {
   messageEn?: string;
   messageUrdu?: string;
   sentAt: string;
-  status: 'Sent' | 'Delivered' | 'Failed';
+  status: 'Sent' | 'Delivered' | 'Failed' | 'Queued';
   costPkr?: number;
 }
 

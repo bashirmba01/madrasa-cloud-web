@@ -59,6 +59,15 @@ import {
   INITIAL_SMS_ALERTS,
 } from './mockData';
 import { idb } from './indexedDbService';
+import {
+  lockKeyFor,
+  isLocked,
+  lockMinutesRemaining,
+  recordFailure,
+  clearedLockState,
+  validateNewPassword,
+  LockState,
+} from '../utils/authLockout';
 import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
 import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent, feeRecordMatchesStudent, computePeriodLateFine, synthesizeBilledPeriods, computePeriodFineTotal, transportFeeForPeriod, allocateComponents, settledBeforeFromRecords, buildTransportEnrollment } from './feeEngine';
 import { attendanceDateKey, evaluateQrScan } from './attendanceEngine';
@@ -66,6 +75,11 @@ import { validateBackupData } from './backup';
 import type { QrScanOutcome } from './attendanceEngine';
 import type { PeriodCreditState } from './feeEngine';
 import { summarizeAttendance, classesForTeacher } from './attendanceEngine';
+import { recomputeResult, rankResults, validateExamInput } from './examEngine';
+import { findClash, validatePeriodTimes } from './timetableEngine';
+import { validateSalaryInput, findDuplicateSalary } from './salaryEngine';
+import { nextEmployeeNo, normalizeUsername, isUsernameTaken, syllabusPct } from './teacherEngine';
+import { validateHifzEntry, clampRating, isSameHifzEntry, sortHifzHistory } from './hifzEngine';
 
 // All data table keys stored in IndexedDB & synced to Cloud PostgreSQL per domain tenant
 const IDB_KEYS = new Set([
@@ -915,23 +929,51 @@ class DataService {
     const trimmedUser = username.trim().toLowerCase();
     const candidate = (password || '').trim();
     if (!trimmedUser || !candidate) return null;
+
+    // Group C: admin/teacher logins had NO lockout (student PINs lock after
+    // 5 fails). Mirror the PIN policy: 5 failures -> 15-minute lock, keyed
+    // by username. Throws like loginStudent so callers can surface it.
+    const lockKey = lockKeyFor(trimmedUser);
+    const readLock = (): LockState => {
+      try {
+        const raw = localStorage.getItem(lockKey);
+        const parsed = raw ? JSON.parse(raw) : null;
+        return { fails: Number(parsed?.fails) || 0, lockedUntil: Number(parsed?.lockedUntil) || 0 };
+      } catch {
+        return clearedLockState();
+      }
+    };
+    const writeLock = (s: LockState) => {
+      try {
+        localStorage.setItem(lockKey, JSON.stringify(s));
+      } catch {
+        /* storage unavailable: lockout degrades to in-memory only */
+      }
+    };
+    const lockState = readLock();
+    if (isLocked(lockState, Date.now())) {
+      throw new Error(
+        `Too many incorrect password attempts. Try again in ${lockMinutesRemaining(lockState, Date.now())} minute(s).`
+      );
+    }
+    const failAttempt = (): null => {
+      const next = recordFailure(lockState, Date.now());
+      writeLock(next);
+      if (isLocked(next, Date.now())) {
+        throw new Error('Too many incorrect password attempts. Account locked for 15 minutes.');
+      }
+      return null;
+    };
+
     const users = this.getUsers();
 
-    // Check directly in users or match 'ishaq' to 'teacher'
-    let found = users.find(
-      (u) =>
-        u.username.toLowerCase() === trimmedUser ||
-        (trimmedUser === 'ishaq' && (u.username === 'teacher' || u.fullName.toLowerCase().includes('ishaq')))
-    );
+    // Check directly in users by exact username
+    let found = users.find((u) => u.username.toLowerCase() === trimmedUser);
 
-    // If not found in users, check teachers table
+    // If not found in users, check teachers table by exact username
     if (!found) {
       const teachers = this.getTeachers();
-      const matchTeacher = teachers.find(
-        (t) =>
-          t.username?.toLowerCase() === trimmedUser ||
-          (trimmedUser === 'ishaq' && t.fullName.toLowerCase().includes('ishaq'))
-      );
+      const matchTeacher = teachers.find((t) => t.username?.toLowerCase() === trimmedUser);
       if (matchTeacher && matchTeacher.password) {
         found = {
           id: users.length > 0 ? Math.max(...users.map((u) => u.id)) + 1 : 10,
@@ -980,12 +1022,13 @@ class DataService {
       }
     }
 
-    if (!found) return null;
+    if (!found) return failAttempt();
 
     // Check password (hashed or legacy plaintext; empty stored secret never matches)
     if (!found.password || !verifySecret(found.password, candidate)) {
-      return null;
+      return failAttempt();
     }
+    writeLock(clearedLockState());
     // Backward-compat migration: upgrade legacy plaintext to a salted hash.
     if (needsRehash(found.password)) {
       const hashed = hashSecret(candidate);
@@ -1016,9 +1059,10 @@ class DataService {
       );
       if (matchTeacher) {
         found.teacherId = matchTeacher.id;
-      } else {
-        found.teacherId = 1;
       }
+      // Group C: never fall back to teacherId 1 — that handed one teacher
+      // another teacher's portal (salary, classes). Unmatched teacher
+      // accounts keep teacherId undefined and the portal shows no-access.
     }
 
     // Never hand the stored secret back to callers/session storage.
@@ -1027,8 +1071,10 @@ class DataService {
 
   /** Set a user's password (hashed) and clear any forced-change flag. */
   setUserPassword(userId: number, newPassword: string): boolean {
-    const pw = (newPassword || '').trim();
-    if (pw.length < 4) return false;
+    // Group C: minimum was 4 here while UI/settings require 6, and padded
+    // passwords were silently trimmed. Reject instead of altering.
+    if (validateNewPassword(newPassword || '', 6)) return false;
+    const pw = newPassword;
     const users = this.getUsers();
     const idx = users.findIndex((u) => u.id === userId);
     if (idx < 0) return false;
@@ -1044,6 +1090,45 @@ class DataService {
       }
     }
     return true;
+  }
+
+  /**
+   * Group C: a 2FA backup code is single-use. After a successful backup-code
+   * login, clear it everywhere it is mirrored (user record, teacher record,
+   * admin settings mirror) so it can never be replayed.
+   */
+  consumeTwoFactorBackupCode(username: string): void {
+    const uname = String(username || '').trim().toLowerCase();
+    if (!uname) return;
+    const users = this.getUsers();
+    const idx = users.findIndex((u) => u.username.toLowerCase() === uname);
+    if (idx >= 0) {
+      users[idx].twoFactorBackupCode = '';
+      this.setStorage('users', users);
+      if (users[idx].role === 'teacher' && users[idx].teacherId) {
+        const teachers = this.getTeachers();
+        const tIdx = teachers.findIndex((t) => t.id === users[idx].teacherId);
+        if (tIdx >= 0) {
+          teachers[tIdx].twoFactorBackupCode = '';
+          this.setStorage('teachers', teachers);
+        }
+      }
+      if (users[idx].role === 'admin') {
+        this.updateSettings({ twoFactorAdminBackupCode: '' });
+      }
+    }
+  }
+
+  /** Force a password change at next login (e.g. bulk-imported teachers). */
+  markUserMustChangePassword(username: string): void {
+    const uname = String(username || '').trim().toLowerCase();
+    if (!uname) return;
+    const users = this.getUsers();
+    const idx = users.findIndex((u) => u.username.toLowerCase() === uname);
+    if (idx >= 0) {
+      users[idx].mustChangePassword = true;
+      this.setStorage('users', users);
+    }
   }
 
   loginStudent(admissionNoOrRoll: string, pin: string): User | null {
@@ -1362,38 +1447,75 @@ class DataService {
 
   addTeacher(teacher: Omit<Teacher, 'id'>): Teacher {
     const list = this.getTeachers();
+    const users = this.getUsers();
     const newId = list.length > 0 ? Math.max(...list.map((t) => t.id)) + 1 : 1;
+
+    // Sweep B: trimmed non-empty name, finite salary >= 0 (0 is valid),
+    // and a unique username — duplicates throw instead of silently
+    // creating a teacher whose login can never work.
+    const fullName = String(teacher.fullName ?? '').trim() || String(teacher.fullNameUrdu ?? '').trim();
+    if (!fullName) throw new Error('Teacher name is required.');
+    const fullNameUrdu = String(teacher.fullNameUrdu ?? '').trim() || fullName;
+    const salary = Number(teacher.monthlySalary);
+    if (!Number.isFinite(salary) || salary < 0) {
+      throw new Error('Monthly salary must be a number of 0 or more.');
+    }
+    let username = normalizeUsername(teacher.username);
+    if (username && isUsernameTaken(username, list, users)) {
+      throw new Error(`Username "${username}" is already in use. Please choose another.`);
+    }
+    if (!username) {
+      username = `tch${String(newId).padStart(3, '0')}`;
+      let suffix = newId;
+      while (isUsernameTaken(username, list, users)) {
+        suffix += 1;
+        username = `tch${String(suffix).padStart(3, '0')}`;
+      }
+    }
+
+    // Sweep B: employee number = highest numeric suffix + 1 (skipping
+    // taken numbers), never length + 1 — deletions cannot collide.
+    const providedNo = String(teacher.employeeNo ?? '').trim();
+    const employeeNo =
+      providedNo && !list.some((t) => String(t.employeeNo ?? '').trim().toLowerCase() === providedNo.toLowerCase())
+        ? providedNo
+        : nextEmployeeNo(list);
+
     // No default teacher password: an account without a password cannot sign
     // in until Admin sets one. Provided passwords are stored hashed.
     const plainPassword = String(teacher.password || '').trim();
     const storedPassword = plainPassword ? hashSecret(plainPassword) : '';
-    const newTeacher: Teacher = { ...teacher, id: newId, password: storedPassword };
+    const newTeacher: Teacher = {
+      ...teacher,
+      id: newId,
+      fullName,
+      fullNameUrdu,
+      monthlySalary: salary,
+      username,
+      employeeNo,
+      password: storedPassword,
+    };
     this.setStorage('teachers', [...list, newTeacher]);
 
     // Create a User login account for this teacher
-    const users = this.getUsers();
-    const username = (teacher.username || `tch${String(newId).padStart(3, '0')}`).toLowerCase().trim();
-    const password = storedPassword;
-    
-    if (!users.some((u) => u.username.toLowerCase() === username)) {
-      const newUser: User = {
-        id: users.length > 0 ? Math.max(...users.map((u) => u.id)) + 1 : 1,
-        username,
-        password,
-        role: 'teacher',
-        fullName: teacher.fullName,
-        fullNameUrdu: teacher.fullNameUrdu,
-        title: teacher.designation || 'Teacher',
-        phone: teacher.phone,
-        teacherId: newId,
-        twoFactorEnabled: teacher.twoFactorEnabled || false,
-        twoFactorSecret: teacher.twoFactorSecret || '',
-        twoFactorBackupCode: teacher.twoFactorBackupCode || '',
-      };
-      this.setStorage('users', [...users, newUser]);
-    }
+    const newUser: User = {
+      id: users.length > 0 ? Math.max(...users.map((u) => u.id)) + 1 : 1,
+      username,
+      password: storedPassword,
+      role: 'teacher',
+      fullName,
+      fullNameUrdu,
+      title: teacher.designation || 'Teacher',
+      phone: teacher.phone,
+      teacherId: newId,
+      twoFactorEnabled: teacher.twoFactorEnabled || false,
+      twoFactorSecret: teacher.twoFactorSecret || '',
+      twoFactorBackupCode: teacher.twoFactorBackupCode || '',
+    };
+    this.setStorage('users', [...users, newUser]);
 
-    // Sync assigned classes cleanly (atomic single source of truth)
+    // Sync assigned classes cleanly (atomic single source of truth);
+    // reassigned classes are stripped from the previous teacher.
     const targetIds = Array.isArray(teacher.assignedClassIds)
       ? teacher.assignedClassIds
       : teacher.assignedClassId
@@ -1402,46 +1524,120 @@ class DataService {
     if (targetIds.length > 0) {
       const clsList = this.getClasses().map((c) =>
         targetIds.includes(c.id)
-          ? { ...c, teacherId: newId, teacherName: teacher.fullNameUrdu || teacher.fullName }
+          ? { ...c, teacherId: newId, teacherName: fullNameUrdu || fullName }
           : c
       );
       this.setStorage('classes', clsList);
+      this.stripClassesFromOtherTeachers(targetIds, newId);
     }
 
     return newTeacher;
+  }
+
+  /** Remove classIds from every other teacher's assignedClassId(s). */
+  private stripClassesFromOtherTeachers(classIds: number[], keepTeacherId: number): void {
+    if (!classIds.length) return;
+    const teachers = this.getTeachers();
+    let changed = false;
+    const updated = teachers.map((t) => {
+      if (t.id === keepTeacherId) return t;
+      const ids = Array.isArray(t.assignedClassIds) ? t.assignedClassIds.filter((id) => !classIds.includes(id)) : t.assignedClassIds;
+      const single = t.assignedClassId && classIds.includes(t.assignedClassId) ? ids?.[0] : t.assignedClassId;
+      if (ids !== t.assignedClassIds || single !== t.assignedClassId) {
+        changed = true;
+        return { ...t, assignedClassIds: ids, assignedClassId: single };
+      }
+      return t;
+    });
+    if (changed) this.setStorage('teachers', updated);
   }
 
   updateTeacher(id: number, teacher: Partial<Teacher>): Teacher {
     const list = this.getTeachers();
     const index = list.findIndex((t) => t.id === id);
     if (index === -1) throw new Error('Teacher not found');
-    const patch: Partial<Teacher> = { ...teacher };
+    const existing = list[index];
+    const users = this.getUsers();
+
+    // Sweep B validation: name (when edited) must stay non-empty,
+    // salary finite >= 0, and an edited username must be non-empty
+    // and unique across teachers + login accounts.
+    if (teacher.fullName !== undefined || teacher.fullNameUrdu !== undefined) {
+      const mergedName =
+        String(teacher.fullName ?? existing.fullName ?? '').trim() ||
+        String(teacher.fullNameUrdu ?? existing.fullNameUrdu ?? '').trim();
+      if (!mergedName) throw new Error('Teacher name is required.');
+    }
+    if (teacher.monthlySalary !== undefined) {
+      const salary = Number(teacher.monthlySalary);
+      if (!Number.isFinite(salary) || salary < 0) {
+        throw new Error('Monthly salary must be a number of 0 or more.');
+      }
+    }
+    let username = normalizeUsername(teacher.username ?? existing.username);
+    if (teacher.username !== undefined) {
+      if (!username) throw new Error('Username is required.');
+      if (isUsernameTaken(username, list, users, id)) {
+        throw new Error(`Username "${username}" is already in use. Please choose another.`);
+      }
+    }
+    if (!username) {
+      username = `tch${String(id).padStart(3, '0')}`;
+      let suffix = id;
+      while (isUsernameTaken(username, list, users, id)) {
+        suffix += 1;
+        username = `tch${String(suffix).padStart(3, '0')}`;
+      }
+    }
+
+    const patch: Partial<Teacher> = { ...teacher, username };
+    if (patch.fullName !== undefined) patch.fullName = String(patch.fullName).trim() || String(patch.fullNameUrdu ?? existing.fullNameUrdu ?? '').trim();
+    if (patch.fullNameUrdu !== undefined) patch.fullNameUrdu = String(patch.fullNameUrdu).trim() || patch.fullName || existing.fullName;
     if (patch.password !== undefined) {
       const pw = String(patch.password || '').trim();
       // Blank = keep current; unchanged stored value = keep; new plain = hash.
-      if (!pw || pw === list[index].password) delete patch.password;
+      if (!pw || pw === existing.password) delete patch.password;
       else patch.password = hashSecret(pw);
     }
-    list[index] = { ...list[index], ...patch };
+    list[index] = { ...existing, ...patch };
     this.setStorage('teachers', list);
 
-    // Sync corresponding user credentials
-    const users = this.getUsers();
-    const userIndex = users.findIndex((u) => u.teacherId === id || u.username.toLowerCase() === teacher.username?.toLowerCase());
+    // Sync the login account matched by teacherId ONLY (never by
+    // username, which could hijack another account). Create the
+    // login account when this teacher does not have one yet.
+    const userIndex = users.findIndex((u) => u.teacherId === id);
     if (userIndex >= 0) {
-      if (teacher.username) users[userIndex].username = teacher.username;
+      users[userIndex].username = username;
       if (list[index].password) users[userIndex].password = list[index].password;
-      if (teacher.fullName) users[userIndex].fullName = teacher.fullName;
-      if (teacher.fullNameUrdu) users[userIndex].fullNameUrdu = teacher.fullNameUrdu;
+      if (teacher.fullName) users[userIndex].fullName = list[index].fullName;
+      if (teacher.fullNameUrdu) users[userIndex].fullNameUrdu = list[index].fullNameUrdu;
       if (teacher.designation) users[userIndex].title = teacher.designation;
       if (teacher.phone) users[userIndex].phone = teacher.phone;
       if (teacher.twoFactorEnabled !== undefined) users[userIndex].twoFactorEnabled = teacher.twoFactorEnabled;
       if (teacher.twoFactorSecret) users[userIndex].twoFactorSecret = teacher.twoFactorSecret;
       if (teacher.twoFactorBackupCode) users[userIndex].twoFactorBackupCode = teacher.twoFactorBackupCode;
       this.setStorage('users', users);
+    } else {
+      const newUser: User = {
+        id: users.length > 0 ? Math.max(...users.map((u) => u.id)) + 1 : 1,
+        username,
+        password: list[index].password || '',
+        role: 'teacher',
+        fullName: list[index].fullName,
+        fullNameUrdu: list[index].fullNameUrdu,
+        title: list[index].designation || 'Teacher',
+        phone: list[index].phone,
+        teacherId: id,
+        twoFactorEnabled: list[index].twoFactorEnabled || false,
+        twoFactorSecret: list[index].twoFactorSecret || '',
+        twoFactorBackupCode: list[index].twoFactorBackupCode || '',
+      };
+      this.setStorage('users', [...users, newUser]);
     }
 
-    // Sync assigned classes cleanly when editing (unassign deselected classes too)
+    // Sync assigned classes cleanly when editing (unassign deselected
+    // classes too); classes taken over are stripped from the
+    // previous teacher's assignedClassIds.
     if (Array.isArray(teacher.assignedClassIds)) {
       const tName = list[index].fullNameUrdu || list[index].fullName;
       const clsList = this.getClasses().map((c) => {
@@ -1454,11 +1650,12 @@ class DataService {
         return c;
       });
       this.setStorage('classes', clsList);
+      this.stripClassesFromOtherTeachers(teacher.assignedClassIds, id);
     } else if (teacher.assignedClassId) {
       this.assignClassToTeacher(teacher.assignedClassId, id, teacher.fullNameUrdu || teacher.fullName);
     }
 
-    return list[index];
+    return this.getTeachers().find((t) => t.id === id) || list[index];
   }
 
   toggleTeacherTwoFactor(teacherId: number, enabled?: boolean): boolean {
@@ -1496,12 +1693,25 @@ class DataService {
       c.teacherId === id ? { ...c, teacherId: undefined, teacherName: undefined } : c
     );
     this.setStorage('classes', classes);
+
+    // Sweep B: the teacher's timetable periods are removed and
+    // syllabus topics are unlinked (topics themselves are kept).
+    // Salary history is deliberately kept for audit.
+    this.setStorage('timetable', this.getTimetablePeriods().filter((p) => p.teacherId !== id));
+    const syllabus = this.getSyllabusTopics().map((t) =>
+      t.teacherId === id ? { ...t, teacherId: undefined, teacherName: undefined } : t
+    );
+    this.setStorage('syllabus_topics', syllabus);
   }
 
   // Teacher Scoped Queries (Matches original PyQt WHERE classes.teacher_id = ?)
   getTeacherClasses(teacherId: number): ClassItem[] {
-    const classes = this.getClasses();
-    return classes.filter((c) => c.teacherId === teacherId);
+    // Sweep B: one scope rule everywhere — classesForTeacher
+    // (class.teacherId wins; assignedClassId(s) only fill classes
+    // with no teacherId, so a class is never counted twice).
+    const teacher = this.getTeachers().find((t) => t.id === teacherId);
+    if (!teacher) return [];
+    return classesForTeacher(teacher, this.getClasses());
   }
 
   getTeacherStudents(teacherId: number): Student[] {
@@ -1513,10 +1723,21 @@ class DataService {
   assignClassToTeacher(classId: number, teacherId: number, teacherName?: string): void {
     const classes = this.getClasses();
     const targetIdx = classes.findIndex((c) => c.id === classId);
-    if (targetIdx >= 0) {
-      classes[targetIdx].teacherId = teacherId;
-      if (teacherName) classes[targetIdx].teacherName = teacherName;
-      this.setStorage('classes', classes);
+    if (targetIdx < 0) return;
+    classes[targetIdx].teacherId = teacherId;
+    if (teacherName) classes[targetIdx].teacherName = teacherName;
+    this.setStorage('classes', classes);
+
+    // Sweep B: reassignment removes the class from the previous
+    // teacher's assignedClassIds and records it on the new teacher.
+    this.stripClassesFromOtherTeachers([classId], teacherId);
+    const teachers = this.getTeachers();
+    const tIdx = teachers.findIndex((t) => t.id === teacherId);
+    if (tIdx >= 0) {
+      const ids = Array.isArray(teachers[tIdx].assignedClassIds) ? [...teachers[tIdx].assignedClassIds!] : [];
+      if (!ids.includes(classId)) ids.push(classId);
+      teachers[tIdx] = { ...teachers[tIdx], assignedClassIds: ids, assignedClassId: ids[0] };
+      this.setStorage('teachers', teachers);
     }
   }
 
@@ -1644,18 +1865,22 @@ class DataService {
       const tStudentIds = new Set(tStudents.map((s) => s.id));
 
       const records = attendance.filter((a) => tStudentIds.has(a.studentId));
-      const markedCount = new Set(records.map((r) => r.studentId)).size;
+      // Sweep B: counts + rate come from summarizeAttendance over the
+      // classesForTeacher scope above — rate denominator is MARKED
+      // students (rateMarked), never total enrolled.
+      const summary = summarizeAttendance(records);
+      const markedCount = summary.marked;
       // Tri-state: a register is only "marked" when every student has a
       // record; some records = partial; none = not marked yet.
       const markState: 'marked' | 'partial' | 'unmarked' =
         markedCount === 0 ? 'unmarked' : markedCount >= tStudents.length ? 'marked' : 'partial';
       const isMarked = markState === 'marked';
 
-      const presentCount = records.filter((r) => r.status === 'Present').length;
-      const absentCount = records.filter((r) => r.status === 'Absent').length;
-      const lateCount = records.filter((r) => r.status === 'Late').length;
-      const leaveCount = records.filter((r) => r.status === 'Leave').length;
-      const rate = markedCount > 0 && tStudents.length > 0 ? Math.round((presentCount / tStudents.length) * 100) : null;
+      const presentCount = summary.present;
+      const absentCount = summary.absent;
+      const lateCount = summary.late;
+      const leaveCount = summary.leave;
+      const rate = markedCount > 0 ? summary.rateMarked : null;
 
       return {
         teacher: t,
@@ -1677,16 +1902,38 @@ class DataService {
   // Hifz Daily Progress (Sabaq, Sabqi, Manzil)
   getProgress(studentId?: number): StudentProgress[] {
     const list = this.getStorage<StudentProgress[]>('progress', INITIAL_PROGRESS);
+    // Sweep B: history is always newest report date first.
+    const sorted = sortHifzHistory(list);
     if (studentId) {
-      return list.filter((p) => p.studentId === studentId);
+      return sorted.filter((p) => p.studentId === studentId);
     }
-    return list;
+    return sorted;
   }
 
   addProgress(progress: Omit<StudentProgress, 'id'>): StudentProgress {
-    const list = this.getProgress();
+    // Sweep B: trimmed sabaq required; reportDate required, a real
+    // date, and never in the future.
+    const validation = validateHifzEntry(progress, getLocalTodayIso());
+    if (!validation.ok) throw new Error(validation.errors[0]);
+    const entry: Omit<StudentProgress, 'id'> = {
+      ...progress,
+      sabaq: String(progress.sabaq ?? '').trim(),
+      sabqi: String(progress.sabqi ?? '').trim() || undefined,
+      manzil: String(progress.manzil ?? '').trim() || undefined,
+      rating: clampRating(progress.rating),
+    };
+    const list = this.getStorage<StudentProgress[]>('progress', INITIAL_PROGRESS);
+    // Upsert by student + report date: re-saving the same day edits
+    // the existing diary row instead of duplicating it.
+    const existingIndex = list.findIndex((p) => isSameHifzEntry(p, entry as StudentProgress));
+    if (existingIndex >= 0) {
+      const updated = { ...list[existingIndex], ...entry };
+      list[existingIndex] = updated;
+      this.setStorage('progress', list);
+      return updated;
+    }
     const newId = list.length > 0 ? Math.max(...list.map((p) => p.id)) + 1 : 1;
-    const newProgress: StudentProgress = { ...progress, id: newId };
+    const newProgress: StudentProgress = { ...entry, id: newId };
     this.setStorage('progress', [newProgress, ...list]);
     return newProgress;
   }
@@ -2268,6 +2515,9 @@ class DataService {
 
     const newFee: StudentFee = {
       ...fee,
+      // Group C: store the clamped/rounded amount actually applied — the
+      // raw input (e.g. negative) used to be persisted while math clamped.
+      amountPaid: Math.round(paidNow * 100) / 100,
       id: newId,
       concessionPct: priorSummary ? priorSummary.concessionPct : fee.concessionPct,
       concessionReason: priorSummary?.concessionReason || fee.concessionReason,
@@ -2421,6 +2671,8 @@ class DataService {
 
     const newFee: StudentFee = {
       ...fee,
+      // Group C: persist the clamped amount, not the raw input.
+      amountPaid: Math.round(paidNow * 100) / 100,
       id: newId,
       concessionPct: priorSummary ? priorSummary.concessionPct : fee.concessionPct,
       concessionReason: priorSummary?.concessionReason || fee.concessionReason,
@@ -2533,22 +2785,21 @@ class DataService {
     const syllabus = this.getSyllabusTopics(undefined, teacherId);
     const fees = this.getFees().filter((f) => f.collectedByTeacherId === teacherId);
 
-    const totalLectures = syllabus.reduce((acc, s) => acc + (s.totalLectures || 0), 0);
-    const completedLectures = syllabus.reduce((acc, s) => acc + (s.completedLectures || 0), 0);
-    const syllabusProgressPct = totalLectures > 0 ? Math.round((completedLectures / totalLectures) * 100) : 0;
+    // Sweep B: engine syllabus % — completed lectures clamped per
+    // topic, overall clamped to 0..100 (never above 100).
+    const syllabusProgressPct = syllabusPct(syllabus);
 
     const pendingFees = fees.filter((f) => f.handoverStatus === 'pending_with_teacher');
     const depositedFees = fees.filter((f) => f.handoverStatus === 'deposited_to_admin');
     const pendingAmount = pendingFees.reduce((sum, f) => sum + f.amountPaid, 0);
     const depositedAmount = depositedFees.reduce((sum, f) => sum + f.amountPaid, 0);
 
-    // Attendance summary for this teacher's students
+    // Attendance summary for this teacher's students — Sweep B:
+    // rateMarked (present / marked) from the shared engine, so
+    // unmarked students never drag the rate down.
     const today = getLocalTodayIso();
     const todayAttendance = this.getAttendance(today).filter((a) => students.some((s) => s.id === a.studentId));
-    const presentCount = todayAttendance.filter((a) => a.status === 'Present').length;
-    const attendancePct = students.length > 0 && todayAttendance.length > 0
-      ? Math.round((presentCount / students.length) * 100)
-      : 0;
+    const attendancePct = summarizeAttendance(todayAttendance).rateMarked;
 
     return {
       teacher,
@@ -2595,16 +2846,28 @@ class DataService {
   }
 
   addSalary(sal: Omit<Salary, 'id'>): Salary {
+    // Sweep B: validate components, block double disbursement for
+    // the same teacher + month + year, and always store/ledger the
+    // recomputed net (basic + allowances − deductions − advance).
+    const validation = validateSalaryInput(sal);
+    if (!validation.ok) throw new Error(validation.errors[0]);
     const list = this.getStorage<Salary[]>('salaries', INITIAL_SALARIES);
+    const duplicate = findDuplicateSalary(list, sal.teacherId, sal.periodMonth, sal.periodYear);
+    if (duplicate) {
+      throw new Error(
+        `Salary already disbursed for ${sal.teacherName || 'this teacher'} for ${sal.periodMonth}/${sal.periodYear} (Slip ${duplicate.slipNo}).`
+      );
+    }
+    const netAmount = validation.amounts.net;
     const newId = list.length > 0 ? Math.max(...list.map((s) => s.id)) + 1 : 1;
-    const newSal: Salary = { ...sal, id: newId };
+    const newSal: Salary = { ...sal, advanceDeduction: sal.advanceDeduction ?? 0, netAmount, id: newId };
     this.setStorage('salaries', [newSal, ...list]);
 
     // Automatically record an Expense transaction in General Ledger!
     this.addTransaction({
       type: 'Expense',
       category: 'Salary',
-      amount: sal.netAmount,
+      amount: netAmount,
       date: sal.paymentDate || getLocalTodayIso(),
       description: `Staff Salary: ${sal.teacherName} (${sal.slipNo})`,
       partyName: sal.teacherName,
@@ -2620,9 +2883,19 @@ class DataService {
   }
 
   addExam(exam: Omit<Exam, 'id'>): Exam {
+    // Sweep B: every component max finite and > 0, total > 0, and
+    // subject names unique (trimmed, case-insensitive). The stored
+    // totalMax is recomputed from the components.
+    const validation = validateExamInput(exam);
+    if (!validation.ok) throw new Error(validation.errors[0]);
     const list = this.getExams();
     const newId = list.length > 0 ? Math.max(...list.map((e) => e.id)) + 1 : 1;
-    const newExam: Exam = { ...exam, id: newId };
+    const newExam: Exam = {
+      ...exam,
+      id: newId,
+      subjects: exam.examMode === 'oral_written' ? exam.subjects : validation.subjects,
+      totalMax: validation.totalMax,
+    };
     this.setStorage('exams', [newExam, ...list]);
     return newExam;
   }
@@ -2638,9 +2911,19 @@ class DataService {
   saveResult(result: Omit<Result, 'id'>): Result {
     const list = this.getStorage<Result[]>('results', INITIAL_RESULTS);
     const exam = this.getExams().find((e) => e.id === result.examId);
-    const maxMarks = exam?.totalMax || 100;
-    const percentage = maxMarks > 0 ? Math.round(((result.totalMarks || 0) / maxMarks) * 1000) / 10 : 0;
-    const enrichedResult = { ...result, percentage };
+    // Sweep B: total/percentage/grade are recomputed from the
+    // components clamped to the exam's maxes — caller-supplied
+    // totals and grades are never trusted.
+    const recomputed = recomputeResult(result, exam);
+    const enrichedResult: Omit<Result, 'id'> = {
+      ...result,
+      oralMarks: recomputed.oralMarks,
+      writtenMarks: recomputed.writtenMarks,
+      subjectMarks: recomputed.subjectMarks,
+      totalMarks: recomputed.totalMarks,
+      percentage: recomputed.percentage,
+      grade: recomputed.grade,
+    };
 
     const existingIndex = list.findIndex(
       (r) => r.examId === result.examId && r.studentId === result.studentId
@@ -2657,28 +2940,17 @@ class DataService {
       updatedList = [...list, savedItem];
     }
 
-    const examScores = updatedList
-      .filter((r) => r.examId === result.examId)
-      .sort((a, b) => (b.totalMarks || 0) - (a.totalMarks || 0));
-    let currentRank = 0;
-    let prevScore: number | null = null;
-    const rankMap = new Map<number, number>();
-    examScores.forEach((r, idx) => {
-      if (prevScore === null || r.totalMarks < prevScore) {
-        currentRank = idx + 1;
-        prevScore = r.totalMarks;
-      }
-      rankMap.set(r.studentId, currentRank);
-    });
+    // Sweep B: positions are always the computed competition rank
+    // (1, 2, 2, 4) — a stale stored position is overwritten.
+    const ranked = rankResults(updatedList.filter((r) => r.examId === result.examId));
+    const rankMap = new Map<number, number>(ranked.map((r) => [r.studentId, r.computedPosition]));
     updatedList = updatedList.map((r) =>
-      r.examId === result.examId
-        ? { ...r, position: rankMap.get(r.studentId) || r.position }
-        : r
+      r.examId === result.examId ? { ...r, position: rankMap.get(r.studentId) } : r
     );
     const finalSaved = updatedList.find((r) => r.examId === result.examId && r.studentId === result.studentId) || savedItem;
 
     this.setStorage('results', updatedList);
-    this.addAuditLog('Exam Marks', `Saved marks for ${result.studentName || result.admissionNo} (Total ${result.totalMarks})`);
+    this.addAuditLog('Exam Marks', `Saved marks for ${result.studentName || result.admissionNo} (Total ${recomputed.totalMarks})`);
     return finalSaved;
   }
 
@@ -2700,54 +2972,18 @@ class DataService {
   }
 
   checkTimetableClash(period: Omit<TimetablePeriod, 'id'>, excludeId?: string): { hasClash: boolean; reason?: string } {
-    const all = this.getStorage<TimetablePeriod[]>('timetable', INITIAL_TIMETABLE_PERIODS).filter(p => p.id !== excludeId);
-    const parseMin = (tStr?: string): number | null => {
-      const m = String(tStr || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
-      if (!m) return null;
-      let hh = parseInt(m[1], 10);
-      const mm = parseInt(m[2], 10);
-      const ap = (m[3] || '').toUpperCase();
-      if (ap === 'PM' && hh < 12) hh += 12;
-      if (ap === 'AM' && hh === 12) hh = 0;
-      return hh * 60 + mm;
-    };
-    const slotsOverlap = (a: TimetablePeriod, b: Omit<TimetablePeriod, 'id'>): boolean => {
-      if (a.dayOfWeek !== b.dayOfWeek) return false;
-      if (a.periodNumber === b.periodNumber) return true;
-      const aStart = parseMin(a.startTime);
-      const aEnd = parseMin(a.endTime);
-      const bStart = parseMin(b.startTime);
-      const bEnd = parseMin(b.endTime);
-      if (aStart !== null && aEnd !== null && bStart !== null && bEnd !== null && aEnd > aStart && bEnd > bStart) {
-        return aStart < bEnd && bStart < aEnd;
-      }
-      return false;
-    };
-
-    // Check teacher clash (period number OR overlapping clock time)
-    const teacherConflict = all.find(p => p.teacherId === period.teacherId && slotsOverlap(p, period));
-    if (teacherConflict) {
-      return { 
-        hasClash: true, 
-        reason: `Teacher "${period.teacherName}" is already scheduled with "${teacherConflict.className}" (${teacherConflict.startTime}–${teacherConflict.endTime}, Period ${teacherConflict.periodNumber}) on ${period.dayOfWeek}!` 
-      };
-    }
-
-    // Check room clash (period number OR overlapping clock time)
-    const roomConflict = all.find(
-      p => p.roomNo.toLowerCase().trim() === period.roomNo.toLowerCase().trim() && slotsOverlap(p, period)
-    );
-    if (roomConflict) {
-      return { 
-        hasClash: true, 
-        reason: `Room "${period.roomNo}" is already occupied by "${roomConflict.className}" (${roomConflict.subjectName}, ${roomConflict.startTime}–${roomConflict.endTime}) on ${period.dayOfWeek}!` 
-      };
-    }
-
-    return { hasClash: false };
+    // Sweep B: one clash engine — strict time validation plus
+    // teacher, class AND room clashes on overlapping slots.
+    const all = this.getStorage<TimetablePeriod[]>('timetable', INITIAL_TIMETABLE_PERIODS);
+    const clash = findClash(period, all, excludeId);
+    return { hasClash: clash.hasClash, reason: clash.reason };
   }
 
   saveTimetablePeriod(period: TimetablePeriod): void {
+    // Sweep B: impossible times (24:00, 8:60, end <= start) can
+    // never be stored, whichever caller saves the period.
+    const timeCheck = validatePeriodTimes(period.startTime, period.endTime);
+    if (!timeCheck.ok) throw new Error(timeCheck.error);
     const list = this.getTimetablePeriods();
     const idx = list.findIndex(p => p.id === period.id);
     if (idx >= 0) {
@@ -2790,8 +3026,18 @@ class DataService {
 
   addStoreSale(sale: Omit<StoreSale, 'id'>): StoreSale {
     const list = this.getStoreSales();
+    // Group C: recompute money from the items so a stored sale can never
+    // read "discount 1000, subtotal 500, total 0" — discount is clamped
+    // into [0, subtotal] and the total is derived, not trusted.
+    const subtotal = Math.round(sale.items.reduce((s, i) => s + (Number(i.total) || 0), 0) * 100) / 100;
+    const rawDiscount = Number(sale.discount) || 0;
+    const discount = Math.round(Math.min(Math.max(rawDiscount, 0), subtotal) * 100) / 100;
+    const totalAmount = Math.round((subtotal - discount) * 100) / 100;
     const newSale: StoreSale = {
       ...sale,
+      subtotal,
+      discount,
+      totalAmount,
       id: `sale_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     };
     this.setStorage('store_sales', [newSale, ...list]);
@@ -2803,7 +3049,15 @@ class DataService {
       if (p) {
         p.stockQty = Math.max(0, p.stockQty - item.qty);
         if (item.variant && p.variants) {
-          const v = p.variants.find(varItem => varItem.size === item.variant || varItem.barcode === item.variant);
+          // Group C: sale items carry a "Size Color" label; matching on
+          // size alone never fired when a color was present, so variant
+          // stock was never decremented. Match the composite label (or
+          // barcode, or legacy size-only labels).
+          const label = String(item.variant).trim();
+          const v = p.variants.find(varItem => {
+            const composite = [varItem.size, varItem.color].map(s => String(s || '').trim()).filter(Boolean).join(' ');
+            return composite === label || varItem.barcode === label || (!varItem.color && varItem.size === label);
+          });
           if (v && v.stock !== undefined) {
             v.stock = Math.max(0, v.stock - item.qty);
           }
@@ -2812,16 +3066,20 @@ class DataService {
     });
     this.setStorage('store_products', products);
 
-    // Auto-record in transactions ledger as Income
-    this.addTransaction({
-      type: 'Income',
-      category: 'Campus Store Sale',
-      amount: newSale.totalAmount,
-      date: newSale.timestamp.split('T')[0],
-      description: `Store Receipt #${newSale.receiptNo} (${newSale.items.length} items)`,
-      partyName: newSale.studentName || 'Walk-in Customer',
-      receiptNo: newSale.receiptNo,
-    });
+    // Group C: a StudentAccount (udhar/credit) sale is a receivable, not
+    // received income — booking it as Income overstated cash. Only money
+    // actually received (Cash/Bank/EasyPaisa, total > 0) hits the ledger.
+    if (newSale.paymentMethod !== 'StudentAccount' && totalAmount > 0) {
+      this.addTransaction({
+        type: 'Income',
+        category: 'Campus Store Sale',
+        amount: totalAmount,
+        date: newSale.timestamp.split('T')[0],
+        description: `Store Receipt #${newSale.receiptNo} (${newSale.items.length} items)`,
+        partyName: newSale.studentName || 'Walk-in Customer',
+        receiptNo: newSale.receiptNo,
+      });
+    }
 
     return newSale;
   }
@@ -2947,8 +3205,11 @@ class DataService {
       ...record,
       id: `sms_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       sentAt,
-      status: 'Delivered',
-      costPkr: 1.5,
+      // Group C: no SMS gateway is integrated, so nothing is "Delivered"
+      // and no per-message cost is incurred. Records are an outbox queue;
+      // actual sending happens via the WhatsApp deep link in the UI.
+      status: 'Queued',
+      costPkr: 0,
     };
     this.setStorage('sms_alerts', [newRecord, ...list]);
     return newRecord;
@@ -3058,6 +3319,10 @@ class DataService {
   deleteTransportRoute(id: string): void {
     const routes = this.getTransportRoutes().filter(r => r.id !== id);
     this.setStorage('transport_routes', routes);
+    // Group C: cascade — orphan enrollments kept billing transport fees
+    // for a route that no longer exists.
+    const enrollments = this.getTransportEnrollments().filter(e => e.routeId !== id);
+    this.setStorage('transport_enrollments', enrollments);
   }
 
   getTransportEnrollments(): TransportEnrollment[] {
@@ -3326,16 +3591,32 @@ class DataService {
 
   // --- Online Server Hosting & Cloud Sync Monitor ---
   getServerStatus(): ServerStatusInfo {
+    // Group C: this used to fabricate "Online / 28ms / SSL enforced".
+    // Report only what the client can actually observe: browser online
+    // state, whether cloud SaaS mode is active, and the real local
+    // database footprint. latencyMs 0 = not measured.
     const domain = getTenantDomain();
+    const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+    const cloud = isCloudSaasMode();
+    let localBytes = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i) || '';
+        if (k.startsWith('madrasa')) localBytes += (localStorage.getItem(k) || '').length;
+      }
+    } catch {
+      /* storage unavailable */
+    }
+    const sizeLabel = localBytes > 0 ? `${(localBytes / 1024).toFixed(1)} KB local data` : 'Local data size unavailable';
     return {
-      serverName: `MBA Cloud Multi-Tenant Node (${domain})`,
-      status: 'Online',
-      latencyMs: 28,
-      lastBackupTime: `${getLocalTodayIso()} (Manual Export / Live Cloud Sync)`,
-      activeDatabaseSize: 'Tenant-Isolated IndexedDB + Cloud PostgreSQL',
-      cloudSyncUrl: `https://api.mbasofthub.com/api/school/sync?tenant=${domain}`,
+      serverName: cloud ? `MBA Cloud (${domain})` : 'This device (local mode)',
+      status: online ? 'Online' : 'Offline',
+      latencyMs: 0,
+      lastBackupTime: 'Use Settings → Download Backup for a manual backup',
+      activeDatabaseSize: cloud ? `${sizeLabel} + cloud sync` : sizeLabel,
+      cloudSyncUrl: cloud ? `https://api.mbasofthub.com/api/school/sync?tenant=${domain}` : '',
       pwaOfflineReady: true,
-      sslSecure: true,
+      sslSecure: typeof window !== 'undefined' ? window.location.protocol === 'https:' : false,
     };
   }
 
@@ -3382,8 +3663,12 @@ class DataService {
       }
       return out;
     };
+    // Group C: a backup with no recognized keys used to "restore"
+    // successfully (return true) while changing nothing.
+    let appliedKeys = 0;
     for (const key of IDB_KEYS) {
       if (backupData[key] === undefined) continue;
+      appliedKeys += 1;
       const incoming = backupData[key];
       if (key === 'settings') {
         const cur = this.getStorage<any>('settings', {});
@@ -3412,6 +3697,7 @@ class DataService {
         this.setStorage(key, incoming);
       }
     }
+    if (appliedKeys === 0) return false;
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('madrasa_db_ready'));
     }

@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { BookOpenCheck, Star, Calendar, User, Check, History } from 'lucide-react';
 import { EmptyState } from '../common/EmptyState';
 import { Student, StudentProgress, User as UserType } from '../../types';
+import { validateHifzEntry, sortHifzHistory, computeHifzStats, starCount, clampRating } from '../../services/hifzEngine';
 
 interface HifzProgressViewProps {
   students: Student[];
@@ -35,29 +36,42 @@ export const HifzProgressView: React.FC<HifzProgressViewProps> = ({
   const [manzil, setManzil] = useState<string>('');
   const [progressText, setProgressText] = useState<string>('');
   const [savedSuccess, setSavedSuccess] = useState<boolean>(false);
+  const [hifzError, setHifzError] = useState<string>('');
 
   const selectedStudent = students.find((s) => s.id === selectedStudentId);
-  const studentHistory = progressRecords.filter((p) => p.studentId === selectedStudentId);
+  // Sweep B: history newest-first; summary figures from the engine.
+  const studentHistory = sortHifzHistory(progressRecords.filter((p) => p.studentId === selectedStudentId));
+  const hifzStats = computeHifzStats(studentHistory, getLocalTodayIso());
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sabaq) {
-      alert('براہ کرم آج کا سبق درج کریں۔');
+    setHifzError('');
+    // Sweep B: trimmed sabaq required; date required, valid, not future.
+    const validation = validateHifzEntry({ sabaq, reportDate }, getLocalTodayIso());
+    if (!validation.ok) {
+      setHifzError(validation.errors[0]);
       return;
     }
 
-    onAddProgress({
-      studentId: selectedStudentId,
-      teacherId: currentUser?.teacherId || 1,
-      teacherName: currentUser?.fullNameUrdu || currentUser?.fullName || 'استاد محترم',
-      reportDate,
-      rating,
-      behaviour,
-      sabaq,
-      sabqi,
-      manzil,
-      progressText: progressText || 'سبق سنا دیا گیا۔',
-    });
+    try {
+      onAddProgress({
+        studentId: selectedStudentId,
+        // Sweep B: recorder identity comes from the signed-in user
+        // only — no invented teacherId 1 fallback.
+        teacherId: currentUser?.teacherId,
+        teacherName: currentUser?.fullNameUrdu || currentUser?.fullName,
+        reportDate,
+        rating: clampRating(rating),
+        behaviour,
+        sabaq: sabaq.trim(),
+        sabqi: sabqi.trim(),
+        manzil: manzil.trim(),
+        progressText: progressText || 'سبق سنا دیا گیا۔',
+      });
+    } catch (err) {
+      setHifzError(err instanceof Error ? err.message : 'سبق محفوظ نہیں ہو سکا۔');
+      return;
+    }
 
     setSavedSuccess(true);
     setSabaq('');
@@ -84,6 +98,42 @@ export const HifzProgressView: React.FC<HifzProgressViewProps> = ({
         <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center gap-2">
           <Check className="h-4 w-4 text-emerald-600" />
           آج کا سبق کامیابی سے ڈائری میں محفوظ ہو گیا ہے۔
+        </div>
+      )}
+
+      {hifzError && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-bold">
+          {hifzError}
+        </div>
+      )}
+
+      {/* Sweep B summary strip for the selected student */}
+      {students.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-center text-xs">
+          <div className="p-3 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
+            <span className="text-stone-400 block text-[10px] font-bold">کل اندراج (Entries)</span>
+            <span className="font-black text-stone-900 dark:text-stone-100 font-mono">{hifzStats.count}</span>
+          </div>
+          <div className="p-3 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
+            <span className="text-stone-400 block text-[10px] font-bold">اوسط ریٹنگ (Avg)</span>
+            <span className="font-black text-amber-600 font-mono">{hifzStats.avgRating} / 5</span>
+          </div>
+          <div className="p-3 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
+            <span className="text-stone-400 block text-[10px] font-bold">سبقی کوریج</span>
+            <span className="font-black text-sky-600 font-mono">{hifzStats.sabqiCoveragePct}%</span>
+          </div>
+          <div className="p-3 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
+            <span className="text-stone-400 block text-[10px] font-bold">منزل کوریج</span>
+            <span className="font-black text-amber-600 font-mono">{hifzStats.manzilCoveragePct}%</span>
+          </div>
+          <div className="p-3 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
+            <span className="text-stone-400 block text-[10px] font-bold">اس ماہ (This Month)</span>
+            <span className="font-black text-emerald-600 font-mono">{hifzStats.entriesThisMonth}</span>
+          </div>
+          <div className="p-3 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
+            <span className="text-stone-400 block text-[10px] font-bold">آخری اندراج</span>
+            <span className="font-black text-stone-900 dark:text-stone-100 font-mono">{hifzStats.lastEntryDate || '—'}</span>
+          </div>
         </div>
       )}
 
@@ -130,6 +180,8 @@ export const HifzProgressView: React.FC<HifzProgressViewProps> = ({
                 </label>
                 <input
                   type="date"
+                  required
+                  max={getLocalTodayIso()}
                   value={reportDate}
                   onChange={(e) => setReportDate(e.target.value)}
                   className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
@@ -269,8 +321,9 @@ export const HifzProgressView: React.FC<HifzProgressViewProps> = ({
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-stone-600 dark:text-stone-300">
                       {h.reportDate}
+                      {h.teacherName ? <span className="text-stone-400 font-semibold"> • {h.teacherName}</span> : null}
                     </span>
-                    <span className="text-xs">{'⭐'.repeat(h.rating)}</span>
+                    <span className="text-xs">{'⭐'.repeat(starCount(h.rating))}</span>
                   </div>
 
                   <div className="text-xs space-y-1">

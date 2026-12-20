@@ -3,6 +3,7 @@ import { CreditCard, Plus, Printer, Check, X, Calendar } from 'lucide-react';
 import { Teacher, Salary } from '../../types';
 import { formatCurrency, generateReceiptNo, getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
+import { computeSalaryAmounts, validateSalaryInput, findDuplicateSalary, netForSalary, salaryYearOptions } from '../../services/salaryEngine';
 
 interface SalariesViewProps {
   teachers: Teacher[];
@@ -27,10 +28,15 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
   const [basic, setBasic] = useState<number>(35000);
   const [allowances, setAllowances] = useState<number>(0);
   const [deductions, setDeductions] = useState<number>(0);
+  const [advanceDeduction, setAdvanceDeduction] = useState<number>(0);
   const [method, setMethod] = useState<string>('Bank Transfer');
+  const [salaryError, setSalaryError] = useState<string>('');
 
   const selectedTeacher = teachers.find((t) => t.id === teacherId);
-  const netAmount = basic + allowances - deductions;
+  // Sweep B: net = basic + allowances − deductions − advance.
+  const amounts = computeSalaryAmounts({ basic, allowances, deductions, advanceDeduction });
+  const netAmount = amounts.net;
+  const yearOptions = salaryYearOptions(new Date().getFullYear(), salaries);
 
   const handleOpenDisburse = () => {
     const t = teachers[0];
@@ -40,6 +46,8 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
     }
     setAllowances(0);
     setDeductions(0);
+    setAdvanceDeduction(0);
+    setSalaryError('');
     setIsModalOpen(true);
   };
 
@@ -53,24 +61,57 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTeacher) return;
-
-    const slipNo = generateReceiptNo('SLP');
-    onAddSalary({
-      teacherId: selectedTeacher.id,
-      teacherName: selectedTeacher.fullNameUrdu || selectedTeacher.fullName,
-      employeeNo: selectedTeacher.employeeNo,
-      periodYear: selectedYear,
-      periodMonth: selectedMonth,
+    setSalaryError('');
+    if (!selectedTeacher) {
+      setSalaryError(language === 'en' ? 'Please select a teacher.' : 'براہ کرم استاد منتخب کریں۔');
+      return;
+    }
+    // Sweep B: components finite >= 0, deductions + advance <= gross,
+    // and the same teacher cannot be paid twice for one month.
+    const validation = validateSalaryInput({
       basic,
       allowances,
       deductions,
-      netAmount,
-      isPaid: true,
-      paymentDate: getLocalTodayIso(),
-      paymentMethod: method,
-      slipNo,
+      advanceDeduction,
+      periodMonth: selectedMonth,
+      periodYear: selectedYear,
     });
+    if (!validation.ok) {
+      setSalaryError(validation.errors[0]);
+      return;
+    }
+    const duplicate = findDuplicateSalary(salaries, selectedTeacher.id, selectedMonth, selectedYear);
+    if (duplicate) {
+      setSalaryError(
+        language === 'en'
+          ? `Salary already disbursed for ${selectedTeacher.fullName} for ${selectedMonth}/${selectedYear} (Slip ${duplicate.slipNo}).`
+          : `${selectedTeacher.fullNameUrdu || selectedTeacher.fullName} کی ${selectedMonth}/${selectedYear} کی تنخواہ پہلے ہی ادا ہو چکی ہے (سلپ ${duplicate.slipNo})۔`
+      );
+      return;
+    }
+
+    const slipNo = generateReceiptNo('SLP');
+    try {
+      onAddSalary({
+        teacherId: selectedTeacher.id,
+        teacherName: selectedTeacher.fullNameUrdu || selectedTeacher.fullName,
+        employeeNo: selectedTeacher.employeeNo,
+        periodYear: selectedYear,
+        periodMonth: selectedMonth,
+        basic,
+        allowances,
+        deductions,
+        advanceDeduction,
+        netAmount: validation.amounts.net,
+        isPaid: true,
+        paymentDate: getLocalTodayIso(),
+        paymentMethod: method,
+        slipNo,
+      });
+    } catch (err) {
+      setSalaryError(err instanceof Error ? err.message : (language === 'en' ? 'Could not disburse salary.' : 'تنخواہ ادا نہیں ہو سکی۔'));
+      return;
+    }
 
     setIsModalOpen(false);
   };
@@ -79,7 +120,8 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
     (s) => s.periodMonth === selectedMonth && s.periodYear === selectedYear
   );
 
-  const totalDisbursed = filtered.reduce((sum, s) => sum + s.netAmount, 0);
+  // Sweep B: KPI recomputed from components, never stored netAmount.
+  const totalDisbursed = filtered.reduce((sum, s) => sum + netForSalary(s), 0);
 
   return (
     <div className="space-y-6 pb-20 lg:pb-8">
@@ -97,12 +139,21 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
 
         <button
           onClick={handleOpenDisburse}
-          className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition-all shadow-sm active:scale-95 cursor-pointer"
+          disabled={teachers.length === 0}
+          className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm transition-all shadow-sm active:scale-95 cursor-pointer"
         >
           <Plus className="h-4 w-4" />
           {t('DisburseSalaryBtn')}
         </button>
       </div>
+
+      {teachers.length === 0 && (
+        <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs font-bold text-amber-800 dark:text-amber-200">
+          {language === 'en'
+            ? 'No teachers yet — add a teacher in the Teachers section before disbursing salaries.'
+            : 'ابھی کوئی استاد درج نہیں ہے — تنخواہ ادا کرنے سے پہلے اساتذہ کے سیکشن میں استاد شامل کریں۔'}
+        </div>
+      )}
 
       {/* Filter and Period */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs">
@@ -145,9 +196,9 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
             onChange={(e) => setSelectedYear(Number(e.target.value))}
             className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
           >
-            <option value={2025}>2025</option>
-            <option value={2026}>2026</option>
-            <option value={2027}>2027</option>
+            {yearOptions.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
           </select>
         </div>
       </div>
@@ -181,6 +232,7 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
                 <th className="py-3 px-3 text-start">{t('BasicPay')}</th>
                 <th className="py-3 px-3 text-start">{t('Allowances')} (+)</th>
                 <th className="py-3 px-3 text-start">{t('Deductions')} (-)</th>
+                <th className="py-3 px-3 text-start">{language === 'en' ? 'Advance' : 'ایڈوانس'} (-)</th>
                 <th className="py-3 px-3 text-start">{t('NetAmountPaid')}</th>
                 <th className="py-3 px-3 text-start">{t('PaymentMethod')}</th>
                 <th className="py-3 px-4 text-end">{t('SalarySlipTitle')}</th>
@@ -189,7 +241,7 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
             <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-stone-400">
+                  <td colSpan={9} className="py-8 text-center text-stone-400">
                     اس ماہ کے لیے ابھی تک کوئی تنخواہ ریکارڈ درج نہیں ہے۔
                   </td>
                 </tr>
@@ -214,8 +266,11 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
                     <td className="py-3 px-3 text-rose-600 font-medium">
                       -{formatCurrency(s.deductions)}
                     </td>
+                    <td className="py-3 px-3 text-rose-600 font-medium">
+                      -{formatCurrency(s.advanceDeduction || 0)}
+                    </td>
                     <td className="py-3 px-3 font-extrabold text-sm text-stone-900 dark:text-stone-100">
-                      {formatCurrency(s.netAmount)}
+                      {formatCurrency(netForSalary(s))}
                     </td>
                     <td className="py-3 px-3 font-medium text-stone-700 dark:text-stone-300">
                       {s.paymentMethod || 'Bank'}
@@ -271,7 +326,7 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
                 </select>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
                     بنیادی رقم (Basic)
@@ -303,12 +358,32 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
                   </label>
                   <input
                     type="number"
+                    min={0}
                     value={deductions}
                     onChange={(e) => setDeductions(Number(e.target.value))}
                     className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-rose-600 focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                    ایڈوانس وصولی (-)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={advanceDeduction}
+                    onChange={(e) => setAdvanceDeduction(Number(e.target.value))}
+                    className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2 text-rose-600 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
               </div>
+
+              {salaryError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-xs font-bold text-rose-700 dark:text-rose-300">
+                  {salaryError}
+                </div>
+              )}
 
               {/* Net Payable Pill */}
               <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex justify-between items-center">

@@ -532,8 +532,11 @@ export function synthesizeBilledPeriods(
     : Math.max(latestIdx, currentIdx + 1, throughIdx ?? 0);
   const have = new Set(recordIdx);
   const synthesized: PeriodCreditState[] = [];
-  // Cap the walk at 60 months so a stray legacy period cannot blow up.
-  for (let i = startIdx; i <= endIdx && i - startIdx < 60; i++) {
+  // Cap the walk at 60 months, END-anchored: a student admitted >5
+  // years ago with no records must still have the walk reach the
+  // current/next billed month (a start-anchored cap stopped short).
+  const walkStart = Math.max(startIdx, endIdx - 59);
+  for (let i = walkStart; i <= endIdx; i++) {
     if (have.has(i)) continue;
     const pm = (i % 12) + 1;
     const py = Math.floor(i / 12);
@@ -696,7 +699,24 @@ export function textMatchesStudent(
   const hay = normalizeMatchText(text);
   if (!hay) return false;
   const adm = normalizeMatchText(student.admissionNo || '');
-  if (adm && hay.includes(adm)) return true;
+  if (adm) {
+    // Token-boundary admission match: 'std 00012' in text must NOT
+    // match admission 'std 0001' (substring adoption would credit the
+    // wrong student). Compare whole tokens and the space-compacted
+    // token forms.
+    const admCompact = adm.replace(/[\s-]+/g, '');
+    const hayTokensAll = hay.split(' ').filter(Boolean);
+    const tokenHit = hayTokensAll.some(
+      (t) => t === adm || t.replace(/[\s-]+/g, '') === admCompact
+    );
+    const compactHit = hayTokensAll
+      .map((t) => t.replace(/[\s-]+/g, ''))
+      .some((t) => t === admCompact);
+    const joinedHit = hayTokensAll.some(
+      (_, i) => hayTokensAll.slice(i, i + 2).join('') === admCompact
+    );
+    if (tokenHit || compactHit || joinedHit) return true;
+  }
   const urduTokens = matchTokens(student.fullNameUrdu || '');
   if (urduTokens.length > 0) {
     const haySet = new Set(hay.split(' '));
@@ -1100,8 +1120,11 @@ export function buildReceiptLines(input: {
       ? Math.max(0, Math.min(grossFee, Number(input.concessionAmount) || 0))
       : grossFee - Math.max(0, Math.round(grossFee * (1 - concessionPct / 100)));
   const transportFee = Math.max(0, Number(input.transportFee) || 0);
-  const creditApplied = Math.max(0, Number(input.creditApplied) || 0);
   const lateFine = Math.max(0, Number(input.lateFine) || 0);
+  // Cap credit at the bill so the printed lines always foot to Net
+  // (credit larger than the bill would make line-sum ≠ net).
+  const billBeforeCredit = Math.max(0, grossFee - concessionAmount + transportFee + lateFine);
+  const creditApplied = Math.min(Math.max(0, Number(input.creditApplied) || 0), billBeforeCredit);
   const previouslyPaid = Math.max(0, Number(input.previouslyPaid) || 0);
   const paidNow = Math.max(0, Number(input.paidNow) || 0);
   const paidTotal = previouslyPaid + paidNow;

@@ -4,6 +4,7 @@ import { X, Printer, Award, ShieldCheck, QrCode } from 'lucide-react';
 import { Student, Result, Exam, MadrasaSettings } from '../../types';
 import QRCode from 'qrcode';
 import { useLanguage } from '../../context/LanguageContext';
+import { recomputeResult, gradeForPercentage, percentageFor, examTotalMax, validRank, isPassing } from '../../services/examEngine';
 
 interface DmcCertificateModalProps {
   isOpen: boolean;
@@ -36,68 +37,87 @@ export const DmcCertificateModal: React.FC<DmcCertificateModalProps> = ({
 
   const theme = settings.dmcTheme || 'gold_luxury';
 
-  // Expand subject-based rows cleanly when present
+  // Sweep B: rows are scoped to this exam (when one is given) and
+  // this student, and every figure is recomputed from components
+  // clamped to the exam maxes — no invented 30/70/100 fallbacks and
+  // never above 100%. Grades use the one 85/75/65/50 scale.
+  const scopedResults = React.useMemo(
+    () =>
+      (results || []).filter(
+        (r) => r && r.studentId === student.id && (!exam || r.examId === exam.id)
+      ),
+    [results, exam, student.id]
+  );
+
   const expandedRows = React.useMemo(() => {
     const out: { subject: string; writtenMax: number; oralMax: number; totalMax: number; obtained: number; grade: string; remarks: string }[] = [];
-    results.forEach((res, idx) => {
-      if (Array.isArray(res.subjectMarks) && res.subjectMarks.length > 0) {
-        res.subjectMarks.forEach((sm) => {
-          const pct = sm.maxMarks > 0 ? (sm.obtained / sm.maxMarks) * 100 : 0;
-          const g = pct >= 85 ? 'A+' : pct >= 75 ? 'A' : pct >= 60 ? 'B' : pct >= 50 ? 'C' : 'F';
+    scopedResults.forEach((res, idx) => {
+      const rec = recomputeResult(res, exam);
+      if (rec.subjectMarks && rec.subjectMarks.length > 0) {
+        rec.subjectMarks.forEach((sm) => {
+          const pct = percentageFor(sm.obtained, sm.maxMarks);
           out.push({
             subject: sm.subject,
             writtenMax: sm.maxMarks,
             oralMax: 0,
             totalMax: sm.maxMarks,
             obtained: sm.obtained,
-            grade: g,
-            remarks: pct >= 50 ? (isEn ? 'Passed' : 'کامیاب') : (isEn ? 'Needs Work' : 'محنت کی ضرورت'),
+            grade: gradeForPercentage(pct),
+            remarks: isPassing(pct) ? (isEn ? 'Passed' : 'کامیاب') : (isEn ? 'Needs Work' : 'محنت کی ضرورت'),
           });
         });
+      } else if (exam && exam.examMode !== 'subject_based') {
+        // Oral/written: obtained is oral + written, each clamped to
+        // its own max; maxes come from the exam only.
+        out.push({
+          subject: exam.name || `Assessment ${idx + 1}`,
+          writtenMax: exam.writtenMax ?? 0,
+          oralMax: exam.oralMax ?? 0,
+          totalMax: rec.totalMax,
+          obtained: rec.totalMarks,
+          grade: rec.grade,
+          remarks: res.remarks || '—',
+        });
       } else {
+        const totalMax = examTotalMax(exam);
         out.push({
           subject: exam?.name || `Assessment ${idx + 1}`,
-          writtenMax: exam?.writtenMax ?? 30,
-          oralMax: exam?.oralMax ?? 70,
-          totalMax: exam?.totalMax || 100,
-          obtained: res.totalMarks,
-          grade: res.grade,
+          writtenMax: totalMax,
+          oralMax: 0,
+          totalMax,
+          obtained: rec.totalMarks,
+          grade: rec.grade,
           remarks: res.remarks || '—',
         });
       }
     });
     return out;
-  }, [results, exam, isEn]);
+  }, [scopedResults, exam, isEn]);
 
-  const effectiveRank = classRank ?? results.find((r) => r.position)?.position;
+  // Sweep B: rank comes from the caller-computed class rank only
+  // (never a stale stored position) and must fit the class size.
+  const effectiveRank = validRank(classRank, totalStudentsInClass);
 
   // Calculate totals
   const totalMaxMarks = expandedRows.length > 0
     ? expandedRows.reduce((sum, r) => sum + (r.totalMax || 0), 0)
     : 0;
   const totalObtained = expandedRows.reduce((sum, r) => sum + (r.obtained || 0), 0);
-  const percentage = totalMaxMarks > 0 ? Math.round((totalObtained / totalMaxMarks) * 1000) / 10 : 0;
+  const percentage = percentageFor(totalObtained, totalMaxMarks);
 
-  let overallGrade = 'A+';
-  let overallRemarks = isEn ? 'Outstanding Academic Performance' : 'شاندار تعلیمی کارکردگی • ممتاز';
-  if (percentage >= 85) {
-    overallGrade = 'A+';
-    overallRemarks = isEn ? 'Outstanding Academic Performance' : 'شاندار تعلیمی کارکردگی • ممتاز';
-  } else if (percentage >= 75) {
-    overallGrade = 'A';
-    overallRemarks = isEn ? 'Excellent Performance' : 'بہترین کارکردگی • جید جداً';
-  } else if (percentage >= 65) {
-    overallGrade = 'B';
-    overallRemarks = isEn ? 'Very Good Performance' : 'اچھی کارکردگی • جید';
-  } else if (percentage >= 50) {
-    overallGrade = 'C';
-    overallRemarks = isEn ? 'Satisfactory' : 'اطمینان بخش • مقبول';
-  } else {
-    overallGrade = 'F';
-    overallRemarks = isEn ? 'Needs Significant Improvement' : 'محنت کی ضرورت ہے';
-  }
+  const overallGrade = gradeForPercentage(percentage);
+  const overallRemarks =
+    overallGrade === 'A+'
+      ? isEn ? 'Outstanding Academic Performance' : 'شاندار تعلیمی کارکردگی • ممتاز'
+      : overallGrade === 'A'
+        ? isEn ? 'Excellent Performance' : 'بہترین کارکردگی • جید جداً'
+        : overallGrade === 'B'
+          ? isEn ? 'Very Good Performance' : 'اچھی کارکردگی • جید'
+          : overallGrade === 'C'
+            ? isEn ? 'Satisfactory' : 'اطمینان بخش • مقبول'
+            : isEn ? 'Needs Significant Improvement' : 'محنت کی ضرورت ہے';
 
-  const isPassed = percentage >= 50;
+  const isPassed = isPassing(percentage);
 
   const showQr = settings.dmcShowQrCode !== false;
   useEffect(() => {

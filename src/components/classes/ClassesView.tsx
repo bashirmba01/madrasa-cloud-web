@@ -53,17 +53,37 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
   // Delete confirm state
   const [deletingClass, setDeletingClass] = useState<ClassItem | null>(null);
 
+  const enrolledOf = (classId: number) =>
+    dataService.getStudents().filter((s) => s.classId === classId && s.status !== 'Graduated' && s.status !== 'LeftMadrasa').length;
+
+  const validateClassForm = (form: typeof emptyForm, excludeId?: number): string | null => {
+    if (!form.name.trim() || !form.nameUrdu.trim()) return 'براہ کرم کلاس کا نام درج کریں۔';
+    if (teachers.length === 0 || !teachers.some((t) => t.id === form.teacherId))
+      return 'پہلے استاد شامل کریں — نگران استاد کے بغیر کلاس نہیں بن سکتی۔';
+    if (!Number.isFinite(form.feeAmount) || form.feeAmount < 0) return 'ماہانہ فیس صفر یا اس سے زیادہ ہونی چاہیے۔';
+    if (!Number.isFinite(form.capacity) || form.capacity < 1 || form.capacity > 500) return 'گنجائش 1 سے 500 کے درمیان ہونی چاہیے۔';
+    const dup = classes.some(
+      (c) =>
+        c.id !== excludeId &&
+        c.name.trim().toLowerCase() === form.name.trim().toLowerCase() &&
+        (c.department || 'School') === form.department
+    );
+    if (dup) return 'اسی نام اور شعبے کی کلاس پہلے سے موجود ہے۔';
+    return null;
+  };
+
   // ── Add Handlers ──────────────────────────────────────────────────────────
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!addForm.name || !addForm.nameUrdu) {
-      alert('براہ کرم کلاس کا نام درج کریں۔');
+    const err = validateClassForm(addForm);
+    if (err) {
+      alert(err);
       return;
     }
     const t = teachers.find((x) => x.id === addForm.teacherId);
     onAddClass({
-      name: addForm.name,
-      nameUrdu: addForm.nameUrdu,
+      name: addForm.name.trim(),
+      nameUrdu: addForm.nameUrdu.trim(),
       department: addForm.department,
       teacherId: addForm.teacherId,
       teacherName: t ? t.fullNameUrdu || t.fullName : '',
@@ -74,7 +94,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
       campusId: addForm.campusId || 'main',
     });
     setIsAddOpen(false);
-    setAddForm({ ...emptyForm, teacherId: teachers[0]?.id || 1 });
+    setAddForm({ ...emptyForm, teacherId: teachers[0]?.id || 0 });
   };
 
   // ── Edit Handlers ─────────────────────────────────────────────────────────
@@ -95,10 +115,15 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
   const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingClass) return;
+    const err = validateClassForm(editForm, editingClass.id);
+    if (err) {
+      alert(err);
+      return;
+    }
     const t = teachers.find((x) => x.id === editForm.teacherId);
     onUpdateClass(editingClass.id, {
-      name: editForm.name,
-      nameUrdu: editForm.nameUrdu,
+      name: editForm.name.trim(),
+      nameUrdu: editForm.nameUrdu.trim(),
       department: editForm.department,
       teacherId: editForm.teacherId,
       teacherName: t ? t.fullNameUrdu || t.fullName : '',
@@ -113,6 +138,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
   // ── Delete Handler ────────────────────────────────────────────────────────
   const confirmDelete = () => {
     if (!deletingClass) return;
+    if (enrolledOf(deletingClass.id) > 0) return; // blocked in modal too
     onDeleteClass(deletingClass.id);
     setDeletingClass(null);
   };
@@ -204,6 +230,23 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
 
         <div>
           <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+            گنجائش (Capacity) *
+          </label>
+          <input
+            type="number"
+            required
+            min={1}
+            max={500}
+            value={form.capacity}
+            onChange={(e) => setForm((p) => ({ ...p, capacity: Number(e.target.value) }))}
+            className="w-full text-xs font-bold bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3 py-2.5 text-stone-800 dark:text-stone-200 focus:ring-2 focus:ring-emerald-500"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3">
+        <div>
+          <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
             کلاس کے اوقات
           </label>
           <input
@@ -272,7 +315,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
       ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {classes.map((cls) => {
-          const enrolledCount = dataService.getStudents().filter((s) => s.classId === cls.id).length;
+          const enrolledCount = enrolledOf(cls.id);
           const liveTeacher = teachers.find((t) => t.id === cls.teacherId);
           return (
           <div
@@ -443,6 +486,11 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                   </span>{' '}
                   کو مستقل حذف کر دیا جائے گا۔ یہ عمل واپس نہیں ہو سکتا۔
                 </p>
+                {enrolledOf(deletingClass.id) > 0 && (
+                  <p className="text-xs font-bold text-rose-600 dark:text-rose-400 mt-2">
+                    اس کلاس میں {enrolledOf(deletingClass.id)} طلباء داخل ہیں — پہلے انہیں دوسری کلاس میں منتقل کریں، پھر حذف کریں۔
+                  </p>
+                )}
               </div>
               <div className="flex gap-3">
                 <button
@@ -453,7 +501,8 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
                 </button>
                 <button
                   onClick={confirmDelete}
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-sm cursor-pointer"
+                  disabled={enrolledOf(deletingClass.id) > 0}
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   ہاں، حذف کریں
                 </button>
