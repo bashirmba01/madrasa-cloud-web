@@ -56,7 +56,7 @@ interface StatCardProps {
   spark?: number[];
 }
 
-export const StatCard: React.FC<StatCardProps> = ({
+const StatCardInner: React.FC<StatCardProps> = ({
   title,
   value,
   subtitle,
@@ -138,3 +138,5 @@ export const StatCard: React.FC<StatCardProps> = ({
     </div>
   );
 };
+
+export const StatCard = React.memo(StatCardInner);

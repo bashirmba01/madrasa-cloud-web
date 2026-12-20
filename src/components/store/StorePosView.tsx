@@ -7,6 +7,7 @@ import {
   CheckCircle2, CreditCard, Sparkles, Shirt, BookOpen, 
   Pencil, Coffee, X, Receipt, Tag, ArrowRight, UserCheck
 } from 'lucide-react';
+import { EmptyState } from '../common/EmptyState';
 import { formatCurrency, getLocalTodayIso } from '../../utils/formatters';
 
 export const StorePosView: React.FC = () => {
@@ -392,10 +393,12 @@ export const StorePosView: React.FC = () => {
           </div>
 
           {cart.length === 0 ? (
-            <div className="text-center py-12 space-y-2 text-slate-400">
-              <ShoppingBag className="w-10 h-10 mx-auto stroke-1" />
-              <p className="text-xs">Your cart is empty. Scan items or select products to start billing.</p>
-            </div>
+            <EmptyState
+              icon={ShoppingBag}
+              compact
+              title="Cart is empty"
+              description="Scan a barcode or tap a product to start billing."
+            />
           ) : (
             <div className="space-y-3 max-h-[380px] overflow-y-auto pe-1 custom-scrollbar">
               {cart.map((item, idx) => {

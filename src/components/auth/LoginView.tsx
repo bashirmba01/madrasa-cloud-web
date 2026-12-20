@@ -641,6 +641,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
 
             {/* Error Message */}
             {errorMessage && (
+              <span className="sr-only" role="alert">{errorMessage}</span>
+            )}
+            {errorMessage && (
               <div className="mt-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-bold animate-in fade-in text-center">
                 {errorMessage}
               </div>
@@ -702,7 +705,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                     <input
                       type="text"
                       required
-                      autoComplete="off"
+                      autoFocus
+                      autoComplete="username"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder={
@@ -735,7 +739,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                     <input
                       type={showPassword ? 'text' : 'password'}
                       required
-                      autoComplete="off"
+                      autoComplete="current-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       onKeyUp={(e) => setCapsLockOn(e.getModifierState?.('CapsLock') ?? false)}

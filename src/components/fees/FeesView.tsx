@@ -24,6 +24,7 @@ import {
 import { formatCurrency, generateReceiptNo, createWhatsAppLink, getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 import { SlipHeader } from '../print/SlipHeader';
+import { EmptyState } from '../common/EmptyState';
 
 const MONTH_NAMES = [
   'جنوری (January)',
@@ -448,7 +449,9 @@ export const FeesView: React.FC<FeesViewProps> = ({
         <div className="sm:col-span-2 relative">
           <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
           <input
-            type="text"
+            type="search"
+            autoFocus
+            aria-label={t('Search')}
             placeholder={t('Search')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -594,12 +597,14 @@ export const FeesView: React.FC<FeesViewProps> = ({
             )}
           </div>
           {pendingHandovers.length === 0 ? (
-            <p className="text-xs text-stone-400 text-center py-8">
-              {language === 'en' ? 'No pending teacher fee handovers right now.' : 'فی الحال کسی استاد کی فیس تصدیق کے لیے زیرِ التواء نہیں۔'}
-            </p>
+            <EmptyState
+              compact
+              title={language === 'en' ? 'No pending handovers' : 'کوئی زیرِ التواء حوالگی نہیں'}
+              description={language === 'en' ? 'Teacher fee handovers awaiting verification will appear here.' : 'تصدیق کے منتظر اساتذہ کی فیس حوالگیاں یہاں ظاہر ہوں گی۔'}
+            />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-xs text-start border-collapse sticky-first-col">
+              <table className="w-full min-w-[560px] text-xs text-start border-collapse sticky-first-col table-sticky-head table-row-hover">
                 <thead>
                   <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/40 text-stone-600 dark:text-stone-400 font-bold">
                     <th className="py-2.5 px-3 text-start">{t('ReceiptNo')}</th>
@@ -640,7 +645,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
       ) : activeFeeTab === 'paid' ? (
         <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col">
+            <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col table-sticky-head table-row-hover">
               <thead>
                 <tr className="border-b border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50 text-stone-600 dark:text-stone-400 font-bold">
                   <th className="py-3 px-4 text-start">{t('ReceiptNo')}</th>
@@ -656,8 +661,14 @@ export const FeesView: React.FC<FeesViewProps> = ({
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                 {filteredFees.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-8 text-center text-stone-400">
-                      {language === 'en' ? 'No fee records found for this period.' : 'اس ماہ کے لیے ابھی تک کوئی فیس ریکارڈ درج نہیں ہے۔'}
+                    <td colSpan={8} className="p-0">
+                      <EmptyState
+                        compact
+                        title={language === 'en' ? 'No fee records for this period' : 'اس ماہ کوئی فیس ریکارڈ نہیں'}
+                        description={language === 'en' ? 'Collected fees for the selected month will appear here. Try another period or collect a fee from Pending.' : 'منتخب ماہ کی وصول شدہ فیس یہاں ظاہر ہوگی۔ دوسرا ماہ دیکھیں یا زیرِ التواء سے فیس وصول کریں۔'}
+                        secondaryLabel={search ? (language === 'en' ? 'Clear search' : 'تلاش صاف کریں') : undefined}
+                        onSecondary={search ? () => setSearch('') : undefined}
+                      />
                     </td>
                   </tr>
                 ) : (
@@ -794,7 +805,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
            last row scrolls clear of the fixed AI pill (bottom-[140px]). */
         <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200/80 dark:border-stone-800 overflow-hidden shadow-xs pb-40">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col">
+            <table className="w-full min-w-[720px] text-start text-xs border-collapse sticky-first-col table-sticky-head table-row-hover">
               <thead>
                 <tr className="border-b border-stone-200 dark:border-stone-800 bg-amber-500/10 dark:bg-amber-500/5 text-stone-700 dark:text-stone-300 font-bold">
                   <th className="py-3 px-4 text-start">{language === 'en' ? 'Admission #' : 'داخلہ نمبر'}</th>

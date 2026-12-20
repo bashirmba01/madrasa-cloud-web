@@ -3,6 +3,7 @@ import { BookOpen, Plus, X, Pencil, Trash2 } from 'lucide-react';
 import { ClassItem, Teacher } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
 import { dataService } from '../../services/dataService';
+import { EmptyState } from '../common/EmptyState';
 
 interface ClassesViewProps {
   classes: ClassItem[];
@@ -236,14 +237,14 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
 
       {/* Grid of classes */}
       {classes.length === 0 ? (
-        <div className="p-10 rounded-3xl bg-white dark:bg-stone-900 border border-dashed border-stone-300 dark:border-stone-700 text-center space-y-3">
-          <BookOpen className="h-10 w-10 text-emerald-500 mx-auto" />
-          <p className="font-bold text-stone-800 dark:text-stone-200 text-sm">
-            No classes or sections created yet (کوئی کلاس شامل نہیں کی گئی)
-          </p>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            Click &quot;Add Class&quot; above to create Grade / Class sections, fees, and capacities.
-          </p>
+        <div className="rounded-3xl bg-white dark:bg-stone-900 border border-dashed border-stone-300 dark:border-stone-700">
+          <EmptyState
+            icon={BookOpen}
+            title="No classes or sections created yet (کوئی کلاس شامل نہیں کی گئی)"
+            description="Create your first Grade / Class section to set fees, capacity and class teacher."
+            actionLabel="Add Class"
+            onAction={() => setIsAddOpen(true)}
+          />
         </div>
       ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { dataService } from './services/dataService';
@@ -7,31 +7,36 @@ import { Sidebar } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
 import { MobileNav } from './components/layout/MobileNav';
 import { DashboardView } from './components/dashboard/DashboardView';
-import { StudentsView } from './components/students/StudentsView';
-import { AttendanceView } from './components/attendance/AttendanceView';
-import { HifzProgressView } from './components/hifz/HifzProgressView';
-import { FeesView } from './components/fees/FeesView';
-import { AccountsView } from './components/accounts/AccountsView';
-import { TeachersView } from './components/teachers/TeachersView';
-import { SalariesView } from './components/salaries/SalariesView';
-import { ClassesView } from './components/classes/ClassesView';
-import { ExamsView } from './components/exams/ExamsView';
-import { ReportsView } from './components/reports/ReportsView';
-import { SettingsView } from './components/settings/SettingsView';
-import { StorePosView } from './components/store/StorePosView';
-import { TimetableScheduleView } from './components/timetable/TimetableScheduleView';
-import { TeacherPortalView } from './components/portals/TeacherPortalView';
-import { StudentParentPortalView } from './components/portals/StudentParentPortalView';
-import { CertificatesAndDatesheetsView } from './components/certificates/CertificatesAndDatesheetsView';
-import { FamilyAccountsView } from './components/family/FamilyAccountsView';
-import { CommunicationsCenterView } from './components/communications/CommunicationsCenterView';
-import { EnterpriseServicesView } from './components/services/EnterpriseServicesView';
-import { TransportManagementView } from './components/transport/TransportManagementView';
-import { AdvancedCenterView } from './components/advanced/AdvancedCenterView';
+import { ViewSkeleton } from './components/common/Skeleton';
 import { LoginView } from './components/auth/LoginView';
-import { SwitchAccountModal } from './components/auth/SwitchAccountModal';
-import { PrintModal, PrintDocumentType } from './components/print/PrintModal';
-import { SchoolAIAssistantWidget } from './components/ai/SchoolAIAssistantWidget';
+import type { PrintDocumentType } from './components/print/PrintModal';
+
+// Code-split: every non-landing screen loads on first visit so the
+// initial bundle stays lean (Settings/Certificates/AI are the heaviest).
+const StudentsView = lazy(() => import('./components/students/StudentsView').then((m) => ({ default: m.StudentsView })));
+const AttendanceView = lazy(() => import('./components/attendance/AttendanceView').then((m) => ({ default: m.AttendanceView })));
+const HifzProgressView = lazy(() => import('./components/hifz/HifzProgressView').then((m) => ({ default: m.HifzProgressView })));
+const FeesView = lazy(() => import('./components/fees/FeesView').then((m) => ({ default: m.FeesView })));
+const AccountsView = lazy(() => import('./components/accounts/AccountsView').then((m) => ({ default: m.AccountsView })));
+const TeachersView = lazy(() => import('./components/teachers/TeachersView').then((m) => ({ default: m.TeachersView })));
+const SalariesView = lazy(() => import('./components/salaries/SalariesView').then((m) => ({ default: m.SalariesView })));
+const ClassesView = lazy(() => import('./components/classes/ClassesView').then((m) => ({ default: m.ClassesView })));
+const ExamsView = lazy(() => import('./components/exams/ExamsView').then((m) => ({ default: m.ExamsView })));
+const ReportsView = lazy(() => import('./components/reports/ReportsView').then((m) => ({ default: m.ReportsView })));
+const SettingsView = lazy(() => import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
+const StorePosView = lazy(() => import('./components/store/StorePosView').then((m) => ({ default: m.StorePosView })));
+const TimetableScheduleView = lazy(() => import('./components/timetable/TimetableScheduleView').then((m) => ({ default: m.TimetableScheduleView })));
+const TeacherPortalView = lazy(() => import('./components/portals/TeacherPortalView').then((m) => ({ default: m.TeacherPortalView })));
+const StudentParentPortalView = lazy(() => import('./components/portals/StudentParentPortalView').then((m) => ({ default: m.StudentParentPortalView })));
+const CertificatesAndDatesheetsView = lazy(() => import('./components/certificates/CertificatesAndDatesheetsView').then((m) => ({ default: m.CertificatesAndDatesheetsView })));
+const FamilyAccountsView = lazy(() => import('./components/family/FamilyAccountsView').then((m) => ({ default: m.FamilyAccountsView })));
+const CommunicationsCenterView = lazy(() => import('./components/communications/CommunicationsCenterView').then((m) => ({ default: m.CommunicationsCenterView })));
+const EnterpriseServicesView = lazy(() => import('./components/services/EnterpriseServicesView').then((m) => ({ default: m.EnterpriseServicesView })));
+const TransportManagementView = lazy(() => import('./components/transport/TransportManagementView').then((m) => ({ default: m.TransportManagementView })));
+const AdvancedCenterView = lazy(() => import('./components/advanced/AdvancedCenterView').then((m) => ({ default: m.AdvancedCenterView })));
+const SwitchAccountModal = lazy(() => import('./components/auth/SwitchAccountModal').then((m) => ({ default: m.SwitchAccountModal })));
+const PrintModal = lazy(() => import('./components/print/PrintModal').then((m) => ({ default: m.PrintModal })));
+const SchoolAIAssistantWidget = lazy(() => import('./components/ai/SchoolAIAssistantWidget'));
 import { saasSubscriptionService, SchoolSubscriptionHealth } from './services/saasSubscriptionService';
 import { SaasSubscriptionLockScreen } from './components/auth/SaasSubscriptionLockScreen';
 import { isCloudSaasMode } from './utils/apiConfig';
@@ -84,6 +89,23 @@ const AppContent: React.FC = () => {
     if (focus) setDirectoryFocus({ ...focus, nonce: Date.now() });
   };
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+
+  // Warm the most-used lazy chunks during idle time after sign-in so
+  // the first tab switch feels instant without bloating first paint.
+  useEffect(() => {
+    if (!currentUser) return;
+    const warm = () => {
+      void import('./components/students/StudentsView');
+      void import('./components/fees/FeesView');
+      void import('./components/attendance/AttendanceView');
+    };
+    const ric = (window as any).requestIdleCallback as ((cb: () => void) => number) | undefined;
+    const handle = ric ? ric(warm) : window.setTimeout(warm, 1200);
+    return () => {
+      if (ric && (window as any).cancelIdleCallback) (window as any).cancelIdleCallback(handle);
+      else window.clearTimeout(handle);
+    };
+  }, [currentUser]);
 
   // Mobile drawer: Escape closes it and the page behind it cannot scroll.
   useEffect(() => {
@@ -755,6 +777,7 @@ const AppContent: React.FC = () => {
         />
 
         <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-48 w-full max-w-[1920px] mx-auto min-h-0">
+          <Suspense fallback={<ViewSkeleton />}>
           <div key={activeTab} className="view-enter">
           {activeTab === 'dashboard' && (
             <DashboardView
@@ -933,6 +956,7 @@ const AppContent: React.FC = () => {
             <StudentParentPortalView />
           )}
           </div>
+          </Suspense>
         </main>
 
         {/* Mobile Floating Bottom Bar */}
@@ -943,29 +967,39 @@ const AppContent: React.FC = () => {
         />
       </div>
 
-      {/* Universal Print Modal */}
-      <PrintModal
-        isOpen={printModalOpen}
-        onClose={() => setPrintModalOpen(false)}
-        type={printType}
-        data={printData}
-        settings={settings}
-      />
+      {/* Universal Print Modal (lazy: print engine loads on first print) */}
+      {printModalOpen && (
+        <Suspense fallback={null}>
+          <PrintModal
+            isOpen={printModalOpen}
+            onClose={() => setPrintModalOpen(false)}
+            type={printType}
+            data={printData}
+            settings={settings}
+          />
+        </Suspense>
+      )}
 
       {/* Security Switch Account Verification Modal */}
-      <SwitchAccountModal
-        isOpen={switchModalOpen}
-        onClose={() => setSwitchModalOpen(false)}
-        targetRole={switchTargetRole}
-        onSuccess={handleRoleSwitchSuccess}
-      />
+      {switchModalOpen && (
+        <Suspense fallback={null}>
+          <SwitchAccountModal
+            isOpen={switchModalOpen}
+            onClose={() => setSwitchModalOpen(false)}
+            targetRole={switchTargetRole}
+            onSuccess={handleRoleSwitchSuccess}
+          />
+        </Suspense>
+      )}
 
       {/* Universal Floating AI Assistant Widget with Corner Popup */}
-      <SchoolAIAssistantWidget
-        currentUser={currentUser}
-        settings={settings}
-        onNavigateTab={(tab) => navigateTab(tab)}
-      />
+      <Suspense fallback={null}>
+        <SchoolAIAssistantWidget
+          currentUser={currentUser}
+          settings={settings}
+          onNavigateTab={(tab) => navigateTab(tab)}
+        />
+      </Suspense>
     </div>
   );
 };

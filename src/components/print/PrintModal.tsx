@@ -52,8 +52,8 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   const cardHorizontal = type === 'admission' && settings.studentCardOrientation === 'horizontal';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-white dark:bg-stone-900 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 dark:border-stone-800 animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm fade-in">
+      <div className="modal-enter bg-white dark:bg-stone-900 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 dark:border-stone-800 animate-in fade-in zoom-in-95 duration-150">
         {/* Modal Header */}
         <div className="no-print shrink-0 flex items-center justify-between px-6 py-4 border-b border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/50">
           <div className="flex items-center gap-2">

@@ -18,7 +18,7 @@ export const ChartEmptyState: React.FC<{ label: string }> = ({ label }) => (
  * nothing for fewer than 2 points or an all-zero series — never flat
  * placeholder dots.
  */
-export const Sparkline: React.FC<{ values: number[]; stroke?: string; fill?: string; width?: number; height?: number }> = ({
+const SparklineInner: React.FC<{ values: number[]; stroke?: string; fill?: string; width?: number; height?: number }> = ({
   values,
   stroke = 'var(--chart-line-2)',
   fill = 'rgba(16,185,129,0.16)',
@@ -57,7 +57,7 @@ export const Sparkline: React.FC<{ values: number[]; stroke?: string; fill?: str
  * polyline read as flat dots when most days were zero). Hidden when
  * the series has fewer than 2 points or no positive value.
  */
-export const BarSparkline: React.FC<{ values: number[]; barClass?: string; height?: number; signed?: boolean; locked?: boolean }> = ({
+const BarSparklineInner: React.FC<{ values: number[]; barClass?: string; height?: number; signed?: boolean; locked?: boolean }> = ({
   values,
   barClass = 'bg-emerald-500',
   height = 28,
@@ -121,7 +121,7 @@ export function trendAriaLabel(
 }
 
 /** 7-day trend line with dots + day labels; null values break the line. */
-export const TrendLine: React.FC<{
+const TrendLineInner: React.FC<{
   points: TrendPoint[];
   stroke?: string;
   formatValue: (v: number) => string;
@@ -190,7 +190,7 @@ export interface MiniBarRow {
 }
 
 /** Horizontal mini-bars (e.g. class-wise dues) from real aggregates. */
-export const MiniBars: React.FC<{ rows: MiniBarRow[]; emptyLabel: string; barClass?: string }> = ({
+const MiniBarsInner: React.FC<{ rows: MiniBarRow[]; emptyLabel: string; barClass?: string }> = ({
   rows,
   emptyLabel,
   barClass = 'bg-gradient-to-r from-rose-500 to-amber-400',
@@ -243,3 +243,10 @@ export const SkeletonTable: React.FC<{ rows?: number }> = ({ rows = 5 }) => (
     ))}
   </div>
 );
+
+// Memoized chart exports: dashboard re-renders often (clock, sync
+// ticks); charts only repaint when their data props actually change.
+export const Sparkline = React.memo(SparklineInner);
+export const TrendLine = React.memo(TrendLineInner);
+export const MiniBars = React.memo(MiniBarsInner);
+export const BarSparkline = React.memo(BarSparklineInner);

@@ -20,6 +20,7 @@ import {
 import { Student, ClassItem, AttendanceRecord, AttendanceStatus, Role, Teacher, User } from '../../types';
 import { dataService } from '../../services/dataService';
 import { toAssetUrl } from '../../utils/assets';
+import { EmptyState } from '../common/EmptyState';
 import { createWhatsAppLink, getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 import {
@@ -804,8 +805,13 @@ ${instName}`;
           {/* Student Attendance List */}
           <div className="space-y-3">
             {classStudents.length === 0 ? (
-              <div className="p-8 text-center rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-xs text-stone-400">
-                {t('NoStudentsInClass')}
+              <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800">
+                <EmptyState
+                  icon={Users}
+                  compact
+                  title={t('NoStudentsInClass')}
+                  description={language === 'en' ? 'Admit students into this class from the Students screen, then mark attendance here.' : 'طلباء اسکرین سے اس کلاس میں داخلہ کریں، پھر یہاں حاضری لگائیں۔'}
+                />
               </div>
             ) : (
               classStudents.map((student) => {
@@ -825,6 +831,8 @@ ${instName}`;
                         <img
                           src={toAssetUrl(student.photoPath)}
                           alt={student.fullName}
+                          loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover"
                           onError={(e) => {
                             (e.target as HTMLImageElement).src = './assets/app.ico';
