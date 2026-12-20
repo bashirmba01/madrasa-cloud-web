@@ -34,6 +34,7 @@ import {
 } from '../types';
 import { CLOUD_BACKEND_URL, apiUrl, authHeaders, captureTenantToken, clearTenantToken, getTenantDomain, getTenantSlug, getTenantToken, isCloudSaasMode } from '../utils/apiConfig';
 import { getLocalTodayIso, toLocalIsoDate } from '../utils/formatters';
+import { mergeSettingsSecrets } from './financeLock';
 import {
   INITIAL_SETTINGS,
   INITIAL_USERS,
@@ -491,8 +492,16 @@ class DataService {
               dirtyKept.push(k);
               continue;
             }
-            this.dataCache.set(k, remoteTables[k]);
-            idb.set(k, remoteTables[k]).catch(() => {});
+            // Settings: never let a cloud copy blank local secrets
+            // (financial PIN hash, sync PIN, 2FA) — a copy stored
+            // before the PIN was set would otherwise wipe it on
+            // every login pull.
+            const appliedValue =
+              k === 'settings'
+                ? mergeSettingsSecrets(remoteTables[k], this.dataCache.get('settings'))
+                : remoteTables[k];
+            this.dataCache.set(k, appliedValue);
+            idb.set(k, appliedValue).catch(() => {});
             const v = Math.max(this.tableVersions[k] || 0, remoteV);
             this.tableVersions[k] = v;
             this.syncedVersions[k] = v;
@@ -1260,6 +1269,22 @@ class DataService {
     const targetPin = String(this.getSettings().financialPin || '').trim();
     if (!targetPin) return false; // no default PIN — finance stays locked until one is set
     return verifySecret(targetPin, inputPin);
+  }
+
+  /**
+   * Change the Financial PIN. When a PIN already exists the current
+   * PIN must verify first — an unlocked admin session alone must not
+   * silently replace it. First-time setup (no PIN yet) needs none.
+   */
+  changeFinancialPin(currentPin: string, newPin: string): { ok: boolean; error?: 'current_required' | 'current_wrong' | 'new_invalid' } {
+    const next = (newPin || '').trim();
+    if (!/^\d{4,8}$/.test(next)) return { ok: false, error: 'new_invalid' };
+    if (this.hasFinancialPin()) {
+      if (!(currentPin || '').trim()) return { ok: false, error: 'current_required' };
+      if (!this.verifyFinancialPin(currentPin)) return { ok: false, error: 'current_wrong' };
+    }
+    this.updateSettings({ financialPin: hashSecret(next) });
+    return { ok: true };
   }
 
   // Students
@@ -3672,7 +3697,10 @@ class DataService {
       const incoming = backupData[key];
       if (key === 'settings') {
         const cur = this.getStorage<any>('settings', {});
-        this.setStorage(key, mergeRecordSecrets(incoming, cur));
+        // Redacted secrets merge back via mergeRecordSecrets; blank
+        // or missing secrets (older backups) must also keep the
+        // current PIN instead of wiping it.
+        this.setStorage(key, mergeSettingsSecrets(mergeRecordSecrets(incoming, cur), cur));
       } else if (['users', 'teachers', 'students'].includes(key) && Array.isArray(incoming)) {
         const curArr = this.getStorage<any[]>(key, []);
         const byId = new Map(curArr.map((r) => [r.id, r]));
