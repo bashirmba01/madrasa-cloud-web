@@ -33,8 +33,45 @@ export const FamilyAccountsView: React.FC = () => {
   const [selectedFamily, setSelectedFamily] = useState<FamilyGroup | null>(null);
   const [printingFamily, setPrintingFamily] = useState<FamilyGroup | null>(null);
 
-  // Sibling discount rate state (default 25%)
-  const [siblingDiscountPct, setSiblingDiscountPct] = useState(25);
+  // Refresh family figures whenever the view regains focus (fees may
+  // have been collected in another tab/screen meanwhile).
+  React.useEffect(() => {
+    const refresh = () => setFamilies(dataService.getFamilyGroups());
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, []);
+
+  // Per-family money aggregates from the fee engine (single contract):
+  // concession is gross − tuitionNet (transport is NOT a concession),
+  // and the challan must respect paid/credit/fine already settled.
+  const familyMoney = (family: FamilyGroup) => {
+    let tuitionNet = 0;
+    let transport = 0;
+    let paid = 0;
+    let credit = 0;
+    let fine = 0;
+    let remaining = 0;
+    for (const st of family.students) {
+      const eff = dataService.getStudentEffectiveFeeDetails(st);
+      tuitionNet += eff.discountedTuition;
+      transport += eff.transportFee;
+      paid += eff.paidAmount;
+      credit += eff.creditApplied;
+      fine += eff.lateFine;
+      remaining += eff.remainingWithFine;
+    }
+    return {
+      tuitionNet,
+      transport,
+      paid,
+      credit,
+      fine,
+      remaining,
+      concession: Math.max(0, family.totalMonthlyFee - tuitionNet),
+      net: tuitionNet + transport,
+    };
+  };
 
   const filteredFamilies = useMemo(() => {
     return families.filter((f) => {
@@ -59,7 +96,9 @@ export const FamilyAccountsView: React.FC = () => {
     const totalStudentsInFamilies = families.reduce((sum, f) => sum + f.students.length, 0);
     const totalGrossTuition = families.reduce((sum, f) => sum + f.totalMonthlyFee, 0);
     const totalNetTuition = families.reduce((sum, f) => sum + f.netPayableFee, 0);
-    const totalConcessions = totalGrossTuition - totalNetTuition;
+    // Concession excludes transport (netPayableFee includes it).
+    const totalTuitionNet = families.reduce((sum, f) => sum + familyMoney(f).tuitionNet, 0);
+    const totalConcessions = Math.max(0, totalGrossTuition - totalTuitionNet);
 
     return {
       totalFamilies,
@@ -391,7 +430,11 @@ export const FamilyAccountsView: React.FC = () => {
                 <div className="space-y-2">
                   {selectedFamily.students.map((st) => {
                     const eff = dataService.getStudentEffectiveFeeDetails(st);
-                    const childFees = dataService.getFees().filter((f) => f.studentId === st.id).slice(0, 5);
+                    const childFees = dataService
+                      .getFees()
+                      .filter((f) => f.studentId === st.id || (f.admissionNo && f.admissionNo.toLowerCase() === st.admissionNo.toLowerCase()))
+                      .sort((a, b) => String(b.paymentDate || '').localeCompare(String(a.paymentDate || '')) || b.id - a.id)
+                      .slice(0, 5);
                     return (
                       <div
                         key={st.id}
@@ -586,6 +629,9 @@ export const FamilyAccountsView: React.FC = () => {
             </div>
 
             {/* Summary Box */}
+            {(() => {
+              const fm = familyMoney(printingFamily);
+              return (
             <div className="flex flex-wrap justify-end pt-2">
               <div className="w-64 space-y-1.5 text-xs">
                 <div className="flex justify-between">
@@ -594,16 +640,44 @@ export const FamilyAccountsView: React.FC = () => {
                 </div>
                 <div className="flex justify-between text-emerald-800">
                   <span>Sibling Concession:</span>
-                  <span className="font-bold">
-                    -{formatCurrency(printingFamily.totalMonthlyFee - printingFamily.netPayableFee, settings)}
-                  </span>
+                  <span className="font-bold">-{formatCurrency(fm.concession, settings)}</span>
                 </div>
+                {fm.transport > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-stone-600">Transport Fee:</span>
+                    <span className="font-bold">+{formatCurrency(fm.transport, settings)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-stone-600">Net Payable:</span>
+                  <span className="font-bold">{formatCurrency(fm.net, settings)}</span>
+                </div>
+                {fm.credit > 0 && (
+                  <div className="flex justify-between text-indigo-800">
+                    <span>Advance Credit:</span>
+                    <span className="font-bold">-{formatCurrency(fm.credit, settings)}</span>
+                  </div>
+                )}
+                {fm.fine > 0 && (
+                  <div className="flex justify-between text-rose-800">
+                    <span>Late Fine:</span>
+                    <span className="font-bold">+{formatCurrency(fm.fine, settings)}</span>
+                  </div>
+                )}
+                {fm.paid > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-stone-600">Already Paid:</span>
+                    <span className="font-bold">-{formatCurrency(fm.paid, settings)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-sm font-black border-t-2 border-stone-900 pt-1">
-                  <span>Total Payable:</span>
-                  <span>{formatCurrency(printingFamily.netPayableFee, settings)}</span>
+                  <span>Remaining Payable:</span>
+                  <span>{formatCurrency(fm.remaining, settings)}</span>
                 </div>
               </div>
             </div>
+              );
+            })()}
 
             {/* Signatures & Stamp */}
             <div className="grid grid-cols-3 gap-8 pt-12 text-center text-xs">
