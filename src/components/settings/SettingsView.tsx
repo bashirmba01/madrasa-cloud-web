@@ -335,6 +335,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         ? 'Financial PIN reset. Figures are locked — unlock with the new PIN.'
         : 'مالیاتی پن ری سیٹ ہو گیا۔ اعداد بند ہیں — نئے پن سے کھولیں۔',
     });
+    refreshAuditLogEntries();
   };
   const [show2faSecrets, setShow2faSecrets] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -445,6 +446,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     ok: boolean;
     lines: string[];
   } | null>(null);
+  // Read-only audit trail (newest first). Run Audit previously
+  // showed only an entry count, so recorded actions — e.g. a
+  // Finance PIN Reset — were invisible anywhere in the app.
+  const [auditLogEntries, setAuditLogEntries] = useState(() => dataService.getAuditLogs());
+  const [auditLogFilter, setAuditLogFilter] = useState('');
+  const refreshAuditLogEntries = () => setAuditLogEntries(dataService.getAuditLogs());
 
   useEffect(() => {
     async function loadQr() {
@@ -872,6 +879,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         'System Audit',
         `Audit completed: ${issues} issue(s) found across ${activeStudents.length} active students`
       );
+      refreshAuditLogEntries();
 
       setMaintenanceResult({
         title:
@@ -4071,6 +4079,53 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </ul>
               </div>
             )}
+
+            {/* Audit Log: read-only trail so recorded actions
+                (PIN resets, fee payments, audits) are visible. */}
+            <div className="pt-2 border-t border-stone-100 dark:border-stone-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-black text-stone-700 dark:text-stone-200">
+                  {isEn ? `Audit Log (${auditLogEntries.length})` : `آڈٹ لاگ (${auditLogEntries.length})`}
+                </h4>
+                <button
+                  type="button"
+                  onClick={refreshAuditLogEntries}
+                  className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer"
+                >
+                  {isEn ? 'Refresh' : 'تازہ کریں'}
+                </button>
+              </div>
+              <input
+                type="text"
+                value={auditLogFilter}
+                onChange={(e) => setAuditLogFilter(e.target.value)}
+                placeholder={isEn ? 'Filter by action, actor or detail…' : 'عمل، صارف یا تفصیل سے تلاش…'}
+                className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-xs text-stone-900 dark:text-stone-100"
+              />
+              <div data-testid="audit-log-list" className="max-h-72 overflow-y-auto rounded-xl border border-stone-200/80 dark:border-stone-800 divide-y divide-stone-100 dark:divide-stone-800">
+                {auditLogEntries
+                  .filter((e) => {
+                    const q = auditLogFilter.trim().toLowerCase();
+                    if (!q) return true;
+                    return `${e.action} ${e.actor} ${e.details}`.toLowerCase().includes(q);
+                  })
+                  .slice(0, 50)
+                  .map((e) => (
+                    <div key={e.id} className="px-3 py-2 text-[11px] space-y-0.5">
+                      <p className="font-bold text-stone-800 dark:text-stone-100">
+                        {e.action}
+                        <span className="font-normal text-stone-400"> · {e.actor} · {new Date(e.timestamp).toLocaleString()}</span>
+                      </p>
+                      <p className="text-stone-500 dark:text-stone-400 leading-relaxed">{e.details}</p>
+                    </div>
+                  ))}
+                {auditLogEntries.length === 0 && (
+                  <p className="px-3 py-3 text-[11px] text-stone-400">
+                    {isEn ? 'No audit entries yet.' : 'ابھی کوئی آڈٹ اندراج نہیں۔'}
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
 
           <div className="bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 rounded-2xl border border-emerald-200/60 dark:border-emerald-800/40 p-5 space-y-3">
