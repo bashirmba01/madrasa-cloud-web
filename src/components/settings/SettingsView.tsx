@@ -286,6 +286,56 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [showFinancialPin, setShowFinancialPin] = useState(false);
   const [currentFinancialPin, setCurrentFinancialPin] = useState('');
+  // Forgotten-PIN recovery (Admin only): re-enter the Admin account
+  // password to set a new PIN when the current PIN is lost.
+  const [showPinReset, setShowPinReset] = useState(false);
+  const [resetAdminPassword, setResetAdminPassword] = useState('');
+  const [resetNewPin, setResetNewPin] = useState('');
+  const [resetConfirmPin, setResetConfirmPin] = useState('');
+  const [pinResetMsg, setPinResetMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleFinancePinReset = () => {
+    const result = dataService.resetFinancialPin(resetAdminPassword, resetNewPin, resetConfirmPin);
+    if (!result.ok) {
+      const text =
+        result.error === 'not_admin'
+          ? isEn
+            ? 'Only the logged-in Admin can reset the Financial PIN.'
+            : 'مالیاتی پن صرف لاگ ان ایڈمن ہی ری سیٹ کر سکتا ہے۔'
+          : result.error === 'admin_password_required'
+          ? isEn
+            ? 'Enter the Admin account password to reset the PIN.'
+            : 'پن ری سیٹ کرنے کے لیے ایڈمن اکاؤنٹ کا پاس ورڈ درج کریں۔'
+          : result.error === 'admin_password_wrong'
+          ? isEn
+            ? 'Admin password is incorrect. PIN was not changed.'
+            : 'ایڈمن پاس ورڈ غلط ہے۔ پن تبدیل نہیں ہوا۔'
+          : result.error === 'confirm_mismatch'
+          ? isEn
+            ? 'New PIN and confirm PIN do not match. PIN was not changed.'
+            : 'نیا پن اور تصدیقی پن ایک جیسے نہیں ہیں۔ پن تبدیل نہیں ہوا۔'
+          : isEn
+          ? 'New PIN must be 4 to 8 digits (numbers only). PIN was not changed.'
+          : 'نیا پن 4 سے 8 ہندسوں پر مشتمل ہونا چاہیے (صرف نمبر)۔ پن تبدیل نہیں ہوا۔';
+      setPinResetMsg({ ok: false, text });
+      return;
+    }
+    setResetAdminPassword('');
+    setResetNewPin('');
+    setResetConfirmPin('');
+    setCurrentFinancialPin('');
+    // Reflect the persisted hash so the card keeps showing "PIN set"
+    // and the main Save flow does not try to change it again.
+    const fresh = dataService.getSettings();
+    setFormData((prev) => ({ ...prev, financialPin: fresh.financialPin }));
+    savedSnapshotRef.current = JSON.stringify(normalizeSettingsForSave({ ...formData, financialPin: fresh.financialPin }));
+    setPinResetMsg({
+      ok: true,
+      text: isEn
+        ? 'Financial PIN reset. Figures are locked — unlock with the new PIN.'
+        : 'مالیاتی پن ری سیٹ ہو گیا۔ اعداد بند ہیں — نئے پن سے کھولیں۔',
+    });
+  };
   const [show2faSecrets, setShow2faSecrets] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [credSuccessMsg, setCredSuccessMsg] = useState('');
@@ -3076,6 +3126,73 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {showFinancialPin ? 'Hide' : 'Show'}
                 </button>
               </div>
+              {!!formData.financialPin && currentUser?.role === 'admin' && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => { setShowPinReset((v) => !v); setPinResetMsg(null); }}
+                    className="text-[11px] font-bold text-amber-700 dark:text-amber-300 underline underline-offset-2 cursor-pointer"
+                  >
+                    {isEn ? 'Forgot the PIN? Reset PIN (Admin password required)' : 'پن بھول گئے؟ پن ری سیٹ کریں (ایڈمن پاس ورڈ لازم)'}
+                  </button>
+                  {showPinReset && (
+                    <div className="mt-2 space-y-2 max-w-xs">
+                      <input
+                        type="password"
+                        autoComplete="current-password"
+                        value={resetAdminPassword}
+                        onChange={(e) => setResetAdminPassword(e.target.value)}
+                        placeholder={isEn ? 'Admin account password' : 'ایڈمن اکاؤنٹ کا پاس ورڈ'}
+                        className="w-full bg-white dark:bg-stone-900 border border-amber-300 dark:border-amber-700/60 rounded-xl px-4 py-2.5 text-sm font-semibold text-amber-950 dark:text-amber-200 placeholder:text-[11px] focus:ring-2 focus:ring-amber-500"
+                      />
+                      <input
+                        type="password"
+                        maxLength={8}
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={resetNewPin}
+                        onChange={(e) => setResetNewPin(e.target.value.replace(/[^\d]/g, ''))}
+                        placeholder={isEn ? 'New PIN (4–8 digits)' : 'نیا پن (4–8 ہندسے)'}
+                        className="w-full text-center tracking-[0.3em] font-mono text-base font-bold bg-white dark:bg-stone-900 border border-amber-300 dark:border-amber-700/60 rounded-xl px-4 py-2.5 text-amber-950 dark:text-amber-200 placeholder:text-[11px] placeholder:tracking-normal placeholder:font-sans placeholder:font-semibold focus:ring-2 focus:ring-amber-500"
+                      />
+                      <input
+                        type="password"
+                        maxLength={8}
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={resetConfirmPin}
+                        onChange={(e) => setResetConfirmPin(e.target.value.replace(/[^\d]/g, ''))}
+                        placeholder={isEn ? 'Confirm new PIN' : 'نئے پن کی تصدیق'}
+                        className="w-full text-center tracking-[0.3em] font-mono text-base font-bold bg-white dark:bg-stone-900 border border-amber-300 dark:border-amber-700/60 rounded-xl px-4 py-2.5 text-amber-950 dark:text-amber-200 placeholder:text-[11px] placeholder:tracking-normal placeholder:font-sans placeholder:font-semibold focus:ring-2 focus:ring-amber-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleFinancePinReset}
+                        className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold cursor-pointer"
+                      >
+                        {isEn ? 'Reset PIN' : 'پن ری سیٹ کریں'}
+                      </button>
+                      <p className="text-[10px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                        {isEn
+                          ? 'Resetting locks finance figures immediately and is recorded in the audit log.'
+                          : 'ری سیٹ کرنے سے مالیاتی اعداد فوراً بند ہو جائیں گے اور یہ عمل آڈٹ لاگ میں درج ہوگا۔'}
+                      </p>
+                    </div>
+                  )}
+                  {pinResetMsg && (
+                    <div
+                      role="status"
+                      className={`mt-2 p-2.5 rounded-xl border text-[11px] font-bold ${
+                        pinResetMsg.ok
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+                          : 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200'
+                      }`}
+                    >
+                      {pinResetMsg.text}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Admin Username & Password Change Card */}
