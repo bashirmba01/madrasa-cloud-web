@@ -639,6 +639,24 @@ export interface AcademicPromotionHistory {
   promotedAt: string;
   promotedBy?: string;
   remarks?: string;
+  /** Outstanding arrears (Rs) carried into the new session at promotion time. */
+  arrearsCarried?: number;
+  /** Latest exam percentage that drove the promotion decision. */
+  examPct?: number;
+}
+
+/** Arrears snapshot recorded when a student is promoted/retained/graduated. */
+export interface FeeArrearsCarryForward {
+  id: string;
+  studentId: number;
+  studentName?: string;
+  academicYear: string;
+  fromClassId: number;
+  toClassId: number;
+  amount: number;
+  recordedAt: string;
+  /** Set when the carried arrears are fully settled in the new session. */
+  settledAt?: string;
 }
 
 
