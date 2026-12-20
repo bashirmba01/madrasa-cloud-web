@@ -148,6 +148,7 @@ export const SETTINGS_SECRET_KEYS = [
   'lanSyncPin',
   'twoFactorAdminSecret',
   'twoFactorAdminBackupCode',
+  'waAccessToken',
 ] as const;
 
 function isBlankSecret(v: unknown): boolean {
