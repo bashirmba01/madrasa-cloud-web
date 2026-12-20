@@ -473,6 +473,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
           className="preserve-dark md:w-7/12 p-6 sm:p-8 flex flex-col justify-between text-white relative overflow-hidden"
           style={theme.heroGradientStyle}
         >
+          {/* Awais artwork backdrop (books + graduation cap, bottom corner) */}
+          <div className="awais-login-art absolute inset-0 pointer-events-none" aria-hidden="true" />
+
           {/* Subtle Grid Pattern Background */}
           <div
             className="absolute inset-0 opacity-10 pointer-events-none"

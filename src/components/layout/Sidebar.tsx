@@ -163,7 +163,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     : settings.schoolNameUr || madrasaNameUr;
 
   return (
-    <aside className={`glass-sidebar no-print hidden md:flex flex-col ${collapsed ? 'w-[76px]' : 'w-72'} h-screen sticky top-0 border-e border-stone-200/90 dark:border-emerald-950/80 z-30 transition-[width] duration-300 ease-out select-none relative overflow-visible`}>
+    <aside className={`dark awais-sidebar-art no-print hidden md:flex flex-col ${collapsed ? 'w-[76px]' : 'w-72'} h-screen sticky top-0 z-30 transition-[width] duration-300 ease-out select-none relative overflow-visible`}>
 
       {/* Brand Header */}
       <div className="p-4 sm:p-5 border-b border-stone-100 dark:border-emerald-950/80 relative z-10">
