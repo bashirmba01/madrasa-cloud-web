@@ -71,6 +71,7 @@ import {
   LockState,
 } from '../utils/authLockout';
 import { hashSecret, verifySecret, needsRehash, isHashedSecret } from '../utils/secretHash';
+import { validateStaffPin, evaluateStaffPinAttempt } from '../utils/staffPin';
 import { computeFeeDetails, applyPayment, migrateLegacyFeeCredit, reconcileStudentCredit, computeStudentWallet, computeCashExcessDeposits, textMatchesStudent, feeRecordMatchesStudent, computePeriodLateFine, synthesizeBilledPeriods, computePeriodFineTotal, transportFeeForPeriod, allocateComponents, settledBeforeFromRecords, buildTransportEnrollment } from './feeEngine';
 import { attendanceDateKey, evaluateQrScan } from './attendanceEngine';
 import { validateBackupData } from './backup';
@@ -783,6 +784,7 @@ class DataService {
           id: list.length > 0 ? Math.max(...list.map((u) => u.id)) + 1 : 1,
           username: t.username,
           password: t.password || '',
+          pinHash: t.pinHash,
           role: 'teacher',
           fullName: t.fullName,
           fullNameUrdu: t.fullNameUrdu,
@@ -1003,6 +1005,7 @@ class DataService {
           id: users.length > 0 ? Math.max(...users.map((u) => u.id)) + 1 : 10,
           username: matchTeacher.username || trimmedUser,
           password: matchTeacher.password,
+          pinHash: matchTeacher.pinHash,
           role: 'teacher',
           fullName: matchTeacher.fullName,
           fullNameUrdu: matchTeacher.fullNameUrdu,
@@ -1090,7 +1093,7 @@ class DataService {
     }
 
     // Never hand the stored secret back to callers/session storage.
-    return { ...found, password: '' };
+    return { ...found, password: '', pinHash: undefined };
   }
 
   /** Set a user's password (hashed) and clear any forced-change flag. */
@@ -1213,6 +1216,183 @@ class DataService {
     return user;
   }
 
+  // ---- Staff PIN quick login (tile + keypad, Awais standard) ----
+
+  /** True once the IndexedDB cache has hydrated (App skeleton gate). */
+  isCacheReady(): boolean {
+    return this.cacheReady;
+  }
+
+  /**
+   * Staff members who can use PIN login (admin + teachers with a PIN
+   * set). Returns public tile data only — never the PIN hash.
+   */
+  getStaffPinCandidates(): Array<{ username: string; fullName: string; fullNameUrdu?: string; role: Role; teacherId?: number; photoPath?: string }> {
+    const users = this.getUsers();
+    const teachers = this.getTeachers();
+    const out: Array<{ username: string; fullName: string; fullNameUrdu?: string; role: Role; teacherId?: number; photoPath?: string }> = [];
+    for (const u of users) {
+      if (u.role !== 'admin' && u.role !== 'teacher') continue;
+      const teacher = u.teacherId ? teachers.find((t) => t.id === u.teacherId) : teachers.find((t) => t.username?.toLowerCase() === u.username.toLowerCase());
+      const hasPin = !!(u.pinHash || teacher?.pinHash);
+      if (!hasPin) continue;
+      out.push({
+        username: u.username,
+        fullName: u.fullName,
+        fullNameUrdu: u.fullNameUrdu,
+        role: u.role,
+        teacherId: u.teacherId ?? teacher?.id,
+        photoPath: u.photoPath || teacher?.photoPath,
+      });
+    }
+    // Admin first, then teachers by name — stable tile order.
+    return out.sort((a, b) => (a.role === b.role ? a.fullName.localeCompare(b.fullName) : a.role === 'admin' ? -1 : 1));
+  }
+
+  /** PIN status for every staff account (Settings management list). */
+  getStaffPinStatus(): Array<{ username: string; fullName: string; role: Role; teacherId?: number; hasPin: boolean }> {
+    const users = this.getUsers();
+    const teachers = this.getTeachers();
+    return users
+      .filter((u) => u.role === 'admin' || u.role === 'teacher')
+      .map((u) => {
+        const teacher = u.teacherId ? teachers.find((t) => t.id === u.teacherId) : teachers.find((t) => t.username?.toLowerCase() === u.username.toLowerCase());
+        return {
+          username: u.username,
+          fullName: u.fullName,
+          role: u.role,
+          teacherId: u.teacherId ?? teacher?.id,
+          hasPin: !!(u.pinHash || teacher?.pinHash),
+        };
+      })
+      .sort((a, b) => (a.role === b.role ? a.fullName.localeCompare(b.fullName) : a.role === 'admin' ? -1 : 1));
+  }
+
+  /**
+   * Set/reset a staff member's login PIN. Admin session only; the PIN
+   * is stored as a salted hash on the user record and mirrored to the
+   * teacher record (same pattern as passwords).
+   */
+  setStaffPin(targetUsername: string, pin: string): { success: boolean; message: string } {
+    const actor = this.getCurrentUser();
+    if (!actor || actor.role !== 'admin') {
+      return { success: false, message: 'Sirf Admin staff PIN set kar sakta hai.' };
+    }
+    const pinError = validateStaffPin(pin);
+    if (pinError) return { success: false, message: pinError };
+    const uname = String(targetUsername || '').trim().toLowerCase();
+    const users = this.getUsers();
+    const idx = users.findIndex((u) => u.username.toLowerCase() === uname && (u.role === 'admin' || u.role === 'teacher'));
+    if (idx < 0) return { success: false, message: 'Staff account nahi mila.' };
+    const hashed = hashSecret(pin.trim());
+    users[idx].pinHash = hashed;
+    this.setStorage('users', users);
+    const teacherId = users[idx].teacherId;
+    const teachers = this.getTeachers();
+    const tIdx = teachers.findIndex((t) => (teacherId ? t.id === teacherId : t.username?.toLowerCase() === uname));
+    if (tIdx >= 0) {
+      teachers[tIdx].pinHash = hashed;
+      this.setStorage('teachers', teachers);
+    }
+    this.addAuditLog('Staff PIN Set', `Login PIN set for ${users[idx].fullName} (${users[idx].username})`, actor.fullName || 'Admin');
+    return { success: true, message: 'PIN set ho gaya.' };
+  }
+
+  /** Remove a staff member's login PIN (Admin session only). */
+  clearStaffPin(targetUsername: string): { success: boolean; message: string } {
+    const actor = this.getCurrentUser();
+    if (!actor || actor.role !== 'admin') {
+      return { success: false, message: 'Sirf Admin staff PIN hata sakta hai.' };
+    }
+    const uname = String(targetUsername || '').trim().toLowerCase();
+    const users = this.getUsers();
+    const idx = users.findIndex((u) => u.username.toLowerCase() === uname && (u.role === 'admin' || u.role === 'teacher'));
+    if (idx < 0) return { success: false, message: 'Staff account nahi mila.' };
+    users[idx].pinHash = undefined;
+    this.setStorage('users', users);
+    const teacherId = users[idx].teacherId;
+    const teachers = this.getTeachers();
+    const tIdx = teachers.findIndex((t) => (teacherId ? t.id === teacherId : t.username?.toLowerCase() === uname));
+    if (tIdx >= 0) {
+      teachers[tIdx].pinHash = undefined;
+      this.setStorage('teachers', teachers);
+    }
+    this.addAuditLog('Staff PIN Removed', `Login PIN removed for ${users[idx].fullName} (${users[idx].username})`, actor.fullName || 'Admin');
+    return { success: true, message: 'PIN hata diya gaya.' };
+  }
+
+  /**
+   * PIN login for staff tiles. Shares the password lockout counter
+   * (5 failures -> 15-minute lock) so guessing either factor locks
+   * the account. Throws on lockout like authenticate().
+   */
+  loginWithPin(username: string, pin: string): User | null {
+    const trimmedUser = String(username || '').trim().toLowerCase();
+    const candidate = String(pin || '').trim();
+    if (!trimmedUser || !candidate) return null;
+
+    const lockKey = lockKeyFor(trimmedUser);
+    const readLock = (): LockState => {
+      try {
+        const raw = localStorage.getItem(lockKey);
+        const parsed = raw ? JSON.parse(raw) : null;
+        return { fails: Number(parsed?.fails) || 0, lockedUntil: Number(parsed?.lockedUntil) || 0 };
+      } catch {
+        return clearedLockState();
+      }
+    };
+    const writeLock = (s: LockState) => {
+      try {
+        localStorage.setItem(lockKey, JSON.stringify(s));
+      } catch {
+        /* storage unavailable: lockout degrades to in-memory only */
+      }
+    };
+
+    const users = this.getUsers();
+    const found = users.find((u) => u.username.toLowerCase() === trimmedUser && (u.role === 'admin' || u.role === 'teacher'));
+    if (!found) return null;
+
+    const teachers = this.getTeachers();
+    const teacher = found.teacherId
+      ? teachers.find((t) => t.id === found.teacherId)
+      : teachers.find((t) => t.username?.toLowerCase() === trimmedUser);
+    const storedPinHash = found.pinHash || teacher?.pinHash || '';
+
+    const result = evaluateStaffPinAttempt({ storedPinHash, pin: candidate, lockState: readLock(), now: Date.now() });
+    writeLock(result.nextLock);
+    if (!result.ok) {
+      if (result.error === 'locked') {
+        throw new Error(`Too many incorrect PIN attempts. Try again in ${result.minutesRemaining ?? 15} minute(s).`);
+      }
+      return null;
+    }
+
+    // Upgrade a legacy plaintext PIN (should not exist — setStaffPin
+    // always hashes — but never leave one behind).
+    if (needsRehash(storedPinHash)) {
+      const hashed = hashSecret(candidate);
+      const idx = users.findIndex((u) => u.id === found.id);
+      if (idx >= 0) {
+        users[idx].pinHash = hashed;
+        this.setStorage('users', users);
+      }
+      if (teacher) {
+        const tIdx = teachers.findIndex((t) => t.id === teacher.id);
+        if (tIdx >= 0) {
+          teachers[tIdx].pinHash = hashed;
+          this.setStorage('teachers', teachers);
+        }
+      }
+    }
+
+    const sessionUser: User = { ...found, password: '', pinHash: undefined };
+    if (sessionUser.role === 'teacher' && !sessionUser.teacherId && teacher) {
+      sessionUser.teacherId = teacher.id;
+    }
+    return sessionUser;
+  }
+
   // School Notices
   getSchoolNotices(): SchoolNotice[] {
     return this.getStorage<SchoolNotice[]>('school_notices', INITIAL_SCHOOL_NOTICES);
@@ -1263,7 +1443,7 @@ class DataService {
       found.password = hashSecret((password || '').trim());
       this.setStorage('users', users);
     }
-    const sessionUser: User = { ...found, password: '', tenantSlug: getTenantSlug(), sessionIssuedAt: Date.now() } as User;
+    const sessionUser: User = { ...found, password: '', pinHash: undefined, tenantSlug: getTenantSlug(), sessionIssuedAt: Date.now() } as User;
     // Account switch = new login session: finance figures start locked.
     lockFinance();
     this.setStorage('current_user', sessionUser);
@@ -1778,7 +1958,7 @@ class DataService {
     // A fresh login always starts with finance figures locked, even if
     // the previous session unlocked them moments earlier.
     lockFinance();
-    this.setStorage('current_user', { ...user, password: '', tenantSlug: getTenantSlug(), sessionIssuedAt: Date.now() } as User);
+    this.setStorage('current_user', { ...user, password: '', pinHash: undefined, tenantSlug: getTenantSlug(), sessionIssuedAt: Date.now() } as User);
     try {
       localStorage.setItem('mba_school_last_tenant', getTenantSlug());
       localStorage.removeItem(`${PREFIX}locked_session`);
@@ -3787,6 +3967,12 @@ class DataService {
             }
             if (isRedacted(rec.portalPin)) {
               rec.portalPin = hashSecret(String(Math.floor(100000 + Math.random() * 900000)));
+            }
+            if (isRedacted(rec.pinHash)) {
+              // A redacted staff PIN hash with nothing local to merge
+              // back simply means PIN login is off until Admin re-sets
+              // it — never restore a usable literal.
+              rec.pinHash = '';
             }
           }
           return rec;
