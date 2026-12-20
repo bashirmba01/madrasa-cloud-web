@@ -264,7 +264,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
       <div
         id="printable-gate-pass"
         dir={dir}
-        className={`print-sheet-root w-full max-w-[210mm] mx-auto bg-white text-stone-900 ${
+        className={`print-sheet-root print-avoid-break w-full max-w-[210mm] mx-auto bg-white text-stone-900 ${
           isCompactView ? 'p-3' : 'p-6'
         } ${getFontClass()}`}
       >
@@ -478,7 +478,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
       <div
         id="printable-student-card"
         dir={dir}
-        className={`print-sheet-root w-full max-w-[210mm] mx-auto bg-white text-stone-900 ${
+        className={`print-sheet-root print-avoid-break w-full max-w-[210mm] mx-auto bg-white text-stone-900 ${
           isCompactView ? 'p-2' : 'p-6'
         } ${getFontClass()}`}
       >
@@ -610,7 +610,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
       <div
         id="printable-dmc"
         dir={dir}
-        className={`print-sheet-root mx-auto bg-white text-stone-900 ${
+        className={`print-sheet-root print-avoid-break mx-auto bg-white text-stone-900 ${
           isCompactView ? 'p-3' : 'p-6'
         } ${getOrientationClass()} ${getFontClass()}`}
       >
@@ -817,7 +817,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
       <div
         id="printable-diploma"
         dir={dir}
-        className={`print-sheet-root mx-auto bg-white text-stone-900 ${
+        className={`print-sheet-root print-avoid-break mx-auto bg-white text-stone-900 ${
           isCompactView ? 'p-3' : 'p-6'
         } ${getOrientationClass()} ${getFontClass()}`}
       >
@@ -980,7 +980,7 @@ export const DocumentPrintEngine: React.FC<DocumentPrintEngineProps> = ({
     <div
       id="printable-general-certificate"
       dir={dir}
-      className={`print-sheet-root mx-auto bg-white text-stone-900 ${
+      className={`print-sheet-root print-avoid-break mx-auto bg-white text-stone-900 ${
         isCompactView ? 'p-3' : 'p-6'
       } ${getOrientationClass()} ${getFontClass()}`}
     >
