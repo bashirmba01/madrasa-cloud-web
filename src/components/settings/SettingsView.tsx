@@ -820,6 +820,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     savedSnapshotRef.current = JSON.stringify(normalizeSettingsForSave(cleanSettings));
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 3000);
+    // Honest sync state: a save that only landed on this device
+    // (cloud token missing/expired) must not read as backed up.
+    setTimeout(() => {
+      if (dataService.getSyncStatus() === 'unauthorized') {
+        showSettingsNotice(
+          isEn
+            ? 'Saved on this device only — cloud sync is paused. Sign in again to resume cloud backup; your changes will upload automatically.'
+            : 'صرف اس ڈیوائس پر محفوظ ہوا — کلاؤڈ ہم آہنگی رکی ہوئی ہے۔ دوبارہ لاگ ان کریں، تبدیلیاں خود اپ لوڈ ہو جائیں گی۔'
+        );
+      }
+    }, 1200);
   };
 
   // Round-15 D12: AI visibility toggles apply immediately — persist and
