@@ -36,6 +36,7 @@ import { CLOUD_BACKEND_URL, apiUrl, authHeaders, captureTenantToken, clearTenant
 import { getLocalTodayIso, toLocalIsoDate } from '../utils/formatters';
 import { evaluateFinancePinReset, financeSessionStamp, lockFinance, mergeSettingsSecrets, type FinancePinResetError } from './financeLock';
 import { findAdminCredentialRecord, mergeRecordSecrets, mergeTableRecordSecrets } from './recordSecrets';
+import { createSerialQueue } from '../utils/syncQueue';
 import {
   INITIAL_SETTINGS,
   INITIAL_USERS,
@@ -234,6 +235,7 @@ class DataService {
   private cacheReady = false;
   private tenantDefaultsCache: Record<string, any> | null = null;
   private cloudSyncTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
+  private pushQueue = createSerialQueue();
   private isApplyingCloudPull = false;
   // Per-table sync versions: localVersion bumps on every local write;
   // syncedVersion records the version last confirmed pushed to cloud.
@@ -334,6 +336,10 @@ class DataService {
     const promises = Array.from(IDB_KEYS).map(async (key) => {
       try {
         const idbVal = await idb.get<any>(key, undefined);
+        // A write that landed while hydration was in flight (e.g. a
+        // fast first login re-writing the admin credential hash)
+        // must never be clobbered by the slower IDB read.
+        if (this.dataCache.has(key)) return;
         if (idbVal !== undefined) {
           this.dataCache.set(key, idbVal);
         } else {
@@ -430,7 +436,9 @@ class DataService {
       this.setStorage('results', cleanedResults);
     }
 
-    this.setStorage('settings', { ...settings, legacyCleanupDone: true });
+    // Local migration marker only — must not mark settings dirty
+    // or push (possibly still-default) settings to the cloud.
+    this.setStorage('settings', { ...settings, legacyCleanupDone: true }, { localOnly: true });
   }
 
   private async initCloudSync(): Promise<void> {
@@ -492,7 +500,22 @@ class DataService {
             // an older (or unversioned) cloud copy — a stale tab/device
             // must not resurrect old money data.
             const remoteV = Number(remoteVersions[k] || 0);
-            if (this.isTableDirty(k) && remoteV <= (this.tableVersions[k] || 0)) {
+            // Untouched generic defaults must never win over real
+            // cloud branding: profiles created before the localOnly
+            // normalization fix can carry "dirty" default settings
+            // (render-time version bumps) that would otherwise be
+            // kept and pushed over the tenant's real settings.
+            const localSettings = k === 'settings' ? this.dataCache.get('settings') : null;
+            const localIsGenericDefaults =
+              !!localSettings &&
+              localSettings.schoolNameEn === 'School Portal' &&
+              !localSettings.logoUrl &&
+              !localSettings.registrationNo;
+            const remoteHasRealBranding =
+              k === 'settings' &&
+              !!remoteTables[k]?.schoolNameEn &&
+              remoteTables[k].schoolNameEn !== 'School Portal';
+            if (this.isTableDirty(k) && remoteV <= (this.tableVersions[k] || 0) && !(localIsGenericDefaults && remoteHasRealBranding)) {
               dirtyKept.push(k);
               continue;
             }
@@ -604,24 +627,26 @@ class DataService {
     const t = setTimeout(() => {
       this.cloudSyncTimers.delete(key);
       const versionAtPush = this.tableVersions[key] || 0;
-      fetch(apiUrl('/api/school/update'), {
-        method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ table: key, data, version: versionAtPush }),
-      })
-        .then((res) => {
-          if (res && res.status === 401) {
-            // Token missing/expired: drop it; the table stays dirty and
-            // re-pushes after the next login stores a fresh token.
-            clearTenantToken();
-            return;
-          }
-          if (res && res.ok) {
-            this.syncedVersions[key] = Math.max(this.syncedVersions[key] || 0, versionAtPush);
-            this.saveTableVersions();
-          }
-        })
-        .catch(() => {});
+      // Serialize pushes per table: an older payload must never
+      // land on the server after a newer one (last-write-wins
+      // would resurrect stale settings/data).
+      void this.pushQueue.run(key, async () => {
+        const res = await fetch(apiUrl('/api/school/update'), {
+          method: 'POST',
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ table: key, data, version: versionAtPush }),
+        }).catch(() => null);
+        if (res && res.status === 401) {
+          // Token missing/expired: drop it; the table stays dirty and
+          // re-pushes after the next login stores a fresh token.
+          clearTenantToken();
+          return;
+        }
+        if (res && res.ok) {
+          this.syncedVersions[key] = Math.max(this.syncedVersions[key] || 0, versionAtPush);
+          this.saveTableVersions();
+        }
+      });
     }, 250);
     this.cloudSyncTimers.set(key, t);
   }
@@ -650,13 +675,22 @@ class DataService {
     }
   }
 
-  /** Write: update in-memory cache immediately + persist to IDB, Cross-Tab BroadcastChannel & Tenant Cloud async */
-  private setStorage<T>(key: string, data: T): void {
+  /**
+   * Write: update in-memory cache immediately + persist to IDB,
+   * Cross-Tab BroadcastChannel & Tenant Cloud async.
+   * `localOnly` writes (render-time normalization in getSettings,
+   * one-time local migrations) persist locally WITHOUT bumping the
+   * sync version or queueing a cloud push: a fresh browser that
+   * merely renders the login screen must never mark untouched
+   * default settings "dirty", or the pull guard would keep those
+   * defaults and push them over the tenant's real cloud settings.
+   */
+  private setStorage<T>(key: string, data: T, opts?: { localOnly?: boolean }): void {
     if (IDB_KEYS.has(key)) {
-      if (!this.isApplyingCloudPull) this.bumpTableVersion(key);
+      if (!this.isApplyingCloudPull && !opts?.localOnly) this.bumpTableVersion(key);
       this.dataCache.set(key, data);
       idb.set(key, data).catch(() => {});
-      this.queueCloudPush(key, data);
+      if (!opts?.localOnly) this.queueCloudPush(key, data);
       try {
         this.tabSyncChannel?.postMessage({ key, data });
       } catch {}
@@ -763,7 +797,9 @@ class DataService {
       modified = true;
     }
     if (modified) {
-      this.setStorage('settings', s);
+      // Normalization only: persist locally, never mark settings
+      // dirty or push — see setStorage localOnly note.
+      this.setStorage('settings', s, { localOnly: true });
     }
     return s;
   }
@@ -1263,6 +1299,33 @@ class DataService {
   /** True once the IndexedDB cache has hydrated (App skeleton gate). */
   isCacheReady(): boolean {
     return this.cacheReady;
+  }
+
+  /**
+   * Resolves once the IndexedDB cache has hydrated (or after a
+   * short timeout so a stuck IDB can never hang the login screen).
+   * Credential checks must wait for this: authenticating against
+   * the pre-hydration defaults rejects valid passwords.
+   */
+  whenReady(timeoutMs = 4000): Promise<void> {
+    if (this.cacheReady) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => resolve();
+      const timer = setTimeout(done, timeoutMs);
+      if (typeof window !== 'undefined') {
+        window.addEventListener(
+          'madrasa_db_ready',
+          () => {
+            clearTimeout(timer);
+            done();
+          },
+          { once: true }
+        );
+      } else {
+        clearTimeout(timer);
+        done();
+      }
+    });
   }
 
   /**
