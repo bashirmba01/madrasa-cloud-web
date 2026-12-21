@@ -744,6 +744,24 @@ class DataService {
       s.waTemplateLang = 'en_US';
       modified = true;
     }
+    // Per-event WhatsApp templates: pack defaults on first load; a
+    // deliberately blanked field stays blank (fallback template).
+    if (s.waTemplateFeeReminder === undefined) {
+      s.waTemplateFeeReminder = 'fee_reminder';
+      modified = true;
+    }
+    if (s.waTemplateFeeReceived === undefined) {
+      s.waTemplateFeeReceived = 'fee_received';
+      modified = true;
+    }
+    if (s.waTemplateStudentAbsent === undefined) {
+      s.waTemplateStudentAbsent = 'student_absent';
+      modified = true;
+    }
+    if (s.waAutoFeeReceived === undefined) {
+      s.waAutoFeeReceived = false;
+      modified = true;
+    }
     if (modified) {
       this.setStorage('settings', s);
     }
@@ -3811,13 +3829,19 @@ class DataService {
   async sendWhatsAppAlert(
     recipient: string,
     body: string,
-    meta: { kind: string }
+    meta: {
+      kind: string;
+      event?: import('./whatsapp').WhatsAppEventKind;
+      params?: readonly (string | number)[];
+    }
   ): Promise<WhatsAppSendResult> {
     const { result, logEntry } = await dispatchWhatsAppAlert({
       settings: this.getSettings(),
       recipient,
       body,
       kind: meta.kind,
+      event: meta.event,
+      params: meta.params,
     });
     this.addWhatsAppLog(logEntry);
     return result;
