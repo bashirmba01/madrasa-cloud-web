@@ -314,6 +314,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               body: JSON.stringify({ domain: getTenantDomain(), username: username.trim(), password: password.trim() }),
             });
             const d = await r.json().catch(() => null);
+            // Rate-limited (429): credentials were never checked, so the
+            // generic "invalid password" message below would mislead the
+            // admin into retrying and extending the lockout. Say so plainly.
+            if (r.status === 429 || /too many/i.test(String(d?.error || d?.message || ''))) {
+              const retryAfter = Number(r.headers.get('retry-after')) || 0;
+              const waitText = retryAfter > 0 ? ` (${Math.ceil(retryAfter / 60)} min)` : '';
+              setErrorMessage(isEn
+                ? `Too many login attempts. Please wait a few minutes${waitText} and try again — your password was not checked.`
+                : `لاگ ان کی بہت زیادہ کوششیں ہو گئی ہیں۔ براہ کرم چند منٹ${waitText} انتظار کر کے دوبارہ کوشش کریں — آپ کا پاس ورڈ چیک نہیں ہوا۔`);
+              return;
+            }
             if (r.ok && d?.authenticated) {
               captureTenantToken(d);
               const adm = dataService.getAdminUser();
