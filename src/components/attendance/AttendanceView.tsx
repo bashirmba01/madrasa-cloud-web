@@ -22,6 +22,7 @@ import { dataService } from '../../services/dataService';
 import { toAssetUrl } from '../../utils/assets';
 import { EmptyState } from '../common/EmptyState';
 import { createWhatsAppLink, getLocalTodayIso } from '../../utils/formatters';
+import { isWhatsAppEnabled, buildStudentAbsentParams, studentAbsentBodyText } from '../../services/whatsapp';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   computeAttendanceSummary,
@@ -386,6 +387,35 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     const t = teacherForClass(c, list);
     if (!t) return '—';
     return language === 'en' ? t.fullName : t.fullNameUrdu || t.fullName;
+  };
+
+  // WhatsApp Cloud API absent alerts (manual per-student send from
+  // the absent modal; no auto-send). The wa.me deep link stays as
+  // the fallback when Cloud API sending is off.
+  const waCloudEnabled = isWhatsAppEnabled(settings);
+  const [absentWaState, setAbsentWaState] = useState<
+    Record<number, { status: 'sending' | 'sent' | 'failed'; error?: string }>
+  >({});
+  useEffect(() => {
+    setAbsentWaState({});
+  }, [selectedDate, selectedClassId]);
+
+  const sendAbsentWhatsApp = async (student: Student) => {
+    setAbsentWaState((prev) => ({ ...prev, [student.id]: { status: 'sending' } }));
+    const params = buildStudentAbsentParams({
+      parentName: student.fatherName,
+      schoolName: settings.schoolNameEn || settings.madrasaNameEn || 'School',
+      studentName: student.fullName,
+      dateIso: selectedDate,
+    });
+    const result = await dataService.sendWhatsAppAlert(getStudentPhone(student), studentAbsentBodyText(params), {
+      kind: 'student_absent',
+      params,
+    });
+    setAbsentWaState((prev) => ({
+      ...prev,
+      [student.id]: result.ok ? { status: 'sent' } : { status: 'failed', error: result.error || 'WhatsApp send failed' },
+    }));
   };
 
   const getAbsentWhatsAppText = (student: Student) => {
@@ -1163,19 +1193,50 @@ ${instName}`;
                         <p className="text-[11px] text-stone-600 dark:text-stone-300 font-mono mt-0.5">
                           {ph ? `📞 ${ph}` : '⚠️ فون نمبر درج نہیں ہے'}
                         </p>
+                        {absentWaState[student.id]?.status === 'sent' && (
+                          <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                            {language === 'en' ? 'WhatsApp alert sent ✓' : 'WhatsApp alert bhej diya gaya ✓'}
+                          </p>
+                        )}
+                        {absentWaState[student.id]?.status === 'failed' && (
+                          <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-0.5 break-all">
+                            {language === 'en' ? 'WhatsApp failed: ' : 'WhatsApp nahi gaya: '}
+                            {absentWaState[student.id]?.error}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
                         {ph ? (
-                          <a
-                            href={waLink}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
-                          >
-                            <MessageSquare className="h-4 w-4" />
-                            <span>{language === 'en' ? 'Send WhatsApp' : 'واٹس ایپ بھیجیں'}</span>
-                          </a>
+                          <>
+                            {waCloudEnabled && (
+                              <button
+                                type="button"
+                                data-wa-action="student-absent-send"
+                                disabled={absentWaState[student.id]?.status === 'sending'}
+                                onClick={() => sendAbsentWhatsApp(student)}
+                                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                              >
+                                <MessageSquare className="h-4 w-4" />
+                                <span>
+                                  {absentWaState[student.id]?.status === 'sending'
+                                    ? (language === 'en' ? 'Sending…' : 'Bhej raha hai…')
+                                    : (language === 'en' ? 'Send via WhatsApp' : 'WhatsApp se Bhejein')}
+                                </span>
+                              </button>
+                            )}
+                            <a
+                              href={waLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className={waCloudEnabled
+                                ? 'px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 font-bold text-xs flex items-center gap-1.5 transition-all'
+                                : 'px-4 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition-all'}
+                            >
+                              <MessageSquare className="h-4 w-4" />
+                              <span>{waCloudEnabled ? 'wa.me' : (language === 'en' ? 'Send WhatsApp' : 'واٹس ایپ بھیجیں')}</span>
+                            </a>
+                          </>
                         ) : (
                           <span className="text-xs text-stone-400 italic">
                             {language === 'en' ? 'No Phone' : 'نمبر موجود نہیں'}
