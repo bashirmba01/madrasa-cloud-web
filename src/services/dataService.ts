@@ -569,15 +569,30 @@ class DataService {
             // (render-time version bumps) that would otherwise be
             // kept and pushed over the tenant's real settings.
             const localSettings = k === 'settings' ? this.dataCache.get('settings') : null;
+            // Seed-like local settings carry no user-entered branding:
+            // no logo, no registration number, and only registry-seed
+            // name/address (placeholder name, "Main Campus", or a
+            // "<City>, Pakistan" signup seed). Such a copy — dirty
+            // only from seed writes — must not block real cloud
+            // settings on a fresh device.
+            const seedAddress = (a: unknown) => {
+              const s = String(a || '').trim();
+              return !s || s === 'Main Campus' || /, Pakistan$/.test(s);
+            };
             const localIsGenericDefaults =
               !!localSettings &&
-              localSettings.schoolNameEn === 'School Portal' &&
               !localSettings.logoUrl &&
-              !localSettings.registrationNo;
+              !localSettings.registrationNo &&
+              (localSettings.schoolNameEn === 'School Portal' ||
+                !localSettings.schoolNameEn ||
+                seedAddress(localSettings.address));
             const remoteHasRealBranding =
               k === 'settings' &&
               !!remoteTables[k]?.schoolNameEn &&
-              remoteTables[k].schoolNameEn !== 'School Portal';
+              remoteTables[k].schoolNameEn !== 'School Portal' &&
+              (!!remoteTables[k]?.logoUrl ||
+                !!remoteTables[k]?.registrationNo ||
+                !seedAddress(remoteTables[k]?.address));
             if (this.isTableDirty(k) && remoteV <= (this.tableVersions[k] || 0) && !(localIsGenericDefaults && remoteHasRealBranding)) {
               dirtyKept.push(k);
               continue;
@@ -874,7 +889,7 @@ class DataService {
     return s;
   }
 
-  updateSettings(settings: Partial<MadrasaSettings>): MadrasaSettings {
+  updateSettings(settings: Partial<MadrasaSettings>, opts?: { localOnly?: boolean }): MadrasaSettings {
     const curr = this.getSettings();
     const incoming = { ...settings };
     // Store the financial PIN hashed; a blank value means "keep current".
@@ -897,7 +912,11 @@ class DataService {
       }
     }
     const updated = { ...curr, ...incoming };
-    this.setStorage('settings', updated);
+    // localOnly: registry seed writes (tenant name/city from the
+    // SaaS record) must not mark settings dirty — a dirty seed
+    // blocks the cloud pull and then pushes seed values over the
+    // tenant's real cloud settings.
+    this.setStorage('settings', updated, opts?.localOnly ? { localOnly: true } : undefined);
 
     // Sync admin 2FA with admin user
     if (settings.twoFactorAdminRequired !== undefined || settings.twoFactorAdminSecret || settings.twoFactorAdminBackupCode) {
