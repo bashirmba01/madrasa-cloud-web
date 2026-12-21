@@ -344,7 +344,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                 ...(d.phone && !curS.phonePrimary ? { phonePrimary: d.phone } : {}),
                 ...(d.email && !curS.email ? { email: d.email } : {}),
                 ...(d.city && (!curS.address || curS.address === 'Main Campus') ? { address: d.city } : {}),
-              });
+              }, { localOnly: true });
             }
             try {
               user = dataService.authenticate(resolvedUser, password.trim());
