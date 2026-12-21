@@ -25,6 +25,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { Language } from '../../i18n/translations';
 import { resolveLoginTheme } from '../../utils/loginTheme';
+import { verifyErrorMessage, verifyTenantLoginWithRetry } from '../../utils/cloudLogin';
 
 interface LoginViewProps {
   settings: MadrasaSettings;
@@ -297,6 +298,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
       }
 
       let user: User | null = null;
+      let tokenCapturedThisLogin = false;
       if (selectedRole === 'student') {
         try {
           user = dataService.loginStudent(username.trim(), password.trim());
@@ -305,51 +307,66 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
           return;
         }
       } else {
-        user = dataService.authenticate(username.trim(), password.trim());
+        // Never authenticate against the pre-hydration defaults:
+        // a fast first login would reject the valid password.
+        await dataService.whenReady();
+        try {
+          user = dataService.authenticate(username.trim(), password.trim());
+        } catch (lockErr: any) {
+          setErrorMessage(lockErr?.message || (isEn ? 'Account temporarily locked. Please contact School Admin.' : 'اکاؤنٹ عارضی طور پر بند ہے۔ براہ کرم ایڈمن سے رابطہ کریں۔'));
+          return;
+        }
         if (!user && selectedRole === 'admin') {
-          try {
-            const r = await fetch(`${CLOUD_BACKEND_URL}/api/saas/verify-tenant-login`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ domain: getTenantDomain(), username: username.trim(), password: password.trim() }),
-            });
-            const d = await r.json().catch(() => null);
-            // Rate-limited (429): credentials were never checked, so the
-            // generic "invalid password" message below would mislead the
-            // admin into retrying and extending the lockout. Say so plainly.
-            if (r.status === 429 || /too many/i.test(String(d?.error || d?.message || ''))) {
-              const retryAfter = Number(r.headers.get('retry-after')) || 0;
-              const waitText = retryAfter > 0 ? ` (${Math.ceil(retryAfter / 60)} min)` : '';
-              setErrorMessage(isEn
-                ? `Too many login attempts. Please wait a few minutes${waitText} and try again — your password was not checked.`
-                : `لاگ ان کی بہت زیادہ کوششیں ہو گئی ہیں۔ براہ کرم چند منٹ${waitText} انتظار کر کے دوبارہ کوشش کریں — آپ کا پاس ورڈ چیک نہیں ہوا۔`);
-              return;
+          const verify = await verifyTenantLoginWithRetry(fetch as any, `${CLOUD_BACKEND_URL}/api/saas/verify-tenant-login`, {
+            domain: getTenantDomain(),
+            username: username.trim(),
+            password: password.trim(),
+          });
+          if (verify.outcome === 'authenticated') {
+            const d = verify.data;
+            captureTenantToken(d);
+            tokenCapturedThisLogin = true;
+            const adm = dataService.getAdminUser();
+            const resolvedUser = d.adminUser || adm.username || 'admin';
+            dataService.updateAdminCredentials(resolvedUser, password.trim());
+            if (d.shopName || d.ownerName || d.phone || d.email || d.city) {
+              const curS = dataService.getSettings();
+              const isPlaceholderName = !curS.schoolNameEn || curS.schoolNameEn === 'School Portal' || curS.schoolNameEn.endsWith(' Educational Institute') || curS.schoolNameEn === 'Oxford Grammar Public School';
+              dataService.updateSettings({
+                ...(d.shopName && isPlaceholderName ? {
+                  schoolNameEn: d.shopName,
+                  schoolNameUr: d.shopName,
+                  madrasaNameEn: d.shopName,
+                  madrasaNameUr: d.shopName,
+                  dmcHeaderNote: d.shopName,
+                } : {}),
+                ...(d.ownerName && (!curS.principalNameEn || curS.principalNameEn === 'Principal / Administrator') ? { principalNameEn: d.ownerName } : {}),
+                ...(d.phone && !curS.phonePrimary ? { phonePrimary: d.phone } : {}),
+                ...(d.email && !curS.email ? { email: d.email } : {}),
+                ...(d.city && (!curS.address || curS.address === 'Main Campus') ? { address: d.city } : {}),
+              });
             }
-            if (r.ok && d?.authenticated) {
-              captureTenantToken(d);
-              const adm = dataService.getAdminUser();
-              const resolvedUser = d.adminUser || adm.username || 'admin';
-              dataService.updateAdminCredentials(resolvedUser, password.trim());
-              if (d.shopName || d.ownerName || d.phone || d.email || d.city) {
-                const curS = dataService.getSettings();
-                const isPlaceholderName = !curS.schoolNameEn || curS.schoolNameEn.endsWith(' Educational Institute') || curS.schoolNameEn === 'Oxford Grammar Public School';
-                dataService.updateSettings({
-                  ...(d.shopName && isPlaceholderName ? {
-                    schoolNameEn: d.shopName,
-                    schoolNameUr: d.shopName,
-                    madrasaNameEn: d.shopName,
-                    madrasaNameUr: d.shopName,
-                    dmcHeaderNote: d.shopName,
-                  } : {}),
-                  ...(d.ownerName && (!curS.principalNameEn || curS.principalNameEn === 'Principal / Administrator') ? { principalNameEn: d.ownerName } : {}),
-                  ...(d.phone && !curS.phonePrimary ? { phonePrimary: d.phone } : {}),
-                  ...(d.email && !curS.email ? { email: d.email } : {}),
-                  ...(d.city && (!curS.address || curS.address === 'Main Campus') ? { address: d.city } : {}),
-                });
-              }
+            try {
               user = dataService.authenticate(resolvedUser, password.trim());
+            } catch {
+              user = null;
             }
-          } catch {}
+            if (!user) {
+              // The backend just verified this password; a local
+              // cache race must not dead-end a proven login. Build
+              // the session from the stored admin record (secrets
+              // stripped, exactly like authenticate returns).
+              const stored = dataService.getAdminUser();
+              if (stored && stored.role === 'admin' && stored.username.toLowerCase() === String(resolvedUser).toLowerCase()) {
+                user = { ...stored, password: '', pinHash: undefined };
+              }
+            }
+          } else if (verify.outcome === 'rate_limited' || verify.outcome === 'unreachable') {
+            // The password was never checked — say so honestly
+            // instead of blaming the credentials.
+            setErrorMessage(verifyErrorMessage(verify.outcome, isEn));
+            return;
+          }
         }
       }
 
@@ -377,17 +394,23 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
       // server rejection never blocks the local session — sync simply
       // retries after a later successful login.
       if (selectedRole === 'admin' && isCloudSaasMode()) {
-        try {
-          const r = await fetch(`${CLOUD_BACKEND_URL}/api/saas/verify-tenant-login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ domain: getTenantDomain(), username: username.trim(), password: password.trim() }),
-          });
-          const d = await r.json().catch(() => null);
-          if (r.ok && d?.authenticated && captureTenantToken(d)) {
-            dataService.retryCloudSyncAfterLogin().catch(() => {});
-          }
-        } catch {}
+        if (tokenCapturedThisLogin) {
+          // Token already captured by the verification above —
+          // do not spend a second rate-limited verify call.
+          dataService.retryCloudSyncAfterLogin().catch(() => {});
+        } else {
+          try {
+            const r = await fetch(`${CLOUD_BACKEND_URL}/api/saas/verify-tenant-login`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ domain: getTenantDomain(), username: username.trim(), password: password.trim() }),
+            });
+            const d = await r.json().catch(() => null);
+            if (r.ok && d?.authenticated && captureTenantToken(d)) {
+              dataService.retryCloudSyncAfterLogin().catch(() => {});
+            }
+          } catch {}
+        }
       }
 
       // Seeded/default accounts must set a new password before entering;
