@@ -38,6 +38,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { LANGUAGES, Language } from '../../i18n/translations';
 import { Role, InstituteMode } from '../../types';
 import { dataService } from '../../services/dataService';
+import { syncStatusLabel, type SyncStatus } from '../../utils/syncStatus';
 import { resolveSidebarBg, sidebarWatermarkOpacity } from '../../utils/sidebarBg';
 
 interface SidebarProps {
@@ -67,6 +68,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isEn = language === 'en' || isRu;
   const pick = (en: string, ur: string, ru: string) => (isRu ? ru : language === 'en' ? en : ur);
   const [logoError, setLogoError] = React.useState(false);
+  const [syncStatus, setSyncStatus] = React.useState<SyncStatus>(() => dataService.getSyncStatus());
+  React.useEffect(() => {
+    const onStatus = (e: Event) => setSyncStatus((e as CustomEvent).detail?.status || dataService.getSyncStatus());
+    window.addEventListener('madrasa_sync_status', onStatus);
+    return () => window.removeEventListener('madrasa_sync_status', onStatus);
+  }, []);
   // Collapsible icon-rail (desktop), preference persisted per device.
   const [collapsed, setCollapsed] = React.useState<boolean>(() => {
     try {
@@ -344,7 +351,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         <div className="flex items-center justify-between text-[10px] font-mono text-stone-400">
           <span>{isEn ? 'Campus Cloud' : 'کیمپس کلاؤڈ'}</span>
-          <span className="text-lime-400 font-bold">● Sync Active</span>
+          <span className={`font-bold ${syncStatus === 'unauthorized' ? 'text-amber-300' : syncStatus === 'offline' ? 'text-stone-300' : 'text-lime-400'}`}>{syncStatusLabel(syncStatus, isEn)}</span>
         </div>
         <div className="mt-1 flex items-baseline justify-between">
           <span className="text-sm font-black tracking-tight tabular-nums">
