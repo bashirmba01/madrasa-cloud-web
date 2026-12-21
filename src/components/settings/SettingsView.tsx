@@ -430,6 +430,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       waAccessToken: '',
       waTemplateName: s.waTemplateName || '',
       waTemplateLang: s.waTemplateLang || 'en_US',
+      waTemplateFeeReminder: s.waTemplateFeeReminder ?? 'fee_reminder',
+      waTemplateFeeReceived: s.waTemplateFeeReceived ?? 'fee_received',
+      waTemplateStudentAbsent: s.waTemplateStudentAbsent ?? 'student_absent',
+      waAutoFeeReceived: !!s.waAutoFeeReceived,
     };
   });
   const [waHasToken, setWaHasToken] = useState(() => !!String(dataService.getSettings().waAccessToken || '').trim());
@@ -445,6 +449,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       waAccessToken: waForm.waAccessToken,
       waTemplateName: waForm.waTemplateName.trim(),
       waTemplateLang: waForm.waTemplateLang.trim() || 'en_US',
+      waTemplateFeeReminder: waForm.waTemplateFeeReminder.trim(),
+      waTemplateFeeReceived: waForm.waTemplateFeeReceived.trim(),
+      waTemplateStudentAbsent: waForm.waTemplateStudentAbsent.trim(),
+      waAutoFeeReceived: waForm.waAutoFeeReceived,
     });
     setWaHasToken(!!String(saved.waAccessToken || '').trim());
     setWaForm((prev) => ({ ...prev, waAccessToken: '' }));
@@ -457,6 +465,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       waAccessToken: saved.waAccessToken,
       waTemplateName: saved.waTemplateName,
       waTemplateLang: saved.waTemplateLang,
+      waTemplateFeeReminder: saved.waTemplateFeeReminder,
+      waTemplateFeeReceived: saved.waTemplateFeeReceived,
+      waTemplateStudentAbsent: saved.waTemplateStudentAbsent,
+      waAutoFeeReceived: saved.waAutoFeeReceived,
     }));
     setWaMsg({ ok: true, text: isEn ? 'WhatsApp alert settings saved.' : 'WhatsApp alert settings save ho gayin.' });
   };
@@ -3771,8 +3783,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-stone-600 dark:text-stone-300 block mb-1">{isEn ? 'Template name' : 'Template ka naam'}</label>
+                  <label className="text-[11px] font-bold text-stone-600 dark:text-stone-300 block mb-1">{isEn ? 'Template name (test & fallback)' : 'Template ka naam (test aur fallback)'}</label>
                   <input
+                    id="wa-template-name"
                     type="text"
                     value={waForm.waTemplateName}
                     onChange={(e) => setWaForm((p) => ({ ...p, waTemplateName: e.target.value }))}
@@ -3789,6 +3802,64 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     placeholder="en_US"
                     className="w-full px-3 py-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-xs font-mono text-stone-900 dark:text-stone-100"
                   />
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-emerald-200/60 dark:border-emerald-800/40 space-y-3">
+                <div>
+                  <p className="text-[11px] font-bold text-stone-600 dark:text-stone-300">{isEn ? 'Per-event templates' : 'Har event ka template'}</p>
+                  <p className="text-[10px] text-stone-400 mt-0.5">
+                    {isEn
+                      ? 'Each event sends its own approved Meta template. Leave a field blank to use the template name above.'
+                      : 'Har event apna approved Meta template bhejta hai. Koi khana khali chhorein to upar wala template naam chalega.'}
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-stone-600 dark:text-stone-300 block mb-1">{isEn ? 'Fee Reminder template' : 'Fee Reminder template ka naam'}</label>
+                    <input
+                      id="wa-template-fee-reminder"
+                      type="text"
+                      value={waForm.waTemplateFeeReminder}
+                      onChange={(e) => setWaForm((p) => ({ ...p, waTemplateFeeReminder: e.target.value }))}
+                      placeholder="fee_reminder"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-xs font-mono text-stone-900 dark:text-stone-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-stone-600 dark:text-stone-300 block mb-1">{isEn ? 'Fee Received template' : 'Fee Received template ka naam'}</label>
+                    <input
+                      id="wa-template-fee-received"
+                      type="text"
+                      value={waForm.waTemplateFeeReceived}
+                      onChange={(e) => setWaForm((p) => ({ ...p, waTemplateFeeReceived: e.target.value }))}
+                      placeholder="fee_received"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-xs font-mono text-stone-900 dark:text-stone-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-stone-600 dark:text-stone-300 block mb-1">{isEn ? 'Student Absent template' : 'Student Absent template ka naam'}</label>
+                    <input
+                      id="wa-template-student-absent"
+                      type="text"
+                      value={waForm.waTemplateStudentAbsent}
+                      onChange={(e) => setWaForm((p) => ({ ...p, waTemplateStudentAbsent: e.target.value }))}
+                      placeholder="student_absent"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-xs font-mono text-stone-900 dark:text-stone-100"
+                    />
+                  </div>
+                  <div className="flex items-end pb-1">
+                    <label className="flex items-center gap-2 text-xs font-bold text-stone-700 dark:text-stone-200 cursor-pointer">
+                      <input
+                        id="wa-auto-fee-received"
+                        type="checkbox"
+                        checked={waForm.waAutoFeeReceived}
+                        onChange={(e) => setWaForm((p) => ({ ...p, waAutoFeeReceived: e.target.checked }))}
+                        className="h-4 w-4 accent-emerald-600"
+                      />
+                      {isEn ? 'Auto-send Fee Received on fee collect' : 'Fee collect par Fee Received khud bhejein (auto)'}
+                    </label>
+                  </div>
                 </div>
               </div>
 

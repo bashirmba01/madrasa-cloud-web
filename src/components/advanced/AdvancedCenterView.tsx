@@ -36,7 +36,8 @@ import {
   PromotionPlan,
 } from '../../services/advancedAnalytics';
 import { formatCurrency } from '../../utils/formatters';
-import { isWhatsAppEnabled } from '../../services/whatsapp';
+import { isWhatsAppEnabled, buildFeeReminderParams, parseWaPeriod } from '../../services/whatsapp';
+import { feeDueDateIso } from '../../services/feeEngine';
 import { useLanguage } from '../../context/LanguageContext';
 
 interface AdvancedCenterViewProps {
@@ -103,7 +104,23 @@ export const AdvancedCenterView: React.FC<AdvancedCenterViewProps> = ({ students
   const sendReminderWhatsApp = async (q: FeeReminder) => {
     setSendingId(q.id);
     try {
-      const result = await dataService.sendWhatsAppAlert(q.guardianPhone, q.message, { kind: 'fee_reminder' });
+      // fee_reminder template params (pack order): parent, school,
+      // student, month, amount, due date. Month/due date come from
+      // the oldest unpaid period; the queue message stays the body
+      // for the log preview and the free-form text fallback.
+      const student = students.find((s) => s.id === q.studentId);
+      const row = report.rows.find((r) => r.studentId === q.studentId);
+      const oldest = row?.periods[0]?.period || parseWaPeriod(q.forPeriod) || asOf;
+      const params = buildFeeReminderParams({
+        parentName: student?.fatherName,
+        schoolName,
+        studentName: q.studentName,
+        month: oldest.month,
+        year: oldest.year,
+        amountDue: q.amountDue,
+        dueDateIso: feeDueDateIso(oldest.month, oldest.year, dataService.getChallanConfig().dueDayOfMonth || 10),
+      });
+      const result = await dataService.sendWhatsAppAlert(q.guardianPhone, q.message, { kind: 'fee_reminder', params });
       persistQueue(
         applyReminderSendResult(queue, q.id, result),
         result.ok
