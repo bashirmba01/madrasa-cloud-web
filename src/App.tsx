@@ -222,7 +222,7 @@ const AppContent: React.FC = () => {
             madrasaNameEn: h.clientName,
             madrasaNameUr: h.clientName,
             dmcHeaderNote: h.clientName,
-          });
+          }, { localOnly: true });
           setSettings(updated);
         }
       }
