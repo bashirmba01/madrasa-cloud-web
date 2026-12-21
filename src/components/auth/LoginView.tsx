@@ -399,17 +399,19 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
           // do not spend a second rate-limited verify call.
           dataService.retryCloudSyncAfterLogin().catch(() => {});
         } else {
-          try {
-            const r = await fetch(`${CLOUD_BACKEND_URL}/api/saas/verify-tenant-login`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ domain: getTenantDomain(), username: username.trim(), password: password.trim() }),
-            });
-            const d = await r.json().catch(() => null);
-            if (r.ok && d?.authenticated && captureTenantToken(d)) {
-              dataService.retryCloudSyncAfterLogin().catch(() => {});
-            }
-          } catch {}
+          const verify = await verifyTenantLoginWithRetry(fetch as any, `${CLOUD_BACKEND_URL}/api/saas/verify-tenant-login`, {
+            domain: getTenantDomain(),
+            username: username.trim(),
+            password: password.trim(),
+          });
+          if (verify.outcome === 'authenticated' && captureTenantToken(verify.data)) {
+            dataService.retryCloudSyncAfterLogin().catch(() => {});
+          } else if (verify.outcome === 'rate_limited' || verify.outcome === 'unreachable') {
+            // Local session opens, but without a sync token every
+            // cloud push would 401 silently. Keep retrying the
+            // token refresh in the background (in-memory only).
+            dataService.scheduleTokenRefresh(username.trim(), password.trim());
+          }
         }
       }
 
