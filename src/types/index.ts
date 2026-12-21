@@ -401,6 +401,13 @@ export interface MadrasaSettings {
   waAccessToken?: string;
   waTemplateName?: string;
   waTemplateLang?: string;
+  // Per-event WhatsApp template names (pack defaults fee_reminder /
+  // fee_received / student_absent). Blank falls back to waTemplateName.
+  waTemplateFeeReminder?: string;
+  waTemplateFeeReceived?: string;
+  waTemplateStudentAbsent?: string;
+  // Auto-send fee_received when a fee collect is saved (default OFF).
+  waAutoFeeReceived?: boolean;
 }
 
 export interface SchoolNotice {
