@@ -23,6 +23,7 @@ import {
   ReceiptLines,
 } from '../../services/feeEngine';
 import { formatCurrency, generateReceiptNo, createWhatsAppLink, getLocalTodayIso } from '../../utils/formatters';
+import { shouldAutoSendFeeReceived, buildFeeReceivedParams, feeReceivedBodyText } from '../../services/whatsapp';
 import { useLanguage } from '../../context/LanguageContext';
 import { SlipHeader } from '../print/SlipHeader';
 import { EmptyState } from '../common/EmptyState';
@@ -357,6 +358,43 @@ export const FeesView: React.FC<FeesViewProps> = ({
         ? `Fee saved (${receiptNo}). Remaining balance: ${formatCurrency(newRemaining)}${excessCredit > 0 ? ` · Advance Credit +${formatCurrency(excessCredit)}` : ''}`
         : `فیس محفوظ ہو گئی (${receiptNo})۔ بقایا رقم: ${formatCurrency(newRemaining)}`
     );
+
+    // WhatsApp fee_received auto-send: only after the fee save above
+    // succeeded, and only when WhatsApp is live AND the per-event
+    // auto toggle is ON (Settings → WhatsApp Alerts, default OFF).
+    // A WhatsApp failure never affects the saved fee — it is logged
+    // and reported in the toast.
+    const waSettings = dataService.getSettings();
+    if (shouldAutoSendFeeReceived(waSettings)) {
+      const waPhone = selectedStudent.guardianPhone || selectedStudent.whatsapp || selectedStudent.phone || '';
+      const waParams = buildFeeReceivedParams({
+        parentName: selectedStudent.fatherName,
+        studentName: selectedStudent.fullName,
+        month: selectedMonth,
+        year: selectedYear,
+        amount: formAmount,
+        schoolName: waSettings.schoolNameEn || waSettings.madrasaNameEn || schoolDisplayName,
+        receiptNo,
+      });
+      void dataService
+        .sendWhatsAppAlert(waPhone, feeReceivedBodyText(waParams), { kind: 'fee_received', params: waParams })
+        .then((result) => {
+          showToast(
+            result.ok,
+            result.ok
+              ? (language === 'en'
+                  ? `Fee saved (${receiptNo}). WhatsApp fee receipt sent to parent.`
+                  : `فیس محفوظ ہو گئی (${receiptNo})۔ والدین کو WhatsApp رسید بھیج دی گئی۔`)
+              : (language === 'en'
+                  ? `Fee saved (${receiptNo}). WhatsApp receipt failed: ${result.error || 'unknown error'}`
+                  : `فیس محفوظ ہو گئی (${receiptNo})۔ WhatsApp رسید نہیں گئی: ${result.error || 'unknown error'}`)
+          );
+        })
+        .catch(() => {
+          /* sendWhatsAppAlert resolves with ok:false on failure; a
+             rejection here must never surface as a fee-save error. */
+        });
+    }
   };
 
   // Filter fees
