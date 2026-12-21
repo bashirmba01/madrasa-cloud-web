@@ -37,6 +37,7 @@ import { getLocalTodayIso, toLocalIsoDate } from '../utils/formatters';
 import { evaluateFinancePinReset, financeSessionStamp, lockFinance, mergeSettingsSecrets, type FinancePinResetError } from './financeLock';
 import { findAdminCredentialRecord, mergeRecordSecrets, mergeTableRecordSecrets } from './recordSecrets';
 import { createSerialQueue } from '../utils/syncQueue';
+import { nextSyncStatus, type SyncEvent, type SyncStatus } from '../utils/syncStatus';
 import {
   INITIAL_SETTINGS,
   INITIAL_USERS,
@@ -236,6 +237,66 @@ class DataService {
   private tenantDefaultsCache: Record<string, any> | null = null;
   private cloudSyncTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
   private pushQueue = createSerialQueue();
+  private syncStatus: SyncStatus = 'synced';
+  private tokenRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Current cloud-sync health for the sidebar/settings indicators. */
+  getSyncStatus(): SyncStatus {
+    return this.syncStatus;
+  }
+
+  /** True when any table has local changes not yet confirmed in the cloud. */
+  hasUnsyncedChanges(): boolean {
+    return Array.from(IDB_KEYS).some((k) => this.isTableDirty(k));
+  }
+
+  private recordSyncEvent(event: SyncEvent): void {
+    const next = nextSyncStatus(this.syncStatus, event);
+    if (next === this.syncStatus) return;
+    this.syncStatus = next;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('madrasa_sync_status', { detail: { status: next } }));
+    }
+  }
+
+  /**
+   * The login-time token refresh can fail transiently (backend
+   * rate limit / outage) while the local session still opens.
+   * Without a token every cloud push 401s and saves silently stay
+   * on-device. Retry the refresh in the background with backoff;
+   * the password lives only in this closure, is never persisted,
+   * and is dropped after success, exhaustion, or logout.
+   */
+  scheduleTokenRefresh(username: string, password: string): void {
+    if (!isCloudSaasMode() || !password) return;
+    if (this.tokenRefreshTimer) clearTimeout(this.tokenRefreshTimer);
+    const delays = [5000, 20000, 60000];
+    let attempt = 0;
+    const tryOnce = async () => {
+      this.tokenRefreshTimer = null;
+      if (!this.getCurrentUser()) return; // logged out — drop credentials
+      try {
+        const r = await fetch(`${CLOUD_BACKEND_URL}/api/saas/verify-tenant-login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ domain: getTenantDomain(), username, password }),
+        });
+        const d = await r.json().catch(() => null);
+        if (r.ok && d?.authenticated && captureTenantToken(d)) {
+          this.recordSyncEvent('pull_ok');
+          await this.retryCloudSyncAfterLogin().catch(() => {});
+          return;
+        }
+      } catch {
+        /* transient — fall through to retry */
+      }
+      attempt++;
+      if (attempt < delays.length && this.getCurrentUser()) {
+        this.tokenRefreshTimer = setTimeout(() => void tryOnce(), delays[attempt]);
+      }
+    };
+    this.tokenRefreshTimer = setTimeout(() => void tryOnce(), delays[0]);
+  }
   private isApplyingCloudPull = false;
   // Per-table sync versions: localVersion bumps on every local write;
   // syncedVersion records the version last confirmed pushed to cloud.
@@ -455,8 +516,10 @@ class DataService {
 
       // 401 = no/expired tenant token. Local data stays untouched;
       // sync retries after the next login re-issues a token.
-      if (res && res.status === 401) { clearTenantToken(); return; }
-      if (!res || !res.ok) return;
+      if (res && res.status === 401) { clearTenantToken(); this.recordSyncEvent('unauthorized'); return; }
+      if (!res) { this.recordSyncEvent('network_error'); return; }
+      if (!res.ok) return;
+      this.recordSyncEvent('pull_ok');
       const payload = await res.json();
       if (!payload || !payload.ok) return;
 
@@ -631,20 +694,27 @@ class DataService {
       // land on the server after a newer one (last-write-wins
       // would resurrect stale settings/data).
       void this.pushQueue.run(key, async () => {
+        this.recordSyncEvent('push_started');
         const res = await fetch(apiUrl('/api/school/update'), {
           method: 'POST',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ table: key, data, version: versionAtPush }),
         }).catch(() => null);
-        if (res && res.status === 401) {
+        if (!res) {
+          this.recordSyncEvent('network_error');
+          return;
+        }
+        if (res.status === 401) {
           // Token missing/expired: drop it; the table stays dirty and
           // re-pushes after the next login stores a fresh token.
           clearTenantToken();
+          this.recordSyncEvent('unauthorized');
           return;
         }
-        if (res && res.ok) {
+        if (res.ok) {
           this.syncedVersions[key] = Math.max(this.syncedVersions[key] || 0, versionAtPush);
           this.saveTableVersions();
+          this.recordSyncEvent('push_ok');
         }
       });
     }, 250);
