@@ -112,18 +112,18 @@ const StatCardInner: React.FC<StatCardProps> = ({
           <p className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-emerald-300/70">
             {title}
           </p>
-          <div className="flex items-baseline gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="kpi-value text-2xl lg:text-3xl font-black tracking-tight text-stone-900 dark:text-stone-100 font-sans">
               {animatedValue}
             </span>
             {trend && (
-              <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${accentStyles.pill}`}>
+              <span className={`pill-nowrap text-xs font-bold px-2.5 py-0.5 rounded-full ${accentStyles.pill}`}>
                 {trend}
               </span>
             )}
           </div>
           {subtitle && (
-            <p className="text-xs font-semibold text-stone-500 dark:text-stone-400 line-clamp-1">
+            <p className="text-xs font-semibold text-stone-500 dark:text-stone-400">
               {subtitle}
             </p>
           )}
