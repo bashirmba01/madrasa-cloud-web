@@ -315,6 +315,10 @@ export interface MadrasaSettings {
   slipHeaderAlign?: 'left' | 'center' | 'right';
   /** Sidebar background mode: default art | custom image | logo | brand name | none. */
   sidebarBgMode?: 'default' | 'custom' | 'logo' | 'brand' | 'none';
+  /** User-added income/expense categories (inline "+ Add New Category"). */
+  customAccountCategories?: string[];
+  /** User-added store product categories (inline "+ Add Category"). */
+  customStoreCategories?: string[];
   /** Custom sidebar background image (data URL, downscaled to max 1024px wide). */
   sidebarBgImageUrl?: string;
   /** Sidebar background visibility % (0–100, default 100). */
@@ -459,7 +463,7 @@ export interface StoreProduct {
   id: string;
   name: string;
   nameUrdu?: string;
-  category: 'Uniform' | 'Syllabus' | 'Stationery' | 'Canteen' | 'Books';
+  category: string;
   barcode: string;
   salePrice: number;
   costPrice: number;
