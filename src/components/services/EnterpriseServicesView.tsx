@@ -277,7 +277,7 @@ export const EnterpriseServicesView: React.FC = () => {
           </div>
 
           {/* Sub-Tabs Switcher */}
-          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/10">
+          <div className="tab-scroll items-center gap-1.5 p-1.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/10 max-w-full">
             <button
               onClick={() => setActiveTab('hosting')}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
