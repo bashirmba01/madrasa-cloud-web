@@ -33,6 +33,7 @@ import { formatCurrency, getLocalTodayIso, isValidPhone } from '../../utils/form
 import { formatSecretForDisplay, getOtpAuthUrl, generateQrDataUrl } from '../../utils/totp';
 import { useLanguage } from '../../context/LanguageContext';
 import { EmptyState } from '../common/EmptyState';
+import { InlineAdd } from '../common/InlineAdd';
 
 interface TeachersViewProps {
   teachers: Teacher[];
@@ -381,7 +382,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                     </div>
                   </div>
 
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                  <span className="pill-nowrap px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
                     {teacher.designation || 'Teacher'}
                   </span>
                 </div>
@@ -963,9 +964,12 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
               {/* Assigned Classes Selection (Single Source of Truth synced with Class Directory) */}
               <div>
-                <label className="block font-semibold text-stone-700 dark:text-stone-300 mb-1.5">
-                  {isEn ? 'Assigned Classes' : 'اسائن کردہ درجات / کلاسز'} ({formData.assignedClassIds.length})
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block font-semibold text-stone-700 dark:text-stone-300">
+                    {isEn ? 'Assigned Classes' : 'اسائن کردہ درجات / کلاسز'} ({formData.assignedClassIds.length})
+                  </label>
+                  <InlineAdd kind="class" label="+ Add New Class" onCreated={(c) => setFormData((prev) => ({ ...prev, assignedClassIds: [...prev.assignedClassIds, c.id], assignedClassId: prev.assignedClassId || c.id }))} />
+                </div>
                 {classes.length === 0 ? (
                   <p className="text-[11px] text-stone-400 italic">{isEn ? 'No classes created yet.' : 'ابھی کوئی کلاس نہیں بنی۔'}</p>
                 ) : (
@@ -1009,7 +1013,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   <Lock className="h-3.5 w-3.5 text-indigo-600" />
                   {isEn ? 'Teacher Portal Login Credentials' : 'ٹیچر پورٹل لاگ ان اکاؤنٹ (Portal Login Credentials)'}
                 </span>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[10px] font-semibold text-stone-600 dark:text-stone-400 mb-1">
                       {isEn ? 'Username *' : 'یوزر نیم (Username) *'}
