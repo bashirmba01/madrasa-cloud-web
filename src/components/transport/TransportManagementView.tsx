@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { InlineAdd } from '../common/InlineAdd';
 import { TransportRoute, TransportEnrollment, Student, ClassItem } from '../../types';
 import { createWhatsAppLink, getLocalTodayIso } from '../../utils/formatters';
 import {
@@ -34,7 +35,7 @@ export const TransportManagementView: React.FC = () => {
 
   const [routes, setRoutes] = useState<TransportRoute[]>(() => dataService.getTransportRoutes());
   const [enrollments, setEnrollments] = useState<TransportEnrollment[]>(() => dataService.getTransportEnrollments());
-  const [students] = useState<Student[]>(() => dataService.getStudents());
+  const [students, setStudents] = useState<Student[]>(() => dataService.getStudents());
   const [classes] = useState<ClassItem[]>(() => dataService.getClasses());
 
   const [activeTab, setActiveTab] = useState<'routes' | 'students' | 'expenses'>('routes');
@@ -280,7 +281,7 @@ export const TransportManagementView: React.FC = () => {
 
       {/* Tabs and Search Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-200 dark:border-stone-800 pb-3">
-        <div className="flex items-center gap-1.5">
+        <div className="tab-scroll items-center gap-1.5">
           <button
             onClick={() => setActiveTab('routes')}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
@@ -686,9 +687,12 @@ export const TransportManagementView: React.FC = () => {
             )}
             <form onSubmit={handleEnrollStudent} className="space-y-3 text-xs">
               <div>
-                <label className="font-bold text-stone-700 dark:text-stone-300 block mb-1">
-                  {isEn ? 'Select Student' : 'طالب علم منتخب کریں'}
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-stone-700 dark:text-stone-300 block">
+                    {isEn ? 'Select Student' : 'طالب علم منتخب کریں'}
+                  </label>
+                  <InlineAdd kind="student" label="+ Add Student" onCreated={(s) => { setStudents(dataService.getStudents()); setEnrollForm({ ...enrollForm, studentId: s.id }); }} />
+                </div>
                 <select
                   value={enrollForm.studentId}
                   onChange={(e) => setEnrollForm({ ...enrollForm, studentId: Number(e.target.value) })}
@@ -703,9 +707,12 @@ export const TransportManagementView: React.FC = () => {
               </div>
 
               <div>
-                <label className="font-bold text-stone-700 dark:text-stone-300 block mb-1">
-                  {isEn ? 'Select Van Route' : 'وین روٹ منتخب کریں'}
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-stone-700 dark:text-stone-300 block">
+                    {isEn ? 'Select Van Route' : 'وین روٹ منتخب کریں'}
+                  </label>
+                  <InlineAdd kind="route" label="+ Add Route" onCreated={(r) => { setRoutes(dataService.getTransportRoutes()); setEnrollForm({ ...enrollForm, routeId: r.id, stopName: '' }); }} />
+                </div>
                 <select
                   value={enrollForm.routeId}
                   onChange={(e) => {
