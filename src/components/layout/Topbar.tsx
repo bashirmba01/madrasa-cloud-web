@@ -5,6 +5,7 @@ import { User, MadrasaSettings } from '../../types';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { InlineAdd } from '../common/InlineAdd';
 
 export interface DirectoryFocus {
   kind: 'student' | 'teacher';
@@ -215,6 +216,7 @@ export const Topbar: React.FC<TopbarProps> = ({
 
         {/* Campus switcher (only when the school runs more than one campus) */}
         {campuses.filter((c) => c.isActive !== false).length > 1 && onSelectCampus && (
+          <>
           <select
             value={selectedCampusId}
             onChange={(e) => onSelectCampus(e.target.value)}
@@ -226,6 +228,8 @@ export const Topbar: React.FC<TopbarProps> = ({
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>
+          <InlineAdd kind="campus" label="+ Campus" onCreated={(c) => onSelectCampus(c.id)} />
+          </>
         )}
 
         <div className="min-w-0">

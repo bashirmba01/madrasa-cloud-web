@@ -5,6 +5,7 @@ import { dataService } from '../../services/dataService';
 import { useLanguage } from '../../context/LanguageContext';
 import { getLocalTodayIso } from '../../utils/formatters';
 import { Badge, gradeTone } from '../common/Badge';
+import { InlineAdd } from '../common/InlineAdd';
 import { recomputeResult, rankResults, validateExamInput, gradeLabel, isPassing } from '../../services/examEngine';
 
 const DEFAULT_SUBJECTS: SubjectDefinition[] = [
@@ -304,7 +305,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
         </div>
       )}
 
-      <div className="flex gap-2 overflow-x-auto pb-2">
+      <div className="tab-scroll gap-2 pb-2">
         {visibleExams.length === 0 ? (
           <div className="w-full p-4 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-xs text-stone-500 text-center">
             {language === 'en' ? 'No exams scheduled yet. Click "+ New Exam" to create a subject-based or oral/written exam.' : 'ابھی کوئی امتحان درج نہیں ہوا۔ نیا امتحان بنانے کے لیے بٹن دبائیں۔'}
@@ -339,7 +340,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
             <p className="text-xs text-stone-500">{t('Date')}: {selectedExam.examDate}</p>
           </div>
 
-          <div className="flex flex-wrap gap-2 items-center text-center text-xs">
+          <div className="tab-scroll gap-2 items-center text-center text-xs">
             <button
               type="button"
               onClick={() => setViewModeTab('results')}
@@ -499,9 +500,12 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                    کلاس منتخب کریں *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                      کلاس منتخب کریں *
+                    </label>
+                    <InlineAdd kind="class" label="+ Nayi Class" onCreated={(c) => setExamClassId(c.id)} />
+                  </div>
                   <select
                     value={examClassId}
                     onChange={(e) => setExamClassId(Number(e.target.value))}
@@ -660,9 +664,12 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ students, classes, onPrint
             <form onSubmit={handleSaveMarks} className="flex flex-col flex-1 min-h-0">
               <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                  {language === 'en' ? 'Select Student *' : 'طالبہ منتخب کریں *'}
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                    {language === 'en' ? 'Select Student *' : 'طالبہ منتخب کریں *'}
+                  </label>
+                  <InlineAdd kind="student" label="+ Add Student" onCreated={(s) => setTargetStudentId(s.id)} />
+                </div>
                 <select
                   value={targetStudentId}
                   onChange={(e) => setTargetStudentId(Number(e.target.value))}

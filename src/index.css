@@ -1046,3 +1046,26 @@ textarea:disabled {
     transform: none;
   }
 }
+
+/* ===== UI sweep 2026-12-22: tab bars / pills never stack "upar-neechay" =====
+   Tab/pill rows scroll horizontally on narrow screens instead of wrapping
+   into uneven stacked rows with 2-line labels. */
+.tab-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.tab-scroll::-webkit-scrollbar {
+  display: none;
+}
+.tab-scroll > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+/* Status/count pills: one line, never wrap mid-label. */
+.pill-nowrap {
+  white-space: nowrap;
+  flex-shrink: 0;
+}

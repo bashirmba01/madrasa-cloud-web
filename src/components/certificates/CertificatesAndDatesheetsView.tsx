@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { InlineAdd } from '../common/InlineAdd';
 import { percentageFor, clampMark } from '../../services/examEngine';
 import { StudentCertificate, ExamDatesheetItem, Student, Teacher } from '../../types';
 import { createWhatsAppLink, getLocalTodayIso, toLocalIsoDate } from '../../utils/formatters';
@@ -809,7 +810,7 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
         </div>
 
         {/* Subtab Switcher */}
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-stone-100 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 shrink-0">
+        <div className="tab-scroll items-center gap-1.5 p-1 rounded-2xl bg-stone-100 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 max-w-full">
           <button
             onClick={() => setActiveSubTab('certificates')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -1415,11 +1416,18 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
 
                   {/* Auto-fill from student/teacher dropdown */}
                   <div>
-                    <label className="block font-bold text-[11px] text-stone-500 mb-1">
-                      {formData.type === 'Experience'
-                        ? (isEn ? '⚡ Auto-fill from Teachers:' : '⚡ اساتذہ لسٹ سے خودکار منتخب کریں:')
-                        : (isEn ? '⚡ Auto-fill from Students:' : '⚡ طلبہ لسٹ سے خودکار منتخب کریں:')}
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block font-bold text-[11px] text-stone-500">
+                        {formData.type === 'Experience'
+                          ? (isEn ? '⚡ Auto-fill from Teachers:' : '⚡ اساتذہ لسٹ سے خودکار منتخب کریں:')
+                          : (isEn ? '⚡ Auto-fill from Students:' : '⚡ طلبہ لسٹ سے خودکار منتخب کریں:')}
+                      </label>
+                      {formData.type === 'Experience' ? (
+                        <InlineAdd kind="teacher" label="+ Add Teacher" onCreated={(t) => handleSelectTeacher(t.id)} />
+                      ) : (
+                        <InlineAdd kind="student" label="+ Add Student" onCreated={(s) => handleSelectStudent(s.id)} />
+                      )}
+                    </div>
                     {formData.type === 'Experience' ? (
                       <select
                         onChange={(e) => handleSelectTeacher(Number(e.target.value))}
@@ -2143,7 +2151,10 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold mb-1">{isEn ? 'Exam *' : 'امتحان *'}</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-bold">{isEn ? 'Exam *' : 'امتحان *'}</label>
+                    <InlineAdd kind="exam" label="+ Add Exam" onCreated={(ex) => setDsForm({ ...dsForm, examId: ex.id })} />
+                  </div>
                   <select
                     value={dsForm.examId}
                     onChange={(e) => { setDsError(''); setDsForm({ ...dsForm, examId: Number(e.target.value) }); }}
@@ -2160,7 +2171,10 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">{isEn ? 'Class *' : 'کلاس *'}</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-bold">{isEn ? 'Class *' : 'کلاس *'}</label>
+                    <InlineAdd kind="class" label="+ Add Class" onCreated={(c) => setDsForm({ ...dsForm, classId: c.id })} />
+                  </div>
                   <select
                     value={dsForm.classId}
                     onChange={(e) => { setDsError(''); setDsForm({ ...dsForm, classId: Number(e.target.value) }); }}
@@ -2247,7 +2261,10 @@ export const CertificatesAndDatesheetsView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">{isEn ? 'Invigilator' : 'نگران استاد'}</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-bold">{isEn ? 'Invigilator' : 'نگران استاد'}</label>
+                    <InlineAdd kind="teacher" label="+ Add Teacher" onCreated={(t) => setDsForm({ ...dsForm, invigilatorName: t.fullName })} />
+                  </div>
                   <select
                     value={dsForm.invigilatorName}
                     onChange={(e) => setDsForm({ ...dsForm, invigilatorName: e.target.value })}

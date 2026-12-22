@@ -1769,7 +1769,7 @@ export const SchoolAIAssistantWidget: React.FC<SchoolAIAssistantWidgetProps> = (
       {/* Universal Floating Draggable Robot AI Launcher */}
       <div
         style={dragPos ? { position: 'fixed', left: `${dragPos.x}px`, top: `${dragPos.y}px`, zIndex: 40 } : undefined}
-        className={`z-40 select-none touch-none ${!dragPos ? 'fixed bottom-[140px] end-4 sm:end-6' : ''}`}
+        className={`z-40 select-none touch-none ${!dragPos ? 'fixed bottom-[108px] md:bottom-6 end-3 sm:end-6' : ''}`}
       >
         <button
           type="button"

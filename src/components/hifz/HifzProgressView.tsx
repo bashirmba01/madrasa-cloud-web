@@ -1,5 +1,6 @@
 import { getLocalTodayIso } from '../../utils/formatters';
 import React, { useState, useEffect } from 'react';
+import { InlineAdd } from '../common/InlineAdd';
 import { BookOpenCheck, Star, Calendar, User, Check, History } from 'lucide-react';
 import { EmptyState } from '../common/EmptyState';
 import { Student, StudentProgress, User as UserType } from '../../types';
@@ -158,9 +159,12 @@ export const HifzProgressView: React.FC<HifzProgressViewProps> = ({
             {/* Student & Date */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                  طالب علم / طالبہ منتخب کریں *
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                    طالب علم / طالبہ منتخب کریں *
+                  </label>
+                  <InlineAdd kind="student" label="+ Naya Student" onCreated={(s) => setSelectedStudentId(s.id)} />
+                </div>
                 <select
                   value={selectedStudentId}
                   onChange={(e) => setSelectedStudentId(Number(e.target.value))}

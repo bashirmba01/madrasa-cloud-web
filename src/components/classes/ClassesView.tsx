@@ -4,6 +4,7 @@ import { ClassItem, Teacher } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
 import { dataService } from '../../services/dataService';
 import { EmptyState } from '../common/EmptyState';
+import { InlineAdd } from '../common/InlineAdd';
 
 interface ClassesViewProps {
   classes: ClassItem[];
@@ -180,7 +181,7 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
             شعبہ (Department)
@@ -197,9 +198,12 @@ export const ClassesView: React.FC<ClassesViewProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-            نگران استاد *
-          </label>
+          <div className="flex items-center justify-between mb-1">
+            <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+              نگران استاد *
+            </label>
+            <InlineAdd kind="teacher" label="+ Naya Teacher" onCreated={(t) => setForm((p) => ({ ...p, teacherId: t.id }))} />
+          </div>
           <select
             value={form.teacherId}
             onChange={(e) => setForm((p) => ({ ...p, teacherId: Number(e.target.value) }))}

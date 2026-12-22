@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '../common/Badge';
 import { EmptyState } from '../common/EmptyState';
+import { InlineAdd } from '../common/InlineAdd';
 import { PageHeader } from '../common/PageHeader';
 import { SortableTh, nextSort, SortDirection } from '../common/SortableTh';
 import { Student, ClassItem, ConcessionReason, Role, AcademicPromotionHistory } from '../../types';
@@ -1063,7 +1064,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                       })()}
                     </td>
                     <td className="py-3 px-4 text-end">
-                      <div className="grid grid-cols-2 gap-1.5 w-[92px] ms-auto">
+                      <div className="flex flex-nowrap items-center justify-end gap-1.5 ms-auto">
                         <button
                           onClick={() => onPrintAdmission(student)}
                           title={t('AdmissionCardTitle')}
@@ -1368,9 +1369,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               {/* Campus (multi-branch; hidden for single-campus schools) */}
               {dataService.getCampuses().filter((c) => c.isActive !== false).length > 1 && (
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                    {language === 'en' ? 'Campus / Branch' : 'کیمپس / برانچ'}
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                      {language === 'en' ? 'Campus / Branch' : 'کیمپس / برانچ'}
+                    </label>
+                    <InlineAdd kind="campus" label="+ Add Campus" onCreated={(c) => setFormData({ ...formData, campusId: c.id })} />
+                  </div>
                   <select
                     value={formData.campusId}
                     onChange={(e) => setFormData({ ...formData, campusId: e.target.value })}
@@ -1386,9 +1390,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               {/* Class, Fee, Concessions */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                    کلاس / شعبہ *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                      کلاس / شعبہ *
+                    </label>
+                    <InlineAdd kind="class" label="+ Nayi Class" onCreated={(c) => setFormData({ ...formData, classId: c.id, monthlyFee: c.feeAmount })} />
+                  </div>
                   <select
                     value={formData.classId}
                     onChange={(e) => {
@@ -1794,9 +1801,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 text-xs">
                     <div>
-                      <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
-                        {language === 'en' ? 'From Class (Source)' : 'موجودہ کلاس (جہاں سے طلباء لینے ہیں)'}
-                      </label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block font-bold text-stone-700 dark:text-stone-300">
+                          {language === 'en' ? 'From Class (Source)' : 'موجودہ کلاس (جہاں سے طلباء لینے ہیں)'}
+                        </label>
+                        <InlineAdd kind="class" label="+ Add Class" onCreated={(c) => handleSourceClassChange(c.id)} />
+                      </div>
                       <select
                         value={promoSourceClassId}
                         onChange={(e) => handleSourceClassChange(Number(e.target.value))}
@@ -1811,9 +1821,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     </div>
 
                     <div>
-                      <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
-                        {language === 'en' ? 'To Class (Target)' : 'اگلی نئی کلاس (جہاں پروموٹ کرنا ہے)'}
-                      </label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block font-bold text-stone-700 dark:text-stone-300">
+                          {language === 'en' ? 'To Class (Target)' : 'اگلی نئی کلاس (جہاں پروموٹ کرنا ہے)'}
+                        </label>
+                        <InlineAdd kind="class" label="+ Add Class" onCreated={(c) => setPromoTargetClassId(c.id)} />
+                      </div>
                       <select
                         value={promoTargetClassId}
                         onChange={(e) => setPromoTargetClassId(Number(e.target.value))}
