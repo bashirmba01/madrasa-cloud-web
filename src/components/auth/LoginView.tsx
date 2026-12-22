@@ -599,12 +599,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
           </div>
 
           {/* Bottom Hero Footer */}
-          <div className="relative z-10 flex items-center justify-between text-xs pt-3 border-t border-white/15 text-white/80 font-sans">
-            <span className={`font-bold flex items-center gap-1.5 ${fontCls}`}>
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-xs pt-3 border-t border-white/15 text-white/80 font-sans">
+            <span className={`pill-nowrap font-bold flex items-center gap-1.5 ${fontCls}`}>
               <ShieldCheck className="h-4 w-4" style={{ color: theme.glowHex }} />
               {instituteAddress.split(',')[0] || tr('Main Campus', 'مرکزی کیمپس', 'مرکزي څانګه', 'الحرم الرئيسي')}
             </span>
-            <span className={`font-mono text-[10px] px-2 py-0.5 rounded-full bg-black/35 border border-white/20 ${fontCls}`}>
+            <span className={`pill-nowrap font-mono text-[10px] px-2 py-0.5 rounded-full bg-black/35 border border-white/20 ${fontCls}`}>
               {tr('v3.0 Cloud SaaS • Multi-Tenant Secured', 'کلاؤڈ ساس v3.0 • محفوظ پورٹل', 'کلاوډ ساس v3.0 • خوندي پورټل', 'سحابي v3.0 • بوابة محمية')}
             </span>
           </div>
@@ -641,7 +641,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
               </div>
             )}
             {/* Header with Dark Mode & Language Switcher */}
-            <div className="flex items-start justify-between gap-2 pb-2">
+            <div className="flex flex-wrap items-start justify-between gap-2 pb-2">
               <div className="space-y-1">
                 <h2 className={`text-2xl font-black text-stone-900 dark:text-stone-100 ${fontCls}`}>
                   {tr('System Login', 'سسٹم لاگ ان', 'سیسټم ته ننوتل', 'تسجيل الدخول', 'System Login')}
