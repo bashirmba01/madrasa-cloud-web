@@ -3,6 +3,7 @@ import { CreditCard, Plus, Printer, Check, X, Calendar } from 'lucide-react';
 import { Teacher, Salary } from '../../types';
 import { formatCurrency, generateReceiptNo, getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
+import { InlineAdd } from '../common/InlineAdd';
 import { computeSalaryAmounts, validateSalaryInput, findDuplicateSalary, netForSalary, salaryYearOptions } from '../../services/salaryEngine';
 
 interface SalariesViewProps {
@@ -310,9 +311,12 @@ export const SalariesView: React.FC<SalariesViewProps> = ({
 
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                  استاد / ملازم منتخب کریں *
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                    استاد / ملازم منتخب کریں *
+                  </label>
+                  <InlineAdd kind="teacher" label="+ Naya Teacher" onCreated={(t) => handleTeacherChange(t.id)} />
+                </div>
                 <select
                   value={teacherId}
                   onChange={(e) => handleTeacherChange(Number(e.target.value))}
