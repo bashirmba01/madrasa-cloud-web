@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { getLocalTodayIso } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { InlineAdd } from '../common/InlineAdd';
 import { findClash, validatePeriodTimes, planBatchPeriods, classDisplayName } from '../../services/timetableEngine';
 import { TimetablePeriod } from '../../types';
 import { 
@@ -521,11 +522,11 @@ export const TimetableScheduleView: React.FC = () => {
                             : 'border-slate-200 dark:border-slate-700/60 hover:border-emerald-500/40'
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md text-[10px]">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pe-24">
+                          <span className="pill-nowrap font-mono font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md text-[10px]">
                             Period {p.periodNumber}
                           </span>
-                          <span className="text-[10px] text-slate-400 font-mono flex items-center gap-1">
+                          <span className="pill-nowrap text-[10px] text-slate-400 font-mono flex items-center gap-1">
                             <Clock className="w-3 h-3" />
                             {p.startTime} - {p.endTime}
                           </span>
@@ -620,9 +621,12 @@ export const TimetableScheduleView: React.FC = () => {
               <div className="flex-1 overflow-y-auto min-h-0 p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                    {isUrdu ? 'کلاس *' : 'Class *'}
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold">
+                      {isUrdu ? 'کلاس *' : 'Class *'}
+                    </label>
+                    <InlineAdd kind="class" label="+ Add Class" onCreated={(c) => setFormData({ ...formData, classId: c.id, className: c.name })} />
+                  </div>
                   <select
                     value={formData.classId}
                     onChange={e => {
@@ -643,9 +647,12 @@ export const TimetableScheduleView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
-                    {isUrdu ? 'استاد *' : 'Teacher *'}
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold">
+                      {isUrdu ? 'استاد *' : 'Teacher *'}
+                    </label>
+                    {!isTeacher && <InlineAdd kind="teacher" label="+ Add Teacher" onCreated={(t) => setFormData({ ...formData, teacherId: t.id, teacherName: t.fullName })} />}
+                  </div>
                   {isTeacher ? (
                     <div className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold flex items-center justify-between">
                       <span className="truncate">{currentTeacher?.fullName || currentUser?.fullName}</span>
@@ -680,11 +687,18 @@ export const TimetableScheduleView: React.FC = () => {
                 <input
                   type="text"
                   required
+                  list="timetable-subjects"
                   value={formData.subjectName}
                   onChange={e => setFormData({ ...formData, subjectName: e.target.value })}
                   placeholder={isUrdu ? 'مثلاً ریاضی، حفظ قرآن، فزکس، اردو' : 'e.g. Mathematics, Quran Hifz, Physics, English'}
                   className="w-full p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-bold"
                 />
+                <datalist id="timetable-subjects">
+                  {[...new Set(periods.map((p) => p.subjectName).filter(Boolean))].map((s) => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
+                <p className="text-[10px] text-slate-400 mt-1">{isUrdu ? 'موجودہ مضمون چنیں یا نیا نام لکھیں — نیا مضمون خود بن جائے گا۔' : 'Pick an existing subject or type a new name — it is added automatically.'}</p>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
