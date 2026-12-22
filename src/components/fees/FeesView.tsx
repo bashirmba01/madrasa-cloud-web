@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Student, StudentFee } from '../../types';
 import { dataService } from '../../services/dataService';
+import { InlineAdd } from '../common/InlineAdd';
 import { campusNameFor } from '../../services/campus';
 import {
   resolveFeePeriod,
@@ -603,10 +604,10 @@ export const FeesView: React.FC<FeesViewProps> = ({
       </div>
 
       {/* Mode Tabs */}
-      <div className="flex flex-wrap border-b border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 rounded-2xl p-2 gap-2 shadow-xs">
+      <div className="tab-scroll border-b border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 rounded-2xl p-2 gap-2 shadow-xs">
         <button
           onClick={() => setActiveFeeTab('paid')}
-          className={`flex-1 min-w-[160px] py-2.5 px-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
+          className={`flex-1 py-2.5 px-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
             activeFeeTab === 'paid'
               ? 'bg-emerald-600 text-white shadow-xs'
               : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800'
@@ -617,7 +618,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
         </button>
         <button
           onClick={() => setActiveFeeTab('pending')}
-          className={`flex-1 min-w-[180px] py-2.5 px-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
+          className={`flex-1 py-2.5 px-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
             activeFeeTab === 'pending'
               ? 'bg-amber-500 text-stone-950 shadow-xs'
               : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800'
@@ -628,7 +629,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
         </button>
         <button
           onClick={() => setActiveFeeTab('handover')}
-          className={`flex-1 min-w-[170px] py-2.5 px-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
+          className={`flex-1 py-2.5 px-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer ${
             activeFeeTab === 'handover'
               ? 'bg-teal-600 text-white shadow-xs'
               : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800'
@@ -729,14 +730,14 @@ export const FeesView: React.FC<FeesViewProps> = ({
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                 {filteredFees.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-0">
+                    <td colSpan={8} className="p-0"><div className="sticky left-0 w-[calc(100vw-2rem)] sm:w-auto">
                       <EmptyState
                         compact
                         title={language === 'en' ? 'No fee records for this period' : 'اس ماہ کوئی فیس ریکارڈ نہیں'}
                         description={language === 'en' ? 'Collected fees for the selected month will appear here. Try another period or collect a fee from Pending.' : 'منتخب ماہ کی وصول شدہ فیس یہاں ظاہر ہوگی۔ دوسرا ماہ دیکھیں یا زیرِ التواء سے فیس وصول کریں۔'}
                         secondaryLabel={search ? (language === 'en' ? 'Clear search' : 'تلاش صاف کریں') : undefined}
                         onSecondary={search ? () => setSearch('') : undefined}
-                      />
+                      /></div>
                     </td>
                   </tr>
                 ) : (
@@ -1037,7 +1038,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
               {/* Round-15 D3: Collect defaults to the currently selected
                   period (current month on first open) — shown and
                   changeable here, never silently January. */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-[3fr_2fr] gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
                     {language === 'en' ? 'Fee Month' : 'فیس کا مہینہ'}
@@ -1073,9 +1074,12 @@ export const FeesView: React.FC<FeesViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                  {t('StudentName')} *
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                    {t('StudentName')} *
+                  </label>
+                  <InlineAdd kind="student" label="+ Add New Student" onCreated={(s) => handleStudentChange(s.id)} />
+                </div>
                 <select
                   value={formStudentId}
                   onChange={(e) => handleStudentChange(Number(e.target.value))}
@@ -1113,7 +1117,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
                   paidNow: 0,
                 });
                 return (
-                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 space-y-1 tabular-nums">
+                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 space-y-1 tabular-nums [&>div>span:last-child]:shrink-0 [&>div>span:last-child]:whitespace-nowrap">
                     <div className="flex justify-between gap-4">
                       <span>{receiptLineLabel('gross')}</span>
                       <span>{formatCurrency(receipt.grossFee)}</span>
