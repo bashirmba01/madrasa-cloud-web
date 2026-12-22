@@ -773,11 +773,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span className="text-xl">📊</span>
+              <span className="p-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"><PieChart className="h-5 w-5" /></span>
               <div>
                 <h3 className="text-sm font-black text-stone-900 dark:text-white flex items-center gap-2">
                   <span>{isUrdu ? 'مکمل مالیاتی کھاتہ و فنانشل سمری (Master Financial Khata)' : 'Master School Financial & Khata Overview'}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-mono text-[10px] font-bold border border-emerald-500/30">
+                  <span className="pill-nowrap px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-mono text-[10px] font-bold border border-emerald-500/30">
                     Live Ledger
                   </span>
                 </h3>
@@ -864,7 +864,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="absolute -end-3 -bottom-3 w-16 h-16 bg-blue-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform" />
               <div className="flex items-center justify-between relative z-10">
                 <span className="text-xs font-bold text-stone-700 dark:text-stone-300 flex items-center gap-1.5">
-                  <span className="text-base">📦</span>
+                  <Package className="h-4 w-4 text-sky-500" />
                   <span>{isUrdu ? 'اسکول اسٹور مالیت' : 'Store Assets'}</span>
                 </span>
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/30">
@@ -892,7 +892,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="absolute -end-3 -bottom-3 w-16 h-16 bg-cyan-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform" />
               <div className="flex items-center justify-between relative z-10">
                 <span className="text-xs font-bold text-stone-700 dark:text-stone-300 flex items-center gap-1.5">
-                  <span className="text-base">📈</span>
+                  <TrendingUp className="h-4 w-4 text-rose-500" />
                   <span>{netSurplus < 0 ? (isUrdu ? 'خالص خسارہ (Deficit)' : 'Net Deficit') : (isUrdu ? 'خالص بچت (Surplus)' : 'Net Surplus')}</span>
                 </span>
                 <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${netSurplus < 0 ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30' : 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border-cyan-500/30'}`}>
@@ -920,7 +920,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="absolute -end-3 -bottom-3 w-16 h-16 bg-amber-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform" />
               <div className="flex items-center justify-between relative z-10">
                 <span className="text-xs font-bold text-stone-700 dark:text-stone-300 flex items-center gap-1.5">
-                  <span className="text-base">💸</span>
+                  <Receipt className="h-4 w-4 text-amber-500" />
                   <span>{isUrdu ? 'اسکول اخراجات' : 'Expenses'}</span>
                 </span>
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
@@ -948,7 +948,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="absolute -end-3 -bottom-3 w-16 h-16 bg-teal-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform" />
               <div className="flex items-center justify-between relative z-10">
                 <span className="text-xs font-bold text-stone-700 dark:text-stone-300 flex items-center gap-1.5">
-                  <span className="text-base">🏦</span>
+                  <Building2 className="h-4 w-4 text-teal-500" />
                   <span>{isUrdu ? 'بینک بیلنس و کیش' : 'Cash & Bank'}</span>
                 </span>
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-400 border border-teal-500/30">
@@ -974,7 +974,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-sm space-y-3">
               <div className="flex items-center justify-between border-b border-stone-100 dark:border-stone-800 pb-3">
                 <h3 className="text-sm font-bold text-stone-900 dark:text-white flex items-center gap-2">
-                  <span className="p-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">📊</span>
+                  <span className="p-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400"><Activity className="h-4 w-4" /></span>
                   {isUrdu ? '7 روزہ حاضری رجحان' : '7-Day Attendance Trend'}
                 </h3>
                 <button type="button" onClick={() => onNavigate('attendance')} className="text-[11px] font-bold text-emerald-600 dark:text-[#39FFC8] hover:underline cursor-pointer">
@@ -1002,7 +1002,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-sm space-y-3">
               <div className="flex items-center justify-between border-b border-stone-100 dark:border-stone-800 pb-3">
                 <h3 className="text-sm font-bold text-stone-900 dark:text-white flex items-center gap-2">
-                  <span className="p-1 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">🧾</span>
+                  <span className="p-1 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400"><Receipt className="h-4 w-4" /></span>
                   {isUrdu ? 'کلاس وار بقایا جات' : 'Class-wise Dues'}
                 </h3>
                 <button type="button" onClick={() => onNavigate('fees')} className="text-[11px] font-bold text-emerald-600 dark:text-[#39FFC8] hover:underline cursor-pointer">
@@ -1019,11 +1019,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* ─── DUAL-PANE ANALYTICS: 7-DAY TRAJECTORY (LEFT) + PERFORMANCE RADAR (RIGHT) ─── */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Left: 7-Day Fee Collection & Expense Trajectory (8 Cols) */}
-            <div className="lg:col-span-7 xl:col-span-8 p-5 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-sm flex flex-col justify-between space-y-3">
+            <div className="lg:col-span-7 xl:col-span-8 p-5 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-sm flex flex-col justify-start space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-100 dark:border-stone-800 pb-3">
                 <div>
                   <h3 className="text-sm font-bold text-stone-900 dark:text-white flex items-center gap-2">
-                    <span className="p-1 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">📈</span>
+                    <span className="p-1 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"><TrendingUp className="h-4 w-4" /></span>
                     <span>{isUrdu ? '7 روزہ فیس وصولی و مالیاتی ٹرینڈ گراف (Fee Collections & Expenses)' : '7-Day Fee Collection & Expense Trajectory'}</span>
                   </h3>
                   <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
