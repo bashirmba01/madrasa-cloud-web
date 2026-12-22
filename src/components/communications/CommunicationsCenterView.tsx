@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { InlineAdd } from '../common/InlineAdd';
 import { SchoolNotice, SmsAlertRecord, HomeworkDiaryEntry } from '../../types';
 import { createWhatsAppLink, getLocalTodayIso, toLocalIsoDate } from '../../utils/formatters';
 import {
@@ -339,7 +340,7 @@ export const CommunicationsCenterView: React.FC = () => {
           </div>
 
           {/* Sub-Tab Navigation Switcher */}
-          <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/10">
+          <div className="tab-scroll items-center gap-1.5 p-1.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/10 max-w-full">
             <button
               onClick={() => setActiveTab('notice_board')}
               className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
@@ -407,7 +408,7 @@ export const CommunicationsCenterView: React.FC = () => {
 
               <button
                 onClick={() => setIsNewNoticeModal(true)}
-                className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md cursor-pointer ml-auto sm:ml-0"
+                className="pill-nowrap px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md cursor-pointer ml-auto sm:ml-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {isEn ? 'Publish Circular' : 'نیا نوٹس جاری کریں'}
@@ -522,7 +523,7 @@ export const CommunicationsCenterView: React.FC = () => {
 
               <button
                 onClick={() => setIsSendSmsModal(true)}
-                className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md cursor-pointer ml-auto sm:ml-0"
+                className="pill-nowrap px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md cursor-pointer ml-auto sm:ml-0"
               >
                 <Send className="w-3.5 h-3.5" />
                 {isEn ? 'Dispatch SMS / WhatsApp' : 'نیا الرٹ بھیجیں'}
@@ -634,7 +635,7 @@ export const CommunicationsCenterView: React.FC = () => {
 
             <button
               onClick={() => setIsAddDiaryModal(true)}
-              className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md cursor-pointer ml-auto sm:ml-0"
+              className="pill-nowrap px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md cursor-pointer ml-auto sm:ml-0"
             >
               <Plus className="w-3.5 h-3.5" />
               {isEn ? 'Assign Class Homework' : 'نیا ہوم ورک درج کریں'}
@@ -967,7 +968,10 @@ export const CommunicationsCenterView: React.FC = () => {
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-stone-500 block mb-1">Select Class</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-stone-500 block">Select Class</label>
+                    <InlineAdd kind="class" label="+ Add Class" onCreated={(c) => setDiaryForm({ ...diaryForm, classId: c.id, className: c.name })} />
+                  </div>
                   <select
                     value={diaryForm.classId}
                     onChange={(e) => setDiaryForm({ ...diaryForm, classId: Number(e.target.value) })}
@@ -1008,7 +1012,10 @@ export const CommunicationsCenterView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-stone-500 block mb-1">Teacher</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-stone-500 block">Teacher</label>
+                    <InlineAdd kind="teacher" label="+ Add Teacher" onCreated={(t) => setDiaryForm({ ...diaryForm, teacherId: t.id, teacherName: t.fullName })} />
+                  </div>
                   <select
                     value={diaryForm.teacherId}
                     onChange={(e) => {
