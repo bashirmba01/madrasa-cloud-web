@@ -18,6 +18,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { Student, ClassItem, AttendanceRecord, AttendanceStatus, Role, Teacher, User } from '../../types';
+import { InlineAdd } from '../common/InlineAdd';
 import { dataService } from '../../services/dataService';
 import { toAssetUrl } from '../../utils/assets';
 import { EmptyState } from '../common/EmptyState';
@@ -462,11 +463,12 @@ ${instName}`;
         </div>
 
         {/* Admin Navigation View Toggle (Summary vs Sheet) */}
+        <div className="tab-scroll items-center gap-2 w-full sm:w-auto">
         {isAdmin && (
           <div className="flex items-center gap-1.5 bg-stone-100/90 dark:bg-emerald-950/40 p-1.5 rounded-2xl border border-stone-200/90 dark:border-emerald-800/50 backdrop-blur-md shadow-2xs">
             <button
               onClick={() => setViewMode('summary')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 cursor-pointer ${
                 viewMode === 'summary'
                   ? 'bg-gradient-to-r from-[#0A6B63] to-teal-600 text-white shadow-md dark:bg-gradient-to-r dark:from-emerald-950 dark:to-teal-900 dark:text-[#39FFC8] dark:border dark:border-[#39FFC8]/50 dark:shadow-[0_0_15px_rgba(57,255,200,0.3)]'
                   : 'text-stone-700 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-[#9CFFE3] hover:bg-white/60 dark:hover:bg-emerald-900/30'
@@ -476,7 +478,7 @@ ${instName}`;
             </button>
             <button
               onClick={() => setViewMode('sheet')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 cursor-pointer ${
                 viewMode === 'sheet'
                   ? 'bg-gradient-to-r from-[#0A6B63] to-teal-600 text-white shadow-md dark:bg-gradient-to-r dark:from-emerald-950 dark:to-teal-900 dark:text-[#39FFC8] dark:border dark:border-[#39FFC8]/50 dark:shadow-[0_0_15px_rgba(57,255,200,0.3)]'
                   : 'text-stone-700 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-[#9CFFE3] hover:bg-white/60 dark:hover:bg-emerald-900/30'
@@ -488,7 +490,7 @@ ${instName}`;
         )}
         <button
           onClick={() => setViewMode(viewMode === 'qr' ? (isAdmin ? 'summary' : 'sheet') : 'qr')}
-          className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+          className={`px-4 py-2.5 rounded-xl text-xs font-black whitespace-nowrap shrink-0 transition-all cursor-pointer border ${
             viewMode === 'qr'
               ? 'bg-emerald-600 text-white border-emerald-600 shadow-md'
               : 'bg-white dark:bg-stone-800 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50'
@@ -496,6 +498,7 @@ ${instName}`;
         >
           📷 {language === 'en' ? 'QR Scan' : 'QR اسکین'}
         </button>
+        </div>
       </div>
 
       {/* D22: weekend note for the selected date (marking stays allowed) */}
@@ -733,15 +736,15 @@ ${instName}`;
                       {/* Attendance Counters & Actions */}
                       <div className="flex items-center gap-3 sm:gap-4 flex-wrap lg:flex-nowrap justify-between lg:justify-end">
                         {/* KPI Badges */}
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="px-3 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-center min-w-[64px]">
+                        <div className="grid grid-cols-4 sm:grid-cols-4 items-stretch gap-2 w-full sm:w-auto">
+                          <div className="px-2 py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-center sm:min-w-[64px]">
                             <span className="text-[10px] font-semibold text-stone-500 block">{t('TotalStudents')}</span>
                             <span className="text-sm font-black text-stone-800 dark:text-stone-100">
                               {item.totalStudents}
                             </span>
                           </div>
 
-                          <div className="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-center min-w-[70px]">
+                          <div className="px-2 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-center sm:min-w-[70px]">
                             <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 block">
                               {t('Present')}
                             </span>
@@ -750,7 +753,7 @@ ${instName}`;
                             </span>
                           </div>
 
-                          <div className="px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-center min-w-[70px]">
+                          <div className="px-2 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-center sm:min-w-[70px]">
                             <span className="text-[10px] font-bold text-rose-700 dark:text-rose-300 block">
                               {t('Absent')}
                             </span>
@@ -769,8 +772,8 @@ ${instName}`;
                           )}
 
                           {item.rate !== null && (
-                            <div className="px-3 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-center min-w-[65px]">
-                              <span className="text-[10px] font-semibold text-teal-700 block">{t('AttendanceRate')}</span>
+                            <div className="px-2 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-center sm:min-w-[65px]">
+                              <span className="text-[9px] leading-tight font-semibold text-teal-700 block">{t('AttendanceRate')}</span>
                               <span className="text-sm font-black text-teal-800 dark:text-teal-200">
                                 {item.rate}%
                               </span>
@@ -782,7 +785,7 @@ ${instName}`;
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => handleOpenTeacherClassSheet(primaryClass?.id)}
-                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs transition-all active:scale-95 cursor-pointer"
                             title={t('ViewRegister')}
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
@@ -922,9 +925,12 @@ ${instName}`;
           {/* Filters & Selector Bar */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-xs">
             <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                {t('SelectClass')}:
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  {t('SelectClass')}:
+                </label>
+                <InlineAdd kind="class" label="+ Add New Class" onCreated={(c) => setSelectedClassId(c.id)} />
+              </div>
               <select
                 value={selectedClassId}
                 onChange={(e) => setSelectedClassId(Number(e.target.value))}
