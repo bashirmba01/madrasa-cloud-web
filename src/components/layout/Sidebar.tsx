@@ -202,7 +202,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {!collapsed && (
             <div className="min-w-0 flex-1">
-              <h1 className="text-sm font-black text-stone-900 dark:text-[#9CFFE3] line-clamp-1 leading-tight drop-shadow-xs">
+              <h1 className="text-[13px] font-black text-stone-900 dark:text-[#9CFFE3] line-clamp-2 leading-tight drop-shadow-xs" title={displayName}>
                 {displayName}
               </h1>
               <p className="text-[11px] font-bold text-stone-500 dark:text-emerald-300/80 line-clamp-1 mt-0.5 tracking-wide font-sans">
