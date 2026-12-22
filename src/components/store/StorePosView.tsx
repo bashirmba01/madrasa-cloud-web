@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { InlineAdd } from '../common/InlineAdd';
 import { StoreProduct, StoreCartItem, StoreSale } from '../../types';
 import { 
   ShoppingBag, Search, Plus, Minus, Trash2, Printer, 
@@ -54,7 +55,10 @@ export const StorePosView: React.FC = () => {
   const [activeReceipt, setActiveReceipt] = useState<StoreSale | null>(null);
   const [receiptFormat, setReceiptFormat] = useState<'80mm' | 'a4'>('80mm');
 
-  const categories = ['all', 'Uniform', 'Syllabus', 'Books', 'Stationery', 'Canteen'];
+  const [catTick, setCatTick] = useState(0);
+  void catTick;
+  const customStoreCategories: string[] = Array.isArray(dataService.getSettings().customStoreCategories) ? dataService.getSettings().customStoreCategories! : [];
+  const categories = ['all', 'Uniform', 'Syllabus', 'Books', 'Stationery', 'Canteen', ...customStoreCategories.filter((c) => !['Uniform', 'Syllabus', 'Books', 'Stationery', 'Canteen'].includes(c))];
 
   const filteredProducts = useMemo(() => {
     return products.filter(p => {
@@ -307,7 +311,7 @@ export const StorePosView: React.FC = () => {
               />
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1 sm:pb-0">
+            <div className="tab-scroll items-center gap-1.5 pb-1 sm:pb-0">
               {categories.map(cat => (
                 <button
                   key={cat}
@@ -613,9 +617,12 @@ export const StorePosView: React.FC = () => {
 
               {/* Optional Student Account Selector */}
               <div>
-                <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
-                  Link to Student / طالب علم کا انتخاب {paymentMethod === 'StudentAccount' ? '(Required for ledger debit *)' : '(Optional)'}
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-slate-700 dark:text-slate-300 font-bold">
+                    Link to Student / طالب علم کا انتخاب {paymentMethod === 'StudentAccount' ? '(Required for ledger debit *)' : '(Optional)'}
+                  </label>
+                  <InlineAdd kind="student" label="+ Add Student" onCreated={(s) => setSelectedStudentId(s.id)} />
+                </div>
                 <select
                   value={selectedStudentId}
                   onChange={e => setSelectedStudentId(e.target.value ? Number(e.target.value) : '')}
@@ -779,7 +786,10 @@ export const StorePosView: React.FC = () => {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Category</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-bold text-slate-700 dark:text-slate-300">Category</label>
+                    <InlineAdd kind="category" settingsKey="customStoreCategories" label="+ Add Category" onCreated={(c) => { setCatTick((t) => t + 1); setNewProdForm({ ...newProdForm, category: c.name }); }} />
+                  </div>
                   <select
                     value={newProdForm.category}
                     onChange={e => setNewProdForm({ ...newProdForm, category: e.target.value as any })}
@@ -790,6 +800,9 @@ export const StorePosView: React.FC = () => {
                     <option value="Uniform">Uniform</option>
                     <option value="Stationery">Stationery</option>
                     <option value="Canteen">Canteen</option>
+                    {customStoreCategories.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
