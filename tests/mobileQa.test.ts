@@ -62,9 +62,9 @@ describe('sticky actions column', () => {
 });
 
 describe('40px tap targets', () => {
-  it('student row actions are 40px grid buttons', () => {
+  it('student row actions are 40px one-row buttons (UI sweep 2026-12-22: no 2x2 stack)', () => {
     const src = read('src/components/students/StudentsView.tsx');
-    expect(src).toContain('grid grid-cols-2 gap-1.5 w-[92px]');
+    expect(src).toContain('flex flex-nowrap items-center justify-end gap-1.5');
     expect(src).toContain('min-h-[40px] min-w-[40px]');
   });
 
