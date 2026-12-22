@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ClassItem, Student } from '../../types';
 import { dataService } from '../../services/dataService';
+import { InlineAdd } from '../common/InlineAdd';
 import {
   buildDefaulterReport,
   buildExamAnalytics,
@@ -310,7 +311,7 @@ export const AdvancedCenterView: React.FC<AdvancedCenterViewProps> = ({ students
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="tab-scroll gap-2">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -493,6 +494,7 @@ export const AdvancedCenterView: React.FC<AdvancedCenterViewProps> = ({ students
                 <option key={e.id} value={e.id}>{e.name} ({e.examType})</option>
               ))}
             </select>
+            <InlineAdd kind="exam" label="+ Add Exam" onCreated={(ex) => { setRefreshTick((t) => t + 1); setExamId(ex.id); }} />
             {analytics && (
               <div className="text-xs font-bold text-stone-600 dark:text-stone-300">
                 {isEn ? 'Average' : 'اوسط'} {analytics.overall.avgPct}% · {isEn ? 'Pass' : 'پاس'} {analytics.overall.passPct}% · {analytics.overall.students} {isEn ? 'students' : 'طلباء'}
@@ -604,6 +606,7 @@ export const AdvancedCenterView: React.FC<AdvancedCenterViewProps> = ({ students
                   {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </label>
+              <InlineAdd kind="class" label="+ Add Class" onCreated={(c) => setPromoClassId(c.id)} />
               <label className="text-xs font-bold text-stone-600 dark:text-stone-300">
                 {isEn ? 'Pass Threshold %' : 'پاس حد %'}
                 <input type="number" min={0} max={100} value={passThreshold} onChange={(e) => setPassThreshold(Number(e.target.value))} className="mt-1 block w-24 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-xs" />
@@ -756,6 +759,7 @@ export const AdvancedCenterView: React.FC<AdvancedCenterViewProps> = ({ students
                   {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </label>
+              <InlineAdd kind="class" label="+ Add Class" onCreated={(c) => setBulkClassId(c.id)} />
               <label className="text-xs font-bold text-stone-600 dark:text-stone-300">
                 {isEn ? 'Concession %' : 'رعایت %'}
                 <input type="number" min={0} max={100} value={bulkPct} onChange={(e) => setBulkPct(Number(e.target.value))} className="mt-1 block w-24 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-xs" />
