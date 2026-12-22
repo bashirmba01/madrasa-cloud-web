@@ -15,6 +15,7 @@ import { formatCurrency, generateReceiptNo, getLocalTodayIso } from '../../utils
 import { summarizeTransactions, validateTransactionForm } from '../../utils/financialSummary';
 import { useLanguage } from '../../context/LanguageContext';
 import { dataService } from '../../services/dataService';
+import { InlineAdd } from '../common/InlineAdd';
 
 interface AccountsViewProps {
   transactions: Transaction[];
@@ -33,10 +34,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const [filterType, setFilterType] = useState<'All' | 'Income' | 'Expense'>('All');
   const [search, setSearch] = useState<string>('');
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [catTick, setCatTick] = useState(0);
+  void catTick;
+  const customCategories: string[] = Array.isArray(settings.customAccountCategories) ? settings.customAccountCategories : [];
 
   const incomeCategories = useMemo(() => {
     if (enableDonations) {
-      return ['Donation (Chanda)', 'Zakat', 'Sadqa', 'Fitrana', 'Student Fee', 'Other Income'];
+      return ['Donation (Chanda)', 'Zakat', 'Sadqa', 'Fitrana', 'Student Fee', 'Other Income', ...customCategories];
     }
     return [
       'Student Tuition Fee',
@@ -46,8 +50,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       'Canteen / Store Income',
       'Transport Fee',
       'Other Educational Income',
+      ...customCategories,
     ];
-  }, [enableDonations]);
+  }, [enableDonations, catTick]);
 
   const expenseCategories = [
     'Staff Salaries',
@@ -57,6 +62,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     'Lab & Sports Equipment',
     'Events & Functions',
     'Other Expenses',
+    ...customCategories,
   ];
 
   // Form State
@@ -328,9 +334,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
-                    {isEn ? 'Category *' : 'مد / کیٹیگری *'}
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                      {isEn ? 'Category *' : 'مد / کیٹیگری *'}
+                    </label>
+                    <InlineAdd kind="category" label="+ Add Category" onCreated={(c) => { setCatTick((t) => t + 1); setFormCategory(c.name); }} />
+                  </div>
                   <select
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
