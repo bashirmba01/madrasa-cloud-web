@@ -223,6 +223,9 @@ class SchoolSaasSubscriptionService {
   }
 
   public async syncSaasDomainStatus(): Promise<{ online: boolean; updated?: boolean }> {
+    // Recovery-key gate open: background/interval sync must not unlock
+    // (and unmount the key screen) before the user saves the key.
+    if (this.recoveryGatePending) return { online: true, updated: false };
     if (!isCloudSaasMode() || typeof navigator === 'undefined' || !navigator.onLine) {
       return { online: false };
     }
@@ -295,7 +298,7 @@ class SchoolSaasSubscriptionService {
     }
   }
 
-  public async startTrial(clientName?: string): Promise<{ success: boolean; message: string }> {
+  public async startTrial(clientName?: string): Promise<{ success: boolean; message: string; recoveryKey?: string }> {
     const domain = getTenantDomain();
     try {
       const res = await fetch(apiUrl('/api/saas/start-trial'), {
@@ -312,8 +315,12 @@ class SchoolSaasSubscriptionService {
       if (!res.ok || !data.ok) {
         return { success: false, message: data.message || 'Trial cannot be started for this domain.' };
       }
-      await this.syncSaasDomainStatus();
-      return { success: true, message: data.message || '1-Month (30-Day) Free Web Trial activated!' };
+      // Recovery-key gate: when the server mints a one-time key, do NOT
+      // sync/unlock yet — the caller must show the gated key screen first
+      // and sync on proceed, else this screen unmounts before it is read.
+      if (data.recoveryKey) this.recoveryGatePending = true;
+      else await this.syncSaasDomainStatus();
+      return { success: true, message: data.message || '1-Month (30-Day) Free Web Trial activated!', recoveryKey: data.recoveryKey || undefined };
     } catch {
       return { success: false, message: 'Server unreachable. Please try again in a few seconds.' };
     }
@@ -404,6 +411,63 @@ class SchoolSaasSubscriptionService {
       };
     } catch {
       return { verified: false, message: 'Unable to verify OTP offline.' };
+    }
+  }
+
+  /**
+   * Password reset via recovery: the backend ROTATES the recovery key
+   * and returns the new one once — callers must show it on the gated
+   * screen before completing login (discarding it strands the admin).
+   */
+  public async updatePasswordWithRecovery(params: {
+    username: string;
+    newPassword: string;
+    recoveryToken?: string;
+  }): Promise<{ ok: boolean; message?: string; recoveryKey?: string }> {
+    try {
+      const res = await fetch(apiUrl('/api/saas/update-tenant-password'), {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          domain: getTenantDomain(),
+          username: params.username,
+          newPassword: params.newPassword,
+          ...(params.recoveryToken ? { recoveryToken: params.recoveryToken } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      return { ok: !!res.ok && !!data?.ok, message: data?.message, recoveryKey: data?.recoveryKey || undefined };
+    } catch {
+      return { ok: false, message: 'Unable to reach cloud authentication server.' };
+    }
+  }
+
+  /**
+   * Self-service recovery-key rotation (Settings, admin only). Server
+   * stores only the hash, so the existing key can never be re-shown;
+   * username+password re-entry mints a NEW key, old one dies.
+   */
+  private recoveryGatePending = false;
+
+  /** Called by the gated key screen's proceed button before sync/unlock. */
+  public clearRecoveryGate(): void {
+    this.recoveryGatePending = false;
+  }
+
+  public async rotateRecoveryKey(username: string, password: string): Promise<{ success: boolean; message: string; recoveryKey?: string }> {
+    try {
+      const res = await fetch(apiUrl('/api/saas/rotate-recovery-key'), {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ domain: getTenantDomain(), username: username.trim().toLowerCase(), password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.recoveryKey) {
+        return { success: false, message: data?.message || data?.error || 'Recovery Key nahi ban saki — username/password check karein' };
+      }
+      return { success: true, message: data.message || 'Nayi Recovery Key ban gayi hai', recoveryKey: data.recoveryKey };
+    } catch {
+      return { success: false, message: 'Server se rabta nahi ho saka — dobara koshish karein' };
     }
   }
 }
