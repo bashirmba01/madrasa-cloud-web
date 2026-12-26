@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { SchoolSubscriptionHealth, saasSubscriptionService } from '../../services/saasSubscriptionService';
 import { useLanguage } from '../../context/LanguageContext';
+import { RecoveryKeyGateOverlay } from './RecoveryKeyGate';
 
 interface SaasSubscriptionLockScreenProps {
   health: SchoolSubscriptionHealth;
@@ -41,8 +42,10 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
   const [statusMsg, setStatusMsg] = useState<{ success?: boolean; message?: string } | null>(null);
   const [isActivating, setIsActivating] = useState(false);
   const [copiedDomain, setCopiedDomain] = useState(false);
+  const [pendingRecoveryKey, setPendingRecoveryKey] = useState('');
 
   useEffect(() => {
+    if (pendingRecoveryKey) return; // key gate open: never auto-unlock past it
     const sync = () => {
       saasSubscriptionService.syncSaasDomainStatus().then((r) => {
         if (r?.updated) onRefresh();
@@ -50,7 +53,7 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
     };
     const timer = setInterval(sync, 15000);
     return () => clearInterval(timer);
-  }, [onRefresh]);
+  }, [onRefresh, pendingRecoveryKey]);
 
   const whatsappUrl = `https://wa.me/923037700067?text=${encodeURIComponent(
     `Assalam-o-Alaikum MBA Software Hub, I want to activate/renew our Cloud School & University ERP Portal:\n\n` +
@@ -84,10 +87,29 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
     const res = await saasSubscriptionService.startTrial(instituteName || health.clientName);
     setStatusMsg({ success: res.success, message: res.message });
     setIsActivating(false);
-    if (res.success) {
+    if (res.success && res.recoveryKey) {
+      // One-time key: gated screen BEFORE entering the portal.
+      setPendingRecoveryKey(res.recoveryKey);
+    } else if (res.success) {
       setTimeout(() => onRefresh(), 800);
     }
   };
+
+  if (pendingRecoveryKey) {
+    return (
+      <RecoveryKeyGateOverlay
+        recoveryKey={pendingRecoveryKey}
+        heading="Aap ki Recovery Key"
+        proceedLabel="Portal Mein Jayein"
+        onProceed={async () => {
+          setPendingRecoveryKey('');
+          saasSubscriptionService.clearRecoveryGate();
+          await saasSubscriptionService.syncSaasDomainStatus();
+          onRefresh();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="preserve-dark fixed inset-0 z-50 bg-slate-950 flex items-center justify-center p-4 overflow-y-auto text-white select-none">
