@@ -72,6 +72,8 @@ import {
 } from '../../utils/currency';
 import { LOGIN_THEME_PRESETS, LoginHeroPresetId, resolveLoginTheme } from '../../utils/loginTheme';
 import { authHeaders, getTenantDomain } from '../../utils/apiConfig';
+import { saasSubscriptionService } from '../../services/saasSubscriptionService';
+import { RecoveryKeyGateOverlay, RecoveryKeySettingsCard } from '../auth/RecoveryKeyGate';
 import { SlipHeader } from '../print/SlipHeader';
 import { resolveSidebarBg, sidebarWatermarkOpacity, clampSidebarBgVisibility } from '../../utils/sidebarBg';
 
@@ -398,6 +400,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [show2faSecrets, setShow2faSecrets] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [credSuccessMsg, setCredSuccessMsg] = useState('');
+  const [rotatedRecoveryKey, setRotatedRecoveryKey] = useState('');
 
   // Staff PIN quick-login management (Admin only; Settings is admin-gated)
   const [staffPinList, setStaffPinList] = useState(() => dataService.getStaffPinStatus());
@@ -737,7 +740,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             username: adminUsername.trim().toLowerCase(),
             newPassword: newAdminPassword.trim(),
           }),
-        }).catch(() => {});
+        })
+          .then((r) => r.json().catch(() => ({})))
+          .then((d) => { if (d?.recoveryKey) setRotatedRecoveryKey(d.recoveryKey); })
+          .catch(() => {});
       }
       setCredSuccessMsg(res.message);
       if (res.user && onUpdateCurrentUser) {
@@ -3646,6 +3652,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Recovery Key card (admin only): hash-only on server, rotate with re-entry */}
+            <RecoveryKeySettingsCard
+              isAdmin={currentUser?.role === 'admin'}
+              defaultUsername={dataService.getAdminUser().username || 'admin'}
+              onRotate={(u, p) => saasSubscriptionService.rotateRecoveryKey(u, p)}
+            />
+            {rotatedRecoveryKey && (
+              <RecoveryKeyGateOverlay
+                recoveryKey={rotatedRecoveryKey}
+                heading="Aap ki Nayi Recovery Key"
+                proceedLabel="Band Karein"
+                onProceed={() => setRotatedRecoveryKey('')}
+              />
+            )}
 
             {/* Staff PIN Quick Login Card (tile + keypad login) */}
             <div className="p-5 rounded-2xl bg-gradient-to-br from-stone-50 to-emerald-50/40 dark:from-stone-800/80 dark:to-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/60 shadow-xs space-y-4">
