@@ -26,6 +26,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { Language } from '../../i18n/translations';
 import { resolveLoginTheme } from '../../utils/loginTheme';
 import { verifyErrorMessage, verifyTenantLoginWithRetry } from '../../utils/cloudLogin';
+import { RecoveryKeyGateOverlay } from './RecoveryKeyGate';
 
 interface LoginViewProps {
   settings: MadrasaSettings;
@@ -100,6 +101,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
   const [recoveryMsg, setRecoveryMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [showRecoveryInput, setShowRecoveryInput] = useState(false);
+  const [pendingRecoveryKey, setPendingRecoveryKey] = useState<{ key: string; proceed: () => void } | null>(null);
 
   const handleOpenRecovery = () => {
     setShowRecovery(true);
@@ -162,7 +164,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     }
   };
 
-  const handleResetAdminPassword = (e: React.FormEvent) => {
+  const handleResetAdminPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recoveryVerified) return;
     const adminUser = dataService.getAdminUser();
@@ -176,17 +178,29 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
       setRecoveryMsg({ ok: false, text: isEn ? res.message : 'پاس ورڈ محفوظ کرنے میں ناکامی۔' });
       return;
     }
-    fetch(`${CLOUD_BACKEND_URL}/api/saas/update-tenant-password`, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ domain: getTenantDomain(), username: adminUser.username, newPassword: cleanPwd, recoveryToken }),
-    }).catch(() => {});
-    setSelectedRole('admin');
-    setUsername(adminUser.username);
-    setPassword(cleanPwd);
-    setRecoveryToken('');
-    setShowRecovery(false);
-    setErrorMessage('');
+    // Await the cloud update: it ROTATES the recovery key and returns
+    // the new one once. Fire-and-forget discarded it, stranding the
+    // admin on the next forgotten password.
+    setRecoveryBusy(true);
+    const cloudRes = await saasSubscriptionService.updatePasswordWithRecovery({
+      username: adminUser.username,
+      newPassword: cleanPwd,
+      recoveryToken,
+    });
+    setRecoveryBusy(false);
+    const finishReset = () => {
+      setSelectedRole('admin');
+      setUsername(adminUser.username);
+      setPassword(cleanPwd);
+      setRecoveryToken('');
+      setShowRecovery(false);
+      setErrorMessage('');
+    };
+    if (cloudRes.recoveryKey) {
+      setPendingRecoveryKey({ key: cloudRes.recoveryKey, proceed: finishReset });
+    } else {
+      finishReset();
+    }
   };
 
   const [recoveryToken, setRecoveryToken] = useState<string>('');
@@ -499,6 +513,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
     : (settings.addressUr || settings.address || 'مرکزی کیمپس');
   const theme = resolveLoginTheme(settings, isEn);
   const isLocalDev = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  if (pendingRecoveryKey) {
+    return (
+      <RecoveryKeyGateOverlay
+        recoveryKey={pendingRecoveryKey.key}
+        heading="Aap ki Nayi Recovery Key"
+        proceedLabel="Login Par Jayein"
+        onProceed={() => { const p = pendingRecoveryKey.proceed; setPendingRecoveryKey(null); p(); }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center p-3 sm:p-6 bg-gradient-to-br from-stone-100 via-emerald-50 to-stone-200 dark:from-slate-950 dark:via-slate-900 dark:to-stone-950 text-stone-900 dark:text-stone-100 font-sans">
