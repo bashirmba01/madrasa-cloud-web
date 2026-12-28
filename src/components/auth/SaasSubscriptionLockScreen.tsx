@@ -18,6 +18,8 @@ import {
 import { SchoolSubscriptionHealth, saasSubscriptionService } from '../../services/saasSubscriptionService';
 import { useLanguage } from '../../context/LanguageContext';
 import { RecoveryKeyGateOverlay } from './RecoveryKeyGate';
+import { classifyKey, isSameDomain, shopFoundConfirmText, switchToTenantDomain, type ResolvedShop } from '../../utils/keyResolve';
+import { getTenantDomain } from '../../utils/apiConfig';
 
 interface SaasSubscriptionLockScreenProps {
   health: SchoolSubscriptionHealth;
@@ -43,6 +45,7 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
   const [isActivating, setIsActivating] = useState(false);
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [pendingRecoveryKey, setPendingRecoveryKey] = useState('');
+  const [pendingResolve, setPendingResolve] = useState<ResolvedShop | null>(null);
 
   useEffect(() => {
     if (pendingRecoveryKey) return; // key gate open: never auto-unlock past it
@@ -73,10 +76,42 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
     if (!activationKey.trim()) return;
     setIsActivating(true);
     setStatusMsg(null);
-    const res = await saasSubscriptionService.activateKey(activationKey, instituteName || health.clientName);
+    // License key: pehle shop resolve karke confirm dikhao. Sahi key
+    // ghalat domain par dalne se "key ghalat hai" nahi aana chahiye —
+    // key apni shop khud bata deti hai, domain likhna lazmi nahi.
+    if (classifyKey(activationKey) === 'license' && !pendingResolve) {
+      const shop = await saasSubscriptionService.resolveLicenseKey(activationKey);
+      if (shop.found && shop.domain) {
+        setPendingResolve(shop);
+        setIsActivating(false);
+        return;
+      }
+      if (!shop.unreachable) {
+        setStatusMsg({ success: false, message: shop.message });
+        setIsActivating(false);
+        return;
+      }
+      // Resolve nahi ho saka: seedha activate try karo, server auto-detect karega.
+    }
+    const resolvedDomain = pendingResolve?.domain;
+    setPendingResolve(null);
+    const res = await saasSubscriptionService.activateKey(
+      activationKey,
+      pendingResolve?.shopName || instituteName || health.clientName,
+      resolvedDomain
+    );
     setStatusMsg({ success: res.success, message: res.message });
     setIsActivating(false);
-    if (res.success) {
+    if (res.success && res.domain && !isSameDomain(res.domain, getTenantDomain())) {
+      // Key doosri shop ki thi aur wahi activate hui — user ko sahi
+      // shop par le jao.
+      setTimeout(() => {
+        switchToTenantDomain(res.domain as string, {
+          tenantStorageKey: 'mba_school_tenant',
+          flash: `License activate ho gaya — Shop mil gayi: ${res.shopName || res.domain} (${res.domain}). Yahan login karein.`,
+        });
+      }, 900);
+    } else if (res.success) {
       setTimeout(() => onRefresh(), 800);
     }
   };
@@ -238,7 +273,7 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
             <input
               type="text"
               value={activationKey}
-              onChange={(e) => setActivationKey(e.target.value)}
+              onChange={(e) => { setActivationKey(e.target.value); setPendingResolve(null); }}
               placeholder="MBA-SAAS-SCH-..."
               className="flex-1 bg-slate-950 border border-slate-700 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs font-mono text-white uppercase focus:outline-none"
             />
@@ -250,6 +285,32 @@ export const SaasSubscriptionLockScreen: React.FC<SaasSubscriptionLockScreenProp
               {tr('Activate', 'فعال کریں')}
             </button>
           </div>
+          <p className="text-[11px] text-slate-400">
+            Domain likhne ki zaroorat nahi — license key se aap ki shop khud mil jayegi.
+          </p>
+          {pendingResolve && (
+            <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-2">
+              <p className="text-xs font-bold text-emerald-300">
+                {shopFoundConfirmText(pendingResolve, getTenantDomain())}
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={isActivating}
+                  className="flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-50"
+                >
+                  Haan, Aage Barhein — Activate Karein
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingResolve(null)}
+                  className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer"
+                >
+                  Nahi, Key Dobara Check Karoon Ga
+                </button>
+              </div>
+            </div>
+          )}
           {statusMsg && (
             <div
               className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
