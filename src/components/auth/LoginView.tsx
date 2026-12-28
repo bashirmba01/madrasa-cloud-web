@@ -27,6 +27,7 @@ import { Language } from '../../i18n/translations';
 import { resolveLoginTheme } from '../../utils/loginTheme';
 import { verifyErrorMessage, verifyTenantLoginWithRetry } from '../../utils/cloudLogin';
 import { RecoveryKeyGateOverlay } from './RecoveryKeyGate';
+import { classifyKey, consumeTenantFlash, isSameDomain, normalizeDomain, serverMessage, shopFoundConfirmText, switchToTenantDomain, type ResolvedShop } from '../../utils/keyResolve';
 
 interface LoginViewProps {
   settings: MadrasaSettings;
@@ -102,10 +103,30 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [showRecoveryInput, setShowRecoveryInput] = useState(false);
   const [pendingRecoveryKey, setPendingRecoveryKey] = useState<{ key: string; proceed: () => void } | null>(null);
+  // Key/domain UX (2026-12-28): license key par domain optional + shop
+  // confirm; recovery key par domain lazmi; login par needsDomain aye
+  // to hi domain field dikhao.
+  const [recoveryDomain, setRecoveryDomain] = useState('');
+  const [showRecoveryDomain, setShowRecoveryDomain] = useState(false);
+  const [pendingResolve, setPendingResolve] = useState<{ shop: ResolvedShop; key: string } | null>(null);
+  const [recoveryResolvedDomain, setRecoveryResolvedDomain] = useState('');
+  const [loginDomain, setLoginDomain] = useState('');
+  const [showLoginDomain, setShowLoginDomain] = useState(false);
+  const [loginNotice, setLoginNotice] = useState('');
+  React.useEffect(() => {
+    const { flash, username: prefill } = consumeTenantFlash();
+    if (flash) setLoginNotice(flash);
+    if (prefill) setUsername(prefill);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleOpenRecovery = () => {
     setShowRecovery(true);
     setRecoveryInput('');
+    setRecoveryDomain(getTenantDomain());
+    setShowRecoveryDomain(false);
+    setPendingResolve(null);
+    setRecoveryResolvedDomain('');
     setRecoveryVerified(false);
     setRecoveryOtpSent(false);
     setRecoveryOtpCode('');
@@ -148,19 +169,65 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
       return;
     }
 
-    const res = await saasSubscriptionService.verifyRecoveryKey(val);
-    setRecoveryBusy(false);
-    if (res.verified) {
-      if (res.recoveryToken) setRecoveryToken(res.recoveryToken);
-      setRecoveryVerified(true);
-      setRecoveryMsg({ ok: true, text: isEn ? res.message : 'لائسنس / ریکوری کی تصدیق ہو گئی! اب نیا پاس ورڈ سیٹ کریں۔' });
-    } else {
-      setRecoveryMsg({
-        ok: false,
-        text: isEn
-          ? 'Verification failed. Please check your Cloud License Key or Recovery Key, or request an Email OTP.'
-          : 'تصدیق ناکام رہی۔ اپنا کلاؤڈ لائسنس کی یا ریکوری کی چیک کریں، یا ای میل OTP استعمال کریں۔',
+    // License key (MBA-SAAS-): pehle shop resolve karke confirm dikhao —
+    // sahi key ghalat domain par "key ghalat hai" nahi kehna.
+    if (classifyKey(val) === 'license' && !pendingResolve) {
+      const shop = await saasSubscriptionService.resolveLicenseKey(val);
+      setRecoveryBusy(false);
+      if (shop.found && shop.domain) {
+        setPendingResolve({ shop, key: val });
+        setRecoveryMsg({ ok: true, text: shopFoundConfirmText(shop, getTenantDomain()) });
+        return;
+      }
+      if (!shop.unreachable) {
+        setRecoveryMsg({ ok: false, text: shop.message });
+        return;
+      }
+      // Resolve server tak nahi pahuncha: seedha verify try karo,
+      // server khud shop auto-detect kar lega.
+      setRecoveryBusy(true);
+    }
+
+    const resolvedDomain = pendingResolve?.shop.domain;
+    // Doosri shop ki key hai to password usi shop par badalna hai —
+    // user ko sahi shop par le jao, wahan key dobara dalegi (key
+    // kabhi store nahi hoti).
+    if (resolvedDomain && !isSameDomain(resolvedDomain, getTenantDomain())) {
+      switchToTenantDomain(resolvedDomain, {
+        tenantStorageKey: 'mba_school_tenant',
+        flash: `Shop mil gayi: ${pendingResolve?.shop.shopName || resolvedDomain} (${resolvedDomain}) — ab yahan apni license key dobara dal kar password reset karein.`,
       });
+      return;
+    }
+
+    const kind = classifyKey(val);
+    if (kind === 'recovery' && !normalizeDomain(recoveryDomain)) {
+      setRecoveryBusy(false);
+      setShowRecoveryDomain(true);
+      setRecoveryMsg({ ok: false, text: 'Recovery Key ke liye apni shop ka domain lazmi likhein (masalan: aapkidukan.mbasofthub.com).' });
+      return;
+    }
+    const res = await saasSubscriptionService.verifyRecoveryKey(
+      val,
+      resolvedDomain || (kind === 'recovery' ? recoveryDomain : undefined)
+    );
+    setRecoveryBusy(false);
+    setPendingResolve(null);
+    if (res.verified) {
+      if (res.domain && !isSameDomain(res.domain, getTenantDomain())) {
+        switchToTenantDomain(res.domain, {
+          tenantStorageKey: 'mba_school_tenant',
+          flash: `Shop mil gayi: ${res.shopName || res.domain} (${res.domain}) — ab yahan apni key dobara dal kar password reset karein.`,
+        });
+        return;
+      }
+      if (res.recoveryToken) setRecoveryToken(res.recoveryToken);
+      setRecoveryResolvedDomain(res.domain || resolvedDomain || '');
+      setRecoveryVerified(true);
+      setRecoveryMsg({ ok: true, text: res.message });
+    } else {
+      if (res.needsDomain) setShowRecoveryDomain(true);
+      setRecoveryMsg({ ok: false, text: res.message });
     }
   };
 
@@ -186,6 +253,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
       username: adminUser.username,
       newPassword: cleanPwd,
       recoveryToken,
+      domain: recoveryResolvedDomain || undefined,
     });
     setRecoveryBusy(false);
     const finishReset = () => {
@@ -331,11 +399,28 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
           return;
         }
         if (!user && selectedRole === 'admin') {
+          // Domain optional: pehle username+password se shop auto-detect;
+          // needsDomain aye to domain field dikha kar dobara mango.
           const verify = await verifyTenantLoginWithRetry(fetch as any, `${CLOUD_BACKEND_URL}/api/saas/verify-tenant-login`, {
-            domain: getTenantDomain(),
+            ...(showLoginDomain && normalizeDomain(loginDomain) ? { domain: normalizeDomain(loginDomain) } : {}),
             username: username.trim(),
             password: password.trim(),
+            productCode: 'SCH',
           });
+          if (verify.outcome === 'needs_domain') {
+            setShowLoginDomain(true);
+            setErrorMessage(serverMessage(verify.data, 'Ye username ek se zyada shop par hai — apni shop ka domain likh kar dobara login karein.'));
+            return;
+          }
+          if (verify.outcome === 'authenticated' && verify.data?.domain && !isSameDomain(verify.data.domain, getTenantDomain())) {
+            // Sahi login, ghalat shop ka page: user ko us ki shop par le jao.
+            switchToTenantDomain(verify.data.domain, {
+              tenantStorageKey: 'mba_school_tenant',
+              flash: `Shop mil gayi: ${verify.data.shopName || verify.data.domain} (${normalizeDomain(verify.data.domain)}) — yahan apna password dal kar login karein.`,
+              username: username.trim(),
+            });
+            return;
+          }
           if (verify.outcome === 'authenticated') {
             const d = verify.data;
             captureTenantToken(d);
@@ -380,6 +465,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
             // instead of blaming the credentials.
             setErrorMessage(verifyErrorMessage(verify.outcome, isEn));
             return;
+          } else if (verify.data?.message) {
+            // Server ka Roman Urdu message — generic angrezi nahi.
+            setErrorMessage(serverMessage(verify.data, 'Login nahi ho saka — username aur password dobara check karein.'));
+            return;
           }
         }
       }
@@ -417,6 +506,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
             domain: getTenantDomain(),
             username: username.trim(),
             password: password.trim(),
+            productCode: 'SCH',
           });
           if (verify.outcome === 'authenticated' && captureTenantToken(verify.data)) {
             dataService.retryCloudSyncAfterLogin().catch(() => {});
@@ -806,6 +896,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                 {errorMessage}
               </div>
             )}
+            {loginNotice && (
+              <div className="mt-3 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-bold animate-in fade-in text-center">
+                {loginNotice}
+              </div>
+            )}
 
             {/* STEP: FORCED PASSWORD CHANGE (seeded/default accounts) */}
             {step === 'changePassword' ? (
@@ -1089,6 +1184,25 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                   </div>
                 )}
 
+                {showLoginDomain && (
+                  <div>
+                    <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                      Apni Shop Ka Domain (lazmi)
+                    </label>
+                    <input
+                      type="text"
+                      autoComplete="off"
+                      value={loginDomain}
+                      onChange={(e) => setLoginDomain(e.target.value)}
+                      placeholder="aapkidukan.mbasofthub.com"
+                      className="w-full text-xs font-semibold bg-stone-50 dark:bg-stone-800 border border-amber-400 dark:border-amber-600 rounded-xl px-3 py-2.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-[#0A6B63] font-mono"
+                    />
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
+                      Ye username ek se zyada shop par hai, is liye apni shop ka domain likhna lazmi hai.
+                    </p>
+                  </div>
+                )}
+
                 {/* Sign In Button */}
                 <button
                   type="submit"
@@ -1254,7 +1368,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                     disabled={recoveryOtpSent}
                     autoComplete="off"
                     value={recoveryInput}
-                    onChange={(e) => setRecoveryInput(e.target.value)}
+                    onChange={(e) => { setRecoveryInput(e.target.value); setPendingResolve(null); }}
                     placeholder={isEn ? 'Enter MBA-REC-... or MBA-SAAS-... key or Email' : 'MBA-REC-... / MBA-SAAS-... یا رجسٹرڈ ای میل'}
                     className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl px-3 pe-10 py-2 text-stone-900 dark:text-stone-100 font-mono"
                   />
@@ -1267,6 +1381,47 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess }
                     {showRecoveryInput ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                {(showRecoveryDomain || classifyKey(recoveryInput) === 'recovery') && !recoveryOtpSent && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-stone-700 dark:text-stone-300 mb-1">
+                      Apni Shop Ka Domain (Recovery Key ke liye lazmi)
+                    </label>
+                    <input
+                      type="text"
+                      autoComplete="off"
+                      value={recoveryDomain}
+                      onChange={(e) => setRecoveryDomain(e.target.value)}
+                      placeholder="aapkidukan.mbasofthub.com"
+                      className="w-full bg-stone-50 dark:bg-stone-800 border border-amber-400 dark:border-amber-600 rounded-xl px-3 py-2 text-stone-900 dark:text-stone-100 font-mono"
+                    />
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">
+                      License Key (MBA-SAAS-) par domain ki zaroorat nahi — shop khud mil jati hai. Recovery Key (MBA-REC-) par domain lazmi hai.
+                    </p>
+                  </div>
+                )}
+                {pendingResolve && (
+                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 space-y-2">
+                    <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-200">
+                      {shopFoundConfirmText(pendingResolve.shop, getTenantDomain())}
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="submit"
+                        disabled={recoveryBusy}
+                        className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        Haan, Aage Barhein
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setPendingResolve(null); setRecoveryMsg(null); }}
+                        className="flex-1 py-2 rounded-xl bg-stone-200 dark:bg-stone-700 text-stone-800 dark:text-stone-100 font-bold cursor-pointer"
+                      >
+                        Nahi, Key Dobara Check Karoon Ga
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {recoveryOtpSent && (
                   <input
                     type="text"

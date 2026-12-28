@@ -1,4 +1,13 @@
-import { apiUrl, authHeaders, captureTenantToken, checkTenantExists, getTenantDomain, getTenantSlug, isCloudSaasMode } from '../utils/apiConfig';
+import { apiUrl, authHeaders, captureTenantToken, checkTenantExists, getApiBaseUrl, getTenantDomain, getTenantSlug, isCloudSaasMode, CLOUD_BACKEND_URL } from '../utils/apiConfig';
+import { classifyKey, isSameDomain, needsDomain as responseNeedsDomain, normalizeDomain, resolveLicenseKey, serverMessage, type ResolvedShop } from '../utils/keyResolve';
+
+/** SaaS auth endpoints bina ?tenant= query ke: body ka domain (ya us ki
+ *  ghair-mojoodgi par server auto-detect) hi faisla kare, page ka
+ *  ghalat domain key ko ghalat na sabit kare (2026-12-28 defect). */
+function saasAuthUrl(path: string): string {
+  const base = getApiBaseUrl() || CLOUD_BACKEND_URL;
+  return `${base}${path}`;
+}
 
 export interface SchoolSaasCache {
   domain: string;
@@ -326,50 +335,100 @@ class SchoolSaasSubscriptionService {
     }
   }
 
-  public async activateKey(keyInput: string, clientName?: string): Promise<{ success: boolean; message: string }> {
-    const domain = getTenantDomain();
+  /** License key kis shop ki hai? Confirm UI ("Shop mil gayi: X")
+   *  ke liye — key ghalat domain par bhi sahi shop dikha deta hai. */
+  public async resolveLicenseKey(keyInput: string): Promise<ResolvedShop> {
+    return resolveLicenseKey(fetch as any, saasAuthUrl('/api/saas/resolve-key'), keyInput, 'SCH');
+  }
+
+  public async activateKey(
+    keyInput: string,
+    clientName?: string,
+    resolvedDomain?: string
+  ): Promise<{ success: boolean; message: string; domain?: string; shopName?: string; autoDetected?: boolean }> {
+    const currentDomain = getTenantDomain();
     const cleanKey = keyInput.trim().toUpperCase();
-    const resolvedName = clientName || domain.split('.')[0].toUpperCase() + ' Institute';
+    // Domain optional hai: resolved domain ho to wahi bhejo, warna
+    // domain bhejo hi mat — server key wali shop auto-detect karega.
+    // Page ka (shayad ghalat) domain bhejne se sahi key bhi reject hoti thi.
+    const domain = normalizeDomain(resolvedDomain) || undefined;
+    const resolvedName = clientName || (domain || currentDomain).split('.')[0].toUpperCase() + ' Institute';
 
     try {
-      const res = await fetch(apiUrl('/api/saas/activate-key'), {
+      const res = await fetch(saasAuthUrl('/api/saas/activate-key'), {
         method: 'POST',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ domain, key: cleanKey, productCode: 'SCH', clientName: resolvedName }),
+        body: JSON.stringify({ ...(domain ? { domain } : {}), key: cleanKey, productCode: 'SCH', clientName: resolvedName }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       captureTenantToken(data);
       if (res.ok && data.ok) {
-        await this.syncSaasDomainStatus();
-        return { success: true, message: data.message || `Activated ${domain} across all devices!` };
+        const activatedDomain = normalizeDomain(data.domain) || domain || currentDomain;
+        // Doosri shop activate hui hai to is page ka status sync mat
+        // karo — caller user ko sahi shop par le jayega.
+        if (isSameDomain(activatedDomain, currentDomain)) {
+          await this.syncSaasDomainStatus();
+        }
+        return {
+          success: true,
+          message: serverMessage(data, `License activate ho gaya — ${activatedDomain}`),
+          domain: activatedDomain,
+          shopName: data.shopName,
+          autoDetected: !!data.autoDetected,
+        };
       }
-      // Server-only license verification (client-side salt/key forging removed for security)
-      return { success: false, message: data?.message || 'License key could not be verified by the server. Please check your key or internet connection.' };
+      // Server-only license verification; server ka Roman Urdu message dikhao.
+      return { success: false, message: serverMessage(data, 'License key verify nahi ho saki — key dobara check kar ke koshish karein.') };
     } catch {
-      return { success: false, message: 'Could not reach the license server to verify this key. Please check your connection and try again.' };
+      return { success: false, message: 'License server se rabta nahi ho saka — internet check kar ke dobara koshish karein.' };
     }
   }
 
-  public async verifyRecoveryKey(keyInput: string): Promise<{ verified: boolean; message: string; recoveryToken?: string }> {
-    const domain = getTenantDomain();
+  public async verifyRecoveryKey(
+    keyInput: string,
+    domainOverride?: string
+  ): Promise<{ verified: boolean; message: string; recoveryToken?: string; domain?: string; shopName?: string; autoDetected?: boolean; needsDomain?: boolean }> {
     const rawKey = keyInput.trim();
     const cleanKey = rawKey.toUpperCase();
-    const genericErr = 'Verification failed. Please check your Cloud License Key or Recovery Key, or request an Email OTP.';
-    if (!cleanKey) return { verified: false, message: genericErr };
+    if (!cleanKey) return { verified: false, message: 'Pehle apni Recovery Key ya License Key likhein.' };
+    const kind = classifyKey(cleanKey);
+    // License key (MBA-SAAS-): domain optional — na ho to server shop
+    // auto-detect karta hai. Recovery key (MBA-REC-): domain lazmi hai.
+    const domain = normalizeDomain(domainOverride) || (kind === 'recovery' ? getTenantDomain() : undefined);
+    if (kind === 'recovery' && !domain) {
+      return { verified: false, needsDomain: true, message: 'Recovery Key ke liye apni shop ka domain lazmi likhein (masalan: aapkidukan.mbasofthub.com).' };
+    }
 
     try {
-      const res = await fetch(apiUrl('/api/saas/verify-recovery'), {
+      const res = await fetch(saasAuthUrl('/api/saas/verify-recovery'), {
         method: 'POST',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ domain, recoveryKey: rawKey, licenseKey: cleanKey, productCode: 'SCH' }),
+        body: JSON.stringify({
+          ...(domain ? { domain } : {}),
+          recoveryKey: rawKey,
+          licenseKey: cleanKey,
+          key: cleanKey,
+          productCode: 'SCH',
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.verified) {
-        return { verified: true, recoveryToken: data.recoveryToken, message: 'Portal ownership verified! Set your new Admin password below.' };
+        return {
+          verified: true,
+          recoveryToken: data.recoveryToken,
+          domain: normalizeDomain(data.domain) || domain,
+          shopName: data.shopName,
+          autoDetected: !!data.autoDetected,
+          message: serverMessage(data, 'Tasdeeq ho gayi! Ab neeche naya Admin password set karein.'),
+        };
       }
-      return { verified: false, message: genericErr };
+      return {
+        verified: false,
+        needsDomain: responseNeedsDomain(data),
+        message: serverMessage(data, 'Key verify nahi ho saki — key aur shop ka domain dobara check karein, ya Email OTP istemal karein.'),
+      };
     } catch {
-      return { verified: false, message: 'Verification service unreachable. Please check your internet connection and retry.' };
+      return { verified: false, message: 'Server se rabta nahi ho saka — internet check kar ke dobara koshish karein.' };
     }
   }
 
@@ -423,13 +482,16 @@ class SchoolSaasSubscriptionService {
     username: string;
     newPassword: string;
     recoveryToken?: string;
+    /** Resolved shop domain (license key auto-detect) — page ka domain
+     *  ghalat ho sakta hai, password sahi shop par hi badalna hai. */
+    domain?: string;
   }): Promise<{ ok: boolean; message?: string; recoveryKey?: string }> {
     try {
-      const res = await fetch(apiUrl('/api/saas/update-tenant-password'), {
+      const res = await fetch(saasAuthUrl('/api/saas/update-tenant-password'), {
         method: 'POST',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          domain: getTenantDomain(),
+          domain: normalizeDomain(params.domain) || getTenantDomain(),
           username: params.username,
           newPassword: params.newPassword,
           ...(params.recoveryToken ? { recoveryToken: params.recoveryToken } : {}),
@@ -438,7 +500,7 @@ class SchoolSaasSubscriptionService {
       const data = await res.json().catch(() => ({}));
       return { ok: !!res.ok && !!data?.ok, message: data?.message, recoveryKey: data?.recoveryKey || undefined };
     } catch {
-      return { ok: false, message: 'Unable to reach cloud authentication server.' };
+      return { ok: false, message: 'Server se rabta nahi ho saka — internet check kar ke dobara koshish karein.' };
     }
   }
 
